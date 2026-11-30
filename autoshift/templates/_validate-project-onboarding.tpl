@@ -19,7 +19,15 @@ cluster sets is refused, because the merge could fill it from the unknown cluste
 {{- range $bucket := list "hubClusterSets" "managedClusterSets" }}
   {{- range $name, $cs := (index $.Values $bucket | default dict) }}
     {{- $_ := set $clusterSets $name $cs }}
-    {{- $targets = append $targets (dict "where" (printf "%s.%s" $bucket $name) "layers" (list ($cs.config | default dict) $global) "labels" ($cs.labels | default dict) "complete" true) }}
+    {{- /* a cluster that names this clusterset, or none, can supply the projects, because the clusterset it joins is known only at runtime */}}
+    {{- $supplied := false }}
+    {{- range $cname, $c := ($.Values.clusters | default dict) }}
+      {{- $ccs := dig "config" "clusterSet" "" $c }}
+      {{- if and (or (eq $ccs "") (eq $ccs $name)) (dig "config" "projectOnboarding" "projects" (dict) $c) }}
+        {{- $supplied = true }}
+      {{- end }}
+    {{- end }}
+    {{- $targets = append $targets (dict "where" (printf "%s.%s" $bucket $name) "layers" (list ($cs.config | default dict) $global) "labels" ($cs.labels | default dict) "complete" true "clusterSupplied" $supplied) }}
   {{- end }}
 {{- end }}
 {{- range $name, $cluster := (.Values.clusters | default dict) }}
@@ -107,7 +115,7 @@ cluster sets is refused, because the merge could fill it from the unknown cluste
     {{- end }}
   {{- end }}
   {{- $projects := (index $merged "projects" | default dict) }}
-  {{- if and $t.complete (eq (toString (index $t.labels "project-onboarding" | default "")) "true") (not $projects) }}
+  {{- if and $t.complete (not $t.clusterSupplied) (eq (toString (index $t.labels "project-onboarding" | default "")) "true") (not $projects) }}
     {{- $errors = append $errors (printf "%s: project-onboarding is 'true' but config.projectOnboarding.projects is empty" $t.where) }}
   {{- end }}
 

@@ -49,6 +49,46 @@ func TestAutoShiftChart_ValuesProfiles(t *testing.T) {
 		})
 	}
 
+	// The label on a clusterset with the projects on a cluster entry that names no clusterset: the
+	// cluster inherits the label at runtime, so the clusterset alone having no projects is not an error.
+	t.Run("project-onboarding/projects-on-cluster-entry", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+managedClusterSets:
+  team-set:
+    labels:
+      project-onboarding: 'true'
+clusters:
+  edge-1:
+    config:
+      projectOnboarding:
+        projects:
+          team-a:
+            roleBindings:
+              admins:
+                clusterRole: admin
+                groups:
+                  - team-a-admins
+`)
+		renderChart(t, chartDir, globalValues, vf)
+	})
+
+	// With no cluster entry supplying projects, a labelled clusterset with none must still fail.
+	t.Run("project-onboarding/labelled-clusterset-without-projects", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+managedClusterSets:
+  team-set:
+    labels:
+      project-onboarding: 'true'
+`)
+		_, err := HelmTemplate(chartDir, globalValues, vf)
+		if err == nil {
+			t.Fatal("helm template succeeded; want the validator to refuse a labelled clusterset with no projects")
+		}
+		if want := "config.projectOnboarding.projects is empty"; !strings.Contains(err.Error(), want) {
+			t.Fatalf("helm template error does not contain %q:\n%v", want, err)
+		}
+	})
+
 	// RBAC role names are path segments with no length limit, so a name past the 253 characters of
 	// a DNS subdomain must still render.
 	t.Run("project-onboarding/long-cluster-role", func(t *testing.T) {
