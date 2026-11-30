@@ -54,6 +54,19 @@ clusters:
           gateway: '192.168.12.1'          # required for static
           bondOtherConfig:                 # optional OVS other_config on the bond
             bond-rebalance-interval: '0'
+          vlan: 100                        # optional: machine network VLAN, tagged on the bond. Unset: untagged
+          hostVlans:                       # optional: host interfaces on further VLANs over the bond,
+                                           # one per key; storage networks for Trident, say
+            storage-a:                     # interface name, 15 characters or fewer
+              id: 200
+              mtu: 1500                    # optional: no larger than mtu above
+            storage-b:
+              id: 201
+              # routes:                    # optional: storage subnets not on this VLAN
+              #   - destination: '10.30.0.0/24'
+              #     gateway: '10.20.0.1'
+        # VM localnets map to br-phy, the trunk under br-ex, with networking.ovnMappings
+        # (nmstate policy, day 2); see docs/cluster-install.md.
 
         # Written into br-ex's nmstate as well as the install network.
         dns:
@@ -83,6 +96,17 @@ clusters:
                 addresses:
                   - ip: '192.168.12.120'
                     prefixLength: 24
+              hostVlans:
+                storage-a:
+                  ipv4:
+                    addresses:
+                      - ip: '10.20.0.120'
+                        prefixLength: 24
+                storage-b:
+                  ipv4:
+                    addresses:
+                      - ip: '10.21.0.120'
+                        prefixLength: 24
         ctrl-1:
           role: 'master'
           bmcIP: '192.168.1.21'
@@ -99,6 +123,17 @@ clusters:
                 addresses:
                   - ip: '192.168.12.121'
                     prefixLength: 24
+              hostVlans:
+                storage-a:
+                  ipv4:
+                    addresses:
+                      - ip: '10.20.0.121'
+                        prefixLength: 24
+                storage-b:
+                  ipv4:
+                    addresses:
+                      - ip: '10.21.0.121'
+                        prefixLength: 24
         ctrl-2:
           role: 'master'
           bmcIP: '192.168.1.22'
@@ -115,6 +150,17 @@ clusters:
                 addresses:
                   - ip: '192.168.12.122'
                     prefixLength: 24
+              hostVlans:
+                storage-a:
+                  ipv4:
+                    addresses:
+                      - ip: '10.20.0.122'
+                        prefixLength: 24
+                storage-b:
+                  ipv4:
+                    addresses:
+                      - ip: '10.21.0.122'
+                        prefixLength: 24
         compute-0:
           role: 'worker'
           bmcIP: '192.168.1.23'
@@ -131,6 +177,17 @@ clusters:
                 addresses:
                   - ip: '192.168.12.123'
                     prefixLength: 24
+              hostVlans:
+                storage-a:
+                  ipv4:
+                    addresses:
+                      - ip: '10.20.0.123'
+                        prefixLength: 24
+                storage-b:
+                  ipv4:
+                    addresses:
+                      - ip: '10.21.0.123'
+                        prefixLength: 24
 
       # =====================================================================
       # Cluster Install

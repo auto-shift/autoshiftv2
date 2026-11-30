@@ -217,6 +217,11 @@ object-templates-raw: |
       {{- $brEx := (index $networking "brEx" | default dict) }}
       {{- $brExMtu := (index $brEx "mtu" | default "") }}
       {{- $brExIpv4 := (index $brEx "ipv4" | default "") }}
+  {{- /* brEx.vlan tags the machine network: br-phy's end of the patch port is an access port on
+         that VLAN, so everything that leaves br-ex, node and OVN gateway traffic alike, is tagged,
+         and br-phy stays a trunk for VM localnets. At install the host address sits on
+         <first port>.<vlan>. */}}
+      {{- $brExVlan := (index $brEx "vlan" | default 0 | toInt) }}
       {{- $brExFiles := dict }}
       {{- if $brEx }}
       {{- $brOther := dict }}
@@ -249,6 +254,31 @@ object-templates-raw: |
       {{- end }}
       {{- $brIpv4 = (dict "enabled" true "dhcp" false "address" $brAddrs) }}
       {{- end }}
+      {{- $phyPatchPort := (dict "name" "patch-phy-to-ex") }}
+      {{- if gt $brExVlan 0 }}
+      {{- $_ := set $phyPatchPort "vlan" (dict "mode" "access" "tag" $brExVlan) }}
+      {{- end }}
+      {{- /* brEx.hostVlans: host interfaces on further VLANs over the same bond, such as a storage
+             network for Trident. Each is an OVS internal interface with its own MAC, plugged into
+             br-phy as an access port on its VLAN, with the host's static address. */}}
+      {{- $hvPorts := list }}
+      {{- $hvIfaces := list }}
+      {{- $hvRoutes := list }}
+      {{- range $hvName, $hv := (index $brEx "hostVlans" | default dict) }}
+      {{- $hvPorts = append $hvPorts (dict "name" $hvName "vlan" (dict "mode" "access" "tag" (index $hv "id" | toInt))) }}
+      {{- $hvAddrs := list }}
+      {{- range $_, $addr := (dig "hostVlans" $hvName "ipv4" "addresses" list $hostBrEx) }}
+      {{- $hvAddrs = append $hvAddrs (dict "ip" (index $addr "ip") "prefix-length" (index $addr "prefixLength" | toInt)) }}
+      {{- end }}
+      {{- $hvIface := (dict "name" $hvName "type" "ovs-interface" "state" "up" "ipv4" (dict "enabled" true "dhcp" false "address" $hvAddrs) "ipv6" (dict "enabled" false "dhcp" false)) }}
+      {{- if (index $hv "mtu") }}
+      {{- $_ := set $hvIface "mtu" (index $hv "mtu" | toInt) }}
+      {{- end }}
+      {{- $hvIfaces = append $hvIfaces $hvIface }}
+      {{- range $_, $route := (index $hv "routes" | default list) }}
+      {{- $hvRoutes = append $hvRoutes (dict "destination" (index $route "destination") "next-hop-address" (index $route "gateway") "next-hop-interface" $hvName "table-id" 254) }}
+      {{- end }}
+      {{- end }}
       {{- $brIfaces := (list
           (dict "name" "br-ex" "type" "ovs-bridge" "state" "up"
               "bridge" (dict "allow-extra-patch-ports" true "port" (list (dict "name" "br-ex") (dict "name" "patch-ex-to-phy")))
@@ -257,16 +287,21 @@ object-templates-raw: |
               "ipv4" $brIpv4 "ipv6" (dict "enabled" false "dhcp" false))
           (dict "name" "br-phy" "type" "ovs-bridge" "state" "up"
               "ipv4" (dict "enabled" false) "ipv6" (dict "enabled" false)
-              "bridge" (dict "allow-extra-patch-ports" true "port" (list (dict "name" "patch-phy-to-ex") (dict "name" "ovs-bond" "link-aggregation" $lag))))
+              "bridge" (dict "allow-extra-patch-ports" true "port" (concat (list $phyPatchPort (dict "name" "ovs-bond" "link-aggregation" $lag)) $hvPorts)))
           (dict "name" "patch-ex-to-phy" "type" "ovs-interface" "state" "up" "patch" (dict "peer" "patch-phy-to-ex"))
           (dict "name" "patch-phy-to-ex" "type" "ovs-interface" "state" "up" "patch" (dict "peer" "patch-ex-to-phy"))
       ) }}
       {{- if $brExMtu }}
       {{- $_ := set (index $brIfaces 1) "mtu" $brExMtu }}
       {{- end }}
-      {{- $brState := (dict "interfaces" (concat $brIfaces $portIfaces)) }}
+      {{- $brState := (dict "interfaces" (concat $brIfaces $portIfaces $hvIfaces)) }}
+      {{- $brRoutes := list }}
       {{- if eq $brExIpv4 "static" }}
-      {{- $_ := set $brState "routes" (dict "config" (list (dict "destination" "0.0.0.0/0" "next-hop-address" (index $brEx "gateway") "next-hop-interface" "br-ex" "table-id" 254))) }}
+      {{- $brRoutes = append $brRoutes (dict "destination" "0.0.0.0/0" "next-hop-address" (index $brEx "gateway") "next-hop-interface" "br-ex" "table-id" 254) }}
+      {{- end }}
+      {{- $brRoutes = concat $brRoutes $hvRoutes }}
+      {{- if $brRoutes }}
+      {{- $_ := set $brState "routes" (dict "config" $brRoutes) }}
       {{- end }}
       {{- if (index $brDns "servers") }}
       {{- $brResolver := (dict "server" (index $brDns "servers")) }}
@@ -276,8 +311,11 @@ object-templates-raw: |
       {{- $_ := set $brState "dns-resolver" (dict "config" $brResolver) }}
       {{- end }}
       {{- $brRole := (index $host "role" | default "master") }}
+      {{- /* The node reads the file named for its own short hostname: the first label of
+             hosts.<key>.hostname when set, else the key, as hostnameFormat builds both forms. */}}
+      {{- $brShort := (index $host "hostname" | default $hostname | splitList "." | first) }}
       {{- $roleFiles := (index $brExFiles $brRole | default dict) }}
-      {{- $_ := set $roleFiles $hostname ($brState | toYaml | base64enc) }}
+      {{- $_ := set $roleFiles $brShort ($brState | toYaml | base64enc) }}
       {{- $_ := set $brExFiles $brRole $roleFiles }}
       {{- end }}
       {{- end }}
@@ -585,10 +623,38 @@ object-templates-raw: |
           {{- if $brExMtu }}
                   mtu: {{ $brExMtu }}
           {{- end }}
-          {{- if ne $idx 0 }}
+          {{- if or (ne $idx 0) (gt $brExVlan 0) }}
                   ipv4:
                     enabled: false
           {{- else if eq $brExIpv4 "static" }}
+                  ipv4:
+                    enabled: true
+                    dhcp: false
+                    address:
+            {{- range $_, $addr := (dig "ipv4" "addresses" list $hostBrEx) }}
+                      - ip: {{ index $addr "ip" }}
+                        prefix-length: {{ index $addr "prefixLength" }}
+            {{- end }}
+          {{- else }}
+                  ipv4:
+                    enabled: true
+                    dhcp: true
+          {{- end }}
+                  ipv6:
+                    enabled: false
+        {{- end }}
+        {{- if gt $brExVlan 0 }}
+        {{- $brFirstPort := (first (index $hostBrEx "ports" | default (index $brEx "ports"))) }}
+                - name: {{ printf "%s.%d" $brFirstPort $brExVlan }}
+                  type: vlan
+                  state: up
+                  vlan:
+                    base-iface: {{ $brFirstPort }}
+                    id: {{ $brExVlan }}
+          {{- if $brExMtu }}
+                  mtu: {{ $brExMtu }}
+          {{- end }}
+          {{- if eq $brExIpv4 "static" }}
                   ipv4:
                     enabled: true
                     dhcp: false
@@ -720,7 +786,7 @@ object-templates-raw: |
         {{- if $brExGateway }}
                   - destination: 0.0.0.0/0
                     next-hop-address: {{ $brExGateway }}
-                    next-hop-interface: {{ first (index $hostBrEx "ports" | default (index $brEx "ports")) }}
+                    next-hop-interface: {{ ternary (printf "%s.%d" (first (index $hostBrEx "ports" | default (index $brEx "ports"))) $brExVlan) (first (index $hostBrEx "ports" | default (index $brEx "ports"))) (gt $brExVlan 0) }}
         {{- end }}
         {{- range $_, $route := $netRoutes }}
                   - destination: {{ index $route "destination" }}

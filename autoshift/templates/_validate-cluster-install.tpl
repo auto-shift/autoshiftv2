@@ -825,8 +825,8 @@ Collects all errors and reports them together.
          br-ex because the install network has no br-ex yet. */}}
     {{- $brEx := (dig "brEx" dict $networking) }}
     {{- if $brEx }}
-      {{- $validBrExKeys := list "mode" "ports" "mtu" "ipv4" "gateway" "bondOtherConfig" }}
-      {{- $validHostBrExKeys := list "ports" "ipv4" }}
+      {{- $validBrExKeys := list "mode" "ports" "mtu" "ipv4" "gateway" "bondOtherConfig" "vlan" "hostVlans" }}
+      {{- $validHostBrExKeys := list "ports" "ipv4" "hostVlans" }}
       {{- range $key, $_ := $brEx }}
         {{- if not (has $key $validBrExKeys) }}
           {{- $errors = append $errors (printf "%s: networking.brEx.%s is not a recognized field (valid: %s)" $path $key (join ", " $validBrExKeys)) }}
@@ -842,6 +842,82 @@ Collects all errors and reports them together.
       {{- end }}
       {{- if and (eq $brIpv4 "static") (not $brEx.gateway) }}
         {{- $errors = append $errors (printf "%s: networking.brEx.gateway is required when networking.brEx.ipv4 is static; it becomes the default route on br-ex" $path) }}
+      {{- end }}
+      {{- if hasKey $brEx "vlan" }}
+        {{- $brVlan := (toString $brEx.vlan) }}
+        {{- if or (not (regexMatch "^[0-9]+$" $brVlan)) (lt (atoi $brVlan) 1) (gt (atoi $brVlan) 4094) }}
+          {{- $errors = append $errors (printf "%s: networking.brEx.vlan must be a VLAN ID from 1 to 4094 (got: '%s')" $path $brVlan) }}
+        {{- else }}
+          {{/* At install the host address sits on <first port>.<vlan>; Linux caps interface names at 15 characters. */}}
+          {{- range $hostname, $host := $hosts }}
+            {{- $firstPort := (toString (first ((dig "networking" "brEx" "ports" list $host) | default ($brEx.ports | default (list ""))))) }}
+            {{- $vlanIface := (printf "%s.%s" $firstPort $brVlan) }}
+            {{- if gt (len $vlanIface) 15 }}
+              {{- $errors = append $errors (printf "%s host %s: the install VLAN interface %s is longer than the 15 characters Linux allows; use a shorter first bond port name" $path $hostname $vlanIface) }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{/* brEx.hostVlans: host interfaces on further VLANs over the bond, each an OVS internal
+           interface on br-phy. Names are Linux interface names and must avoid the ones OpenShift
+           and OVN-Kubernetes reserve. */}}
+      {{- $hostVlans := ($brEx.hostVlans | default dict) }}
+      {{- if not (kindIs "map" $hostVlans) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.hostVlans must be a map keyed by interface name" $path) }}
+        {{- $hostVlans = dict }}
+      {{- end }}
+      {{- $hvSeenIds := dict }}
+      {{- $brMtuStr := (toString ($brEx.mtu | default "")) }}
+      {{- range $hvName, $hv := $hostVlans }}
+        {{- $hvAt := printf "%s: networking.brEx.hostVlans.%s" $path $hvName }}
+        {{- if or (gt (len $hvName) 15) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $hvName)) }}
+          {{- $errors = append $errors (printf "%s: the name must be a lowercase interface name of 15 characters or fewer" $hvAt) }}
+        {{- else if or (has $hvName (list "br-ex" "br-phy" "br-int" "br-ext" "br-local" "br-nexthop" "br0" "ext" "int" "tun0" "ext-vxlan" "ovs-bond")) (regexMatch "^(patch-|k8s-|ovn-k8s-|genev_sys_|vxlan_sys_)" $hvName) }}
+          {{- $errors = append $errors (printf "%s: '%s' is reserved by OpenShift or used by br-ex" $hvAt $hvName) }}
+        {{- end }}
+        {{- if not (kindIs "map" $hv) }}
+          {{- $errors = append $errors (printf "%s must be a map with id, and optionally mtu and routes" $hvAt) }}
+          {{- continue }}
+        {{- end }}
+        {{- range $key, $_ := $hv }}
+          {{- if not (has $key (list "id" "mtu" "routes")) }}
+            {{- $errors = append $errors (printf "%s.%s is not a recognized field (valid: id, mtu, routes)" $hvAt $key) }}
+          {{- end }}
+        {{- end }}
+        {{- $hvId := (toString ($hv.id | default "")) }}
+        {{- if or (not (regexMatch "^[0-9]+$" $hvId)) (lt (atoi $hvId) 1) (gt (atoi $hvId) 4094) }}
+          {{- $errors = append $errors (printf "%s.id must be a VLAN ID from 1 to 4094" $hvAt) }}
+        {{- else if eq $hvId (toString ($brEx.vlan | default "")) }}
+          {{- $errors = append $errors (printf "%s.id %s is the machine network VLAN, networking.brEx.vlan" $hvAt $hvId) }}
+        {{- else if hasKey $hvSeenIds $hvId }}
+          {{- $errors = append $errors (printf "%s.id %s is already used by hostVlans.%s" $hvAt $hvId (index $hvSeenIds $hvId)) }}
+        {{- end }}
+        {{- $_ := set $hvSeenIds $hvId $hvName }}
+        {{- if hasKey $hv "mtu" }}
+          {{- $hvMtu := (toString $hv.mtu) }}
+          {{- if not (regexMatch "^[0-9]+$" $hvMtu) }}
+            {{- $errors = append $errors (printf "%s.mtu must be an integer" $hvAt) }}
+          {{- else if and $brMtuStr (regexMatch "^[0-9]+$" $brMtuStr) (gt (atoi $hvMtu) (atoi $brMtuStr)) }}
+            {{- $errors = append $errors (printf "%s.mtu %s is larger than networking.brEx.mtu %s, the bond ports' MTU" $hvAt $hvMtu $brMtuStr) }}
+          {{- end }}
+        {{- end }}
+        {{- range $ri, $r := ($hv.routes | default list) }}
+          {{- if not (and (kindIs "map" $r) $r.destination $r.gateway) }}
+            {{- $errors = append $errors (printf "%s.routes[%d] needs destination and gateway" $hvAt $ri) }}
+          {{- end }}
+        {{- end }}
+        {{- range $hostname, $host := $hosts }}
+          {{- if not (dig "networking" "brEx" "hostVlans" $hvName "ipv4" "addresses" list $host) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx.hostVlans.%s.ipv4.addresses is required" $path $hostname $hvName) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- range $hostname, $host := $hosts }}
+        {{- range $hvName, $_ := (dig "networking" "brEx" "hostVlans" dict $host) }}
+          {{- if not (hasKey $hostVlans $hvName) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx.hostVlans.%s is not defined in networking.brEx.hostVlans" $path $hostname $hvName) }}
+          {{- end }}
+        {{- end }}
       {{- end }}
       {{- $claimed := dict }}
       {{- range $ifaceId, $iface := $netInterfaces }}

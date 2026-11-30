@@ -158,6 +158,7 @@ networking:
     gateway: '192.168.12.1'      # required for static: the default route on br-ex
     bondOtherConfig:             # optional: OVS other_config on the bond
       bond-rebalance-interval: '0'
+    vlan: 100                    # optional: machine network VLAN, tagged on the bond
   dns:
     servers:
       - '192.168.12.53'
@@ -191,8 +192,74 @@ The Helm chart rejects a configuration that breaks either rule, has fewer than t
 `static` without a `gateway` or without addresses on every host.
 
 This is install-time only. A host added after installation needs its own file added to the
-`MachineConfig` on the cluster. To attach virtual machines to `br-ex` through a localnet, use
-`networking.ovnMappings` from the nmstate policy after installation.
+`MachineConfig` on the cluster. Each file is named for the node's short hostname: the first label of
+`hosts.<name>.hostname` when it is set, otherwise the host key.
+
+##### Tagged machine network
+
+`vlan` puts the machine network on a tagged VLAN over the bond, for switch ports where that VLAN
+cannot be native. `br-phy`'s end of the patch port becomes an access port on that VLAN, so all
+traffic that leaves `br-ex` is tagged: the node's own and OVN-Kubernetes gateway traffic for pods,
+ingress and node ports. `br-phy` stays a trunk. At install, the host address and default route sit
+on `<first port>.<vlan>`, which must fit the 15-character Linux interface name limit.
+
+Red Hat's balance-slb documentation shows only an untagged `br-ex`; the tagged layout follows a
+community-tested configuration. Confirm support with Red Hat before relying on it in production.
+
+##### Host interfaces on other VLANs
+
+`hostVlans` gives each host an address on further VLANs over the same bond, such as storage
+networks for Trident, whose node plugin mounts NFS or logs in to iSCSI from the host. Add one entry
+per VLAN, keyed by the interface name, and give every host an address on each:
+
+```yaml
+networking:
+  brEx:
+    hostVlans:
+      storage-a:                 # interface name, 15 characters or fewer
+        id: 200
+        mtu: 9000                # optional: no larger than brEx.mtu
+      storage-b:
+        id: 201
+        routes:                  # optional: subnets reached through this VLAN
+          - destination: '10.31.0.0/24'
+            gateway: '10.21.0.1'
+hosts:
+  ctrl-0:
+    networking:
+      brEx:
+        hostVlans:
+          storage-a:
+            ipv4:
+              addresses:
+                - ip: '10.20.0.120'
+                  prefixLength: 24
+          storage-b:
+            ipv4:
+              addresses:
+                - ip: '10.21.0.120'
+                  prefixLength: 24
+```
+
+Each entry becomes an OVS internal interface with its own MAC, plugged into `br-phy` as an access
+port on its VLAN, so balance-slb can carry it on a different link from `br-ex`. No entry carries the
+default route. The Helm chart rejects an `id` outside 1-4094, an `id` used twice or equal to `vlan`,
+a name OpenShift reserves or that `br-ex` already uses, an `mtu` larger than `brEx.mtu`, and a host without
+an address on every entry.
+
+As with the rest of `brEx`, `hostVlans` takes effect at installation only. Red Hat documents changing a
+customized `br-ex` after installation with a `NodeNetworkConfigurationPolicy` per node that holds the
+complete configuration and the OVN-Kubernetes masquerade address, and does not allow the primary IP
+address to change. AutoShift does not generate that policy.
+
+##### Virtual machine networks
+
+Map virtual machine localnets with `networking.ovnMappings` from the nmstate policy after
+installation:
+
+- With `vlan` set, map to `br-phy`, the trunk, so a localnet's VLAN tag goes straight onto the
+  bond. A localnet on `br-ex` would be inside the machine network VLAN.
+- Without `vlan`, map to `br-ex`.
 
 ### hosts
 
