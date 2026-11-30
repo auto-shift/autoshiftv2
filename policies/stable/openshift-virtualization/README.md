@@ -70,6 +70,26 @@ config:
 | `name` | entry | `vlan-<id>` | The `ClusterUserDefinedNetwork` name, and the attachment name a virtual machine references. Required without `id` |
 | `selectorKey` | entry | `vlan-<id>`, or `name` without `id` | A Namespace that carries this label, with any value, joins the network |
 
+On a cluster installed with a custom `br-ex` on an OVS bond (`networking.brEx` in cluster-install),
+the bond already sits under `br-phy`, a trunk. Do not build another bridge on it. Map the localnet to
+`br-phy` and leave `ovsBridges` unset:
+
+```yaml
+config:
+  networking:
+    ovnMappings:
+      vm:
+        localnet: physnet-vm
+        bridge: br-phy
+    cudn:
+      physicalNetworkName: physnet-vm
+      vlans:
+        - id: 300
+```
+
+With `brEx.vlan` unset the machine network is untagged on the trunk, and `br-ex` also works as the
+bridge.
+
 IP address management is always `Disabled`, because OpenShift Virtualization does not support it
 on localnet networks for virtual machines. Addresses come from the physical network or the guest.
 
