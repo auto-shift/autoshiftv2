@@ -771,26 +771,26 @@ hubClusterSets:
       # Removing an entry from config deletes nothing; use state: absent to remove it.
       projectOnboarding:
         projects:
-          payments-api:
-            displayName: 'Payments API'
-            description: 'Payment processing services'
+          test-project:
+            displayName: 'Test Project'
+            description: 'Example project'
             labels:
-              example.com/team: 'payments'
+              example.com/team: 'test'
               example.com/cost-center: 'cc-1234'
               example.com/vm-net: 'true'
             roleBindings:
               admins:
                 clusterRole: admin
                 groups:
-                  - payments-admins
+                  - test-admins
               developers:
                 clusterRole: edit
                 groups:
-                  - payments-devs
+                  - test-devs
                 users:
                   - alice@example.com
               deployer:
-                role: payments-deployer
+                role: test-deployer
                 serviceAccounts:
                   - name: pipeline
                   - name: argocd-application-controller

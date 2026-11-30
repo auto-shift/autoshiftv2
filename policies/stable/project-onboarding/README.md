@@ -41,25 +41,25 @@ hubClusterSets:
     config:
       projectOnboarding:
         projects:
-          payments-api:
-            displayName: 'Payments API'
-            description: 'Payment processing services'
+          test-project:
+            displayName: 'Test Project'
+            description: 'Example project'
             labels:
-              example.com/team: 'payments'
+              example.com/team: 'test'
               example.com/vm-net: 'true'
             roleBindings:
               admins:
                 clusterRole: admin
                 groups:
-                  - payments-admins
+                  - test-admins
               developers:
                 clusterRole: edit
                 groups:
-                  - payments-devs
+                  - test-devs
                 users:
                   - alice@example.com
               deployer:
-                role: payments-deployer
+                role: test-deployer
                 serviceAccounts:
                   - name: pipeline
                   - name: argocd-application-controller
@@ -97,7 +97,7 @@ the Argo CD sync, with a message naming the clusterset or cluster and the full p
 
 ```text
 Project onboarding validation failed (1 errors):
-  - hubClusterSets.hub: config.projectOnboarding.projects.payments-api.roleBindings.admins needs clusterRole, the name of an existing ClusterRole such as admin, edit or view, or role, the name of an existing Role in the project
+  - hubClusterSets.hub: config.projectOnboarding.projects.test-project.roleBindings.admins needs clusterRole, the name of an existing ClusterRole such as admin, edit or view, or role, the name of an existing Role in the project
 ```
 
 The check runs against the merged view each cluster receives: the cluster's own config over its
@@ -203,7 +203,7 @@ not create the network.
 The common case for virtual machines is a secondary localnet network on a bridge. The
 `physicalNetworkName` must match an OVN bridge mapping on the nodes, which a
 NodeNetworkConfigurationPolicy sets up. This network selects every Namespace labeled
-`example.com/vm-net: 'true'`, such as `payments-api` in the example above:
+`example.com/vm-net: 'true'`, such as `test-project` in the example above:
 
 ```yaml
 apiVersion: k8s.ovn.org/v1

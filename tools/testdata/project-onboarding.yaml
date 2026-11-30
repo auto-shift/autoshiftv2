@@ -1,18 +1,18 @@
 # Live objects for project-onboarding's managed-cluster lookups, so the adopt and create branches
-# resolve in CI: payments-api exists (adopted, no created mark), and reporting is left out, so its
+# resolve in CI: test-project exists (adopted, no created mark), and reporting is left out, so its
 # Namespace takes the create branch. The absent entries (legacy-batch, autoshift-contractors) have
 # no live object, the state after a removal, because the readiness policy fails while one exists.
 # The present binding autoshift-admins is seeded so the RoleBinding lookups have their API.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: payments-api
+  name: test-project
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: autoshift-admins
-  namespace: payments-api
+  namespace: test-project
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -20,4 +20,4 @@ roleRef:
 subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
-    name: payments-admins
+    name: test-admins
