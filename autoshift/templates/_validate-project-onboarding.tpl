@@ -10,6 +10,12 @@ entry names its clusterset only through config.clusterSet. Without it the cluste
 ManagedCluster carries at runtime, so the merged view is incomplete and the checks for required
 fields are skipped rather than guessed. Format and type checks still run, and any empty value the
 cluster sets is refused, because the merge could fill it from the unknown clusterset.
+
+A clusterset that carries the project-onboarding label needs projects, but they may come from a
+clusters entry instead of the clusterset's own config. Such an entry supplies them when it names
+that clusterset, or names none. An entry that names none is counted for every labelled clusterset,
+because the one it joins is known only at runtime, so a single unassigned entry with projects
+silences the empty-projects check for all of them. Set config.clusterSet on the entry to avoid that.
 */}}
 {{- define "autoshift.validate-project-onboarding" -}}
 {{- $errors := list }}
@@ -19,12 +25,21 @@ cluster sets is refused, because the merge could fill it from the unknown cluste
 {{- range $bucket := list "hubClusterSets" "managedClusterSets" }}
   {{- range $name, $cs := (index $.Values $bucket | default dict) }}
     {{- $_ := set $clusterSets $name $cs }}
-    {{- /* a cluster that names this clusterset, or none, can supply the projects, because the clusterset it joins is known only at runtime */}}
+    {{- /* a clusters entry that names this clusterset, or none, may supply the projects; the type guards leave a malformed config.projectOnboarding for the type checks below to report */}}
     {{- $supplied := false }}
     {{- range $cname, $c := ($.Values.clusters | default dict) }}
-      {{- $ccs := dig "config" "clusterSet" "" $c }}
-      {{- if and (or (eq $ccs "") (eq $ccs $name)) (dig "config" "projectOnboarding" "projects" (dict) $c) }}
-        {{- $supplied = true }}
+      {{- if kindIs "map" $c }}
+        {{- $cfg := index $c "config" }}
+        {{- if kindIs "map" $cfg }}
+          {{- $ccs := toString (index $cfg "clusterSet" | default "") }}
+          {{- $po := index $cfg "projectOnboarding" }}
+          {{- if kindIs "map" $po }}
+            {{- $projects := index $po "projects" }}
+            {{- if and (kindIs "map" $projects) $projects (or (eq $ccs "") (eq $ccs $name)) }}
+              {{- $supplied = true }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
       {{- end }}
     {{- end }}
     {{- $targets = append $targets (dict "where" (printf "%s.%s" $bucket $name) "layers" (list ($cs.config | default dict) $global) "labels" ($cs.labels | default dict) "complete" true "clusterSupplied" $supplied) }}

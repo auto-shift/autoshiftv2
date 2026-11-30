@@ -1075,7 +1075,7 @@ reference, the deletion safeguard and a `ClusterUserDefinedNetwork` example.
 
 | Variable | Type | Default Value | Notes |
 |----------|------|---------------|-------|
-| `project-onboarding` | bool | `false` | Enables the policy. Requires at least one entry in `config.projectOnboarding.projects` |
+| `project-onboarding` | bool | `false` | Enables the policy. Requires at least one entry in `config.projectOnboarding.projects`, set on the clusterset, in the global config, or on a cluster that sets no `config.clusterSet` or names this clusterset in it |
 
 | Config key | Type | Notes |
 |------------|------|-------|
