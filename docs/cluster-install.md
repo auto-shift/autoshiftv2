@@ -164,6 +164,11 @@ networking:
       - '192.168.12.53'
 hosts:
   ctrl-0:
+    interfaces:                  # required: every bond port, by MAC and name
+      - macAddress: 'aa:bb:cc:dd:ef:01'
+        name: 'enp1s0'
+      - macAddress: 'aa:bb:cc:dd:ef:02'
+        name: 'enp7s0'
     networking:
       brEx:
         # ports: [...]           # optional per-host override
@@ -172,6 +177,12 @@ hosts:
             - ip: '192.168.12.120'
               prefixLength: 24
 ```
+
+The port names are the kernel names on the installed node. The `br-ex` file uses them as written.
+Each host lists every one of its bond ports under `hosts.<name>.interfaces` with that same name and
+the port's MAC address. The discovery image matches its network configuration to the real interfaces
+through that list. A port that is missing from it, or listed under another name, is never
+configured, and the host does not come up on the machine network.
 
 AutoShift generates two things from it:
 
@@ -188,8 +199,9 @@ AutoShift generates two things from it:
 - do not list a bond port under `networking.interfaces`
 - do not route through `br-ex` in `networking.routes`; `gateway` is the default route
 
-The Helm chart rejects a configuration that breaks either rule, has fewer than two ports, or uses
-`static` without a `gateway` or without addresses on every host.
+The Helm chart rejects a configuration that breaks either rule, has fewer than two ports, leaves a
+bond port out of `hosts.<name>.interfaces`, or uses `static` without a `gateway` or without addresses
+on every host.
 
 This is install-time only. A host added after installation needs its own file added to the
 `MachineConfig` on the cluster. Each file is named for the node's short hostname: the first label of

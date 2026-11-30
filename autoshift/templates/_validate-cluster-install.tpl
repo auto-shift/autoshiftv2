@@ -949,6 +949,18 @@ Collects all errors and reports them together.
             {{- $errors = append $errors (printf "%s host %s: networking.brEx port %s is also used by networking.interfaces.%s" $path $hostname $port (index $claimed (toString $port))) }}
           {{- end }}
         {{- end }}
+        {{- /* The discovery ISO maps the NMStateConfig to real NICs by hosts.<host>.interfaces, MAC to
+               name. A bond port missing there, or there under another name, is never configured, so
+               the host never comes up on the machine network. */}}
+        {{- $hwNames := list }}
+        {{- range $_, $hw := ($host.interfaces | default list) }}
+          {{- $hwNames = append $hwNames (toString (index $hw "name" | default "")) }}
+        {{- end }}
+        {{- range $_, $port := $brPorts }}
+          {{- if not (has (toString $port) $hwNames) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx port %s is not named in hosts.%s.interfaces; add it with the NIC's macAddress and name: %s" $path $hostname $port $hostname $port) }}
+          {{- end }}
+        {{- end }}
         {{- if eq $brIpv4 "static" }}
           {{- $brAddrs := (dig "ipv4" "addresses" list $hostBrEx) }}
           {{- if not $brAddrs }}
