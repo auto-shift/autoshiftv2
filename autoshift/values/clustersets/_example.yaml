@@ -452,6 +452,18 @@ hubClusterSets:
           filesystemStorageSize: 100Gi           # Min 100GiB recommended
           imageStorageSize: 100Gi                # Red Hat recommended default; less if osImages is pinned
           provisioningIP: '192.168.1.10'         # optional; IP Ironic serves virtual media on. Must already be on the node (single-node hub: the node IP). Adds an IP SAN to Ironic's TLS cert
+          # optional; annotations for the AgentServiceConfig. Values must be quoted strings. Write the
+          # full annotation name as one key: the dots do not nest. This one is the operator default:
+          # 'true' would stop the image service verifying TLS when it downloads OS images
+          annotations:
+            unsupported.agent-install.openshift.io/assisted-image-service-skip-verify-tls: 'false'
+          # optional; assisted-service environment variables. Creates the assisted-service-config
+          # ConfigMap and the AgentServiceConfig annotation that selects it. Values must be quoted strings.
+          # These are the operator defaults; list only what you change, or remove the block
+          assistedServiceConfig:
+            DISABLED_HOST_VALIDATIONS: ''          # comma-separated host validation IDs to skip
+            ISO_IMAGE_TYPE: 'minimal-iso'          # minimal-iso or full-iso
+            LOG_LEVEL: 'info'                      # for example info or debug
           osImages:
             - openshiftVersion: '4.22'             # Major.Minor
               version: '4.22.0'                    # Red Hat Enterprise Linux CoreOS version string
@@ -744,6 +756,67 @@ hubClusterSets:
         # The list is authoritative: removing a name revokes that user's cluster-admin.
         clusterAdmins:
           - admin
+
+      # =======================================================================
+      # Project Onboarding - policy: project-onboarding
+      # =======================================================================
+      # One Namespace per projects entry, keyed by the Namespace name, with RoleBindings to
+      # EXISTING ClusterRoles or Roles. No Roles are created. Validated when the autoshift chart renders.
+      #
+      #   displayName, description  optional; the openshift.io/display-name and description annotations
+      #   labels                    optional Namespace labels; string values. The autoshift.io,
+      #                             k8s.ovn.org, kubernetes.io, k8s.io and openshift.io prefixes are reserved.
+      #                             A label is also how a Namespace joins a network that selects on it
+      #   state                     optional, present (default) or absent. absent DELETES the Namespace
+      #                             and everything in it, but only a Namespace this policy created
+      #   roleBindings              map keyed by binding name; each becomes RoleBinding autoshift-<name>
+      #     clusterRole | role      exactly one: an existing ClusterRole such as admin, edit or view, or
+      #                             an existing Role in the project
+      #     groups, users           lists of names
+      #     serviceAccounts         list of {name, namespace}; namespace defaults to the project
+      #                             At least one subject across groups, users and serviceAccounts
+      #     state                   optional, present (default) or absent. absent deletes the RoleBinding,
+      #                             and needs no role or subjects
+      #
+      # Maps merge across global, clusterset and cluster config, so a cluster can add a project or
+      # a binding. Lists are replaced whole, so a cluster restating groups gets exactly its list.
+      # Removing an entry from config deletes nothing; use state: absent to remove it.
+      projectOnboarding:
+        projects:
+          test-project:
+            displayName: 'Test Project'
+            description: 'Example project'
+            labels:
+              example.com/team: 'test'
+              example.com/cost-center: 'cc-1234'
+              example.com/vm-net: 'true'
+            roleBindings:
+              admins:
+                clusterRole: admin
+                groups:
+                  - test-admins
+              developers:
+                clusterRole: edit
+                groups:
+                  - test-devs
+                users:
+                  - alice@example.com
+              deployer:
+                role: test-deployer
+                serviceAccounts:
+                  - name: pipeline
+                  - name: argocd-application-controller
+                    namespace: gitops-example
+              contractors:
+                state: absent
+          reporting:
+            roleBindings:
+              viewers:
+                clusterRole: view
+                groups:
+                  - reporting-readers
+          legacy-batch:
+            state: absent
 
       # =======================================================================
       # Logging - policy: logging
@@ -1488,6 +1561,17 @@ hubClusterSets:
           gpu:
             minReplicas: 1
             maxReplicas: 2
+      # =======================================================================
+      # LeaderWorkerSet. Requires the leader-worker-set label.
+      # =======================================================================
+      # LeaderWorkerSetOperator spec. Any spec field is accepted, merged over a base of
+      # managementState Managed and both log levels Normal. Name only what you change.
+      # Same key as the version pin (config.leader-worker-set.versions).
+      # Log levels: Normal, Debug, Trace, TraceAll.
+      leader-worker-set:
+        operator:
+          logLevel: Normal
+          operatorLogLevel: Normal
 
       # =======================================================================
       # NVIDIA GPU Operator. Requires the nvidia-gpu-operator label.
@@ -1571,6 +1655,26 @@ hubClusterSets:
             - size: '1G'
               count: 4
               node: 0
+      # =======================================================================
+      # Unschedulable Control Plane - policy: unschedulable-control-plane
+      # =======================================================================
+      # Control-plane nodes to taint autoshift.io/unschedulable-control-plane:NoSchedule, so pods
+      # without a matching toleration cannot schedule there. For compact clusters where most control-plane nodes stay
+      # schedulable and one or more are dedicated to the control plane. Enable with the
+      # unschedulable-control-plane label. Node names are usually per cluster, so set this in
+      # clusters/<name>.yaml rather than a clusterset.
+      #
+      # Each entry must be an existing control-plane node; the policy fails otherwise. A node removed
+      # from the list has the taint removed. On a cluster with no non-control-plane node, the policy
+      # refuses to taint every control-plane node. Pods already running on a node when it is tainted
+      # stay until moved: drain the node, then uncordon it.
+      #
+      # releaseAll: true ignores nodes and removes the taint from every node, which is how to release
+      # the last tainted node before disabling the policy. Example in
+      # clusters/_example-cluster-install-vmware-static.yaml.
+      unschedulableControlPlane:
+        nodes:
+          - 'master-0.test-cluster.test.example.com'
       # =======================================================================
       # NMState Networking (clusterset defaults for network interfaces)
       # Example: bond with two ports, VLAN on top, static route, DNS
@@ -1665,6 +1769,19 @@ hubClusterSets:
         # Whether the operator's default ArgoCD instance exists (default false — AutoShift runs its own
         # infra-gitops instance). Drives gitops-disable-default-argocd (disable = not defaultInstance).
         # defaultInstance: false
+        #
+        # Namespaces of pre-existing Argo CD instances that keep cluster scope next to AutoShift's own
+        # (default [] - only the namespaces AutoShift itself needs are cluster-scoped). They are
+        # appended to the operator's ARGOCD_CLUSTER_CONFIG_NAMESPACES after the AutoShift namespace,
+        # cluster-scoped dev team namespaces and agent principal namespaces, skipping duplicates. Set it
+        # on a cluster set or a single cluster when AutoShift is installed next to an Argo CD that
+        # already manages the cluster, so that instance does not lose its cluster-wide permissions.
+        # Whether the default instance exists at all is defaultInstance above. Declared here (not
+        # commented out) so the validation suite renders the branch; openshift-gitops is already the
+        # AutoShift namespace in this profile, so it exercises the de-duplication without changing the
+        # result.
+        clusterScopedNamespaces:
+          - 'openshift-gitops'
         #
         # Infra GitOps. agent configures AutoShift's infra Argo CD agent, and is DATA only: the
         # gitops-agent label switches it on.
@@ -2349,8 +2466,21 @@ hubClusterSets:
       aap-file_storage_storage_class: 'ocs-storagecluster-cephfs'
 
       # =======================================================================
+      # Unschedulable Control Plane (Compact clusters)
+      # =======================================================================
+      # Taints the control-plane nodes in config.unschedulableControlPlane.nodes with NoSchedule
+      # so pods without a matching toleration cannot schedule there. Uses a custom taint key
+      # (autoshift.io/unschedulable-control-plane) to avoid conflicting with the OpenShift
+      # scheduler operator on compact clusters. System DaemonSets (networking, CSI, etc.)
+      # tolerate all taints and are unaffected.
+      unschedulable-control-plane: 'false'         # Enable; node list is config.unschedulableControlPlane.nodes
+
+      # =======================================================================
       # Master Node Kubelet Configuration (SNO / Compact clusters)
       # =======================================================================
+      ### OLM configuration (policies/stable/olm-config)
+      # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
+      olm-disable-copied-csvs: 'true'
       master-nodes: 'false'
       master-max-pods: '250'                 # Max pods per master node (up to 2500)
       master-system-reserved-memory: '3Gi'   # Memory reserved for OS/system processes including etcd
@@ -2909,6 +3039,11 @@ hubClusterSets:
       # providers[], clusterAdmins[]
 
       # =======================================================================
+      # Project Onboarding
+      # =======================================================================
+      project-onboarding: 'false'            # Create the Namespaces and RoleBindings in config.projectOnboarding
+
+      # =======================================================================
       # Disconnected Mirror Settings
       # =======================================================================
       disconnected-mirror: 'false'           # Enable mirrored catalog sources
@@ -3029,6 +3164,17 @@ hubClusterSets:
       # only until config.ztwim.defaultX509Validity expires. policy-ztwim-operand-drift reports
       # when this is needed and stays Compliant when it is not.
       ztwim-operand-reconcile: 'false'
+
+      # =======================================================================
+      # Leader Worker Set
+      # =======================================================================
+      # Needs cert-manager: enable the cert-manager policy too.
+      leader-worker-set: 'false'
+      leader-worker-set-subscription-name: leader-worker-set
+      leader-worker-set-channel: stable-v1.0
+      leader-worker-set-source: redhat-operators
+      leader-worker-set-source-namespace: openshift-marketplace
+      leader-worker-set-version: ''
 
       # =======================================================================
       # Global Hub — set on the GLOBAL hub's clusterset (the self-managed hub-of-hubs)
