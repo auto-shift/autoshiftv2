@@ -45,8 +45,6 @@ config:
                     from: 'serviceAccount'
 ```
 
-Set the `logging-install-plan-approval` label to `Manual` to hold operator upgrades for approval.
-
 These are separate from the `logging` `ClusterLogForwarder` that the `loki` policy owns, which is
 bound to a LokiStack and carries application and infrastructure logs. These need only this operator,
 so a cluster forwarding to an external collector does not have to run Loki.

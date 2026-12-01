@@ -881,7 +881,6 @@ team deploys into.
 |-----------------------------------|-------------------|---------------------------|-------|
 | `logging`                         | bool              |                           | If not set OpenShift Logging will not be managed, Dependent on Loki and Cluster Observability Operator |
 | `logging-channel`                 | string            | `stable-6.2`              |       |
-| `logging-install-plan-approval`   | string            | `Automatic`               | `Automatic` or `Manual`. `Manual` holds upgrades for approval |
 | `logging-version`                 | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `logging-source`                  | string            | `redhat-operators`        |       |
 | `logging-source-namespace`        | string            | `openshift-marketplace`   |       |

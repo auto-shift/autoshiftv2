@@ -10,10 +10,6 @@ helmCharts:
       name: logging
       namespace: openshift-logging
       remediation: ${REMEDIATION}
-      # OperatorPolicy upgradeApproval enum is None|Automatic. The user-facing label accepts
-      # Automatic/Manual; map Manual -> None (OperatorPolicy hands off InstallPlan approval, so
-      # upgrades wait for manual approval; combine with logging-version to pin).
-      upgradeApproval: '{{hub ternary "None" "Automatic" (eq (index .ManagedClusterLabels "autoshift.io/logging-install-plan-approval" | default "Automatic") "Manual") hub}}'
       subscription:
         name: '{{hub index .ManagedClusterLabels "autoshift.io/logging-subscription-name" | default "cluster-logging" hub}}'
         channel: '{{hub index .ManagedClusterLabels "autoshift.io/logging-channel" | default "stable-6.5" hub}}'
