@@ -1236,6 +1236,57 @@ hubClusterSets:
           # hub:
           #   storage_type: S3
           #   object_storage_s3_secret: aap-s3
+      # Red Hat build of Keycloak. Requires the keycloak label.
+      keycloak:
+        # Pin operator versions, as for every operator. Overrides the keycloak-version label.
+        # versions:
+        #   - 'rhbk-operator.v26.6.9-opr.2'
+        # startingCSV: 'rhbk-operator.v26.6.9-opr.2'
+        instances: 1                            # default: 1
+        # ClusterIssuer for the keycloak.<apps domain> certificate. Default: autoshift-ca.
+        tlsIssuer: autoshift-ca
+        db:
+          mode: cnpg                # 'cnpg' (default, needs the cloudnative-pg label), 'simple' or 'external'
+          clusterName: keycloak-pgsql
+          storageClass: ''          # '' = the cluster's default StorageClass
+          storage: 50Gi
+          instances: 1              # cnpg: PostgreSQL instances
+          user: keycloak            # simple: database user
+          image: ''                 # simple: PostgreSQL image ('' = rhel9 postgresql-16)
+          pooler:                   # cnpg: PgBouncer
+            instances: 2
+            poolSize: 20
+            minPoolSize: 5
+            reservePoolSize: 5
+            maxClientConn: 200
+          external:                 # external only
+            host: ''
+            secret: ''              # credentials Secret with username and password
+            name: keycloak
+        # One KeycloakRealmImport per realm. The import is one-shot: it creates the realm, and later
+        # changes here do not update an existing realm.
+        realms:
+          - name: apps
+            # A full realm export (JSON) in a ConfigMap on the cluster, for realms too large for
+            # values. Optional.
+            fromConfigMap:
+              name: apps-realm
+              namespace: keycloak-system                # default: keycloak-system
+              key: realm.json                           # default: realm.json
+            # Realm representation merged over the export, key by key; lists replace whole.
+            realm:
+              enabled: true
+              displayName: Applications
+            # Confidential clients. AutoShift generates each secret once, on the cluster, as the
+            # Secret <realm>-<clientId>-client (client-id, client-secret) in keycloak-system. spec is
+            # merged over the realm's client of that clientId, or the client is added.
+            clients:
+              - clientId: web-app
+                spec:
+                  serviceAccountsEnabled: true
+                  standardFlowEnabled: false
+                copyTo:                                 # copies the Secret here
+                  - web-app
       # Every other operator supports the SAME block — uncomment and set real CSV(s) to pin.
       # Config key = the operator's <key>-version label base (shown). CSV name usually
       # <package>.vX.Y.Z — confirm with `oc get packagemanifest <name> -o jsonpath='{.status.channels}'`.
@@ -3032,3 +3083,14 @@ hubClusterSets:
       # Red Hat's 'hosted' mode is refused by the chart: it disables the policy add-on for that hub,
       # so the hub of hubs could no longer configure it.
       global-hub-deploy-mode: ''
+
+      # =======================================================================
+      # Red Hat build of Keycloak (policies/stable/keycloak)
+      # =======================================================================
+      # Operator, PostgreSQL database, Keycloak instance and realms. Settings in config.keycloak.
+      keycloak: 'false'
+      keycloak-subscription-name: rhbk-operator
+      keycloak-version: ''
+      keycloak-channel: stable-v26
+      keycloak-source: redhat-operators
+      keycloak-source-namespace: openshift-marketplace
