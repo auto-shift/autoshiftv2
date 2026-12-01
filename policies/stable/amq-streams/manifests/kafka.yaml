@@ -1,14 +1,29 @@
-# Kafka clusters from config.amq-streams.clusters, one KRaft cluster per entry: its namespace, a
-# dual-role (controller and broker) KafkaNodePool and the Kafka resource.
+# Kafka clusters from config.amq-streams.clusters, one KRaft cluster per entry: its namespace, one
+# KafkaNodePool per entry in nodePools (one dual-role pool when nodePools is omitted) and the Kafka
+# resource.
+#
+# Placement. Unless a cluster sets spread: false, every pool gets a required pod anti-affinity on
+# the node hostname, so no two nodes of a pool share a worker, and a spread that prefers to balance
+# them across rack.topologyKey (default topology.kubernetes.io/zone). A pool's nodeSelector becomes
+# a required node affinity, and its tolerations let it run on tainted, dedicated nodes. A pool's
+# template is merged over all of this. Rack awareness is on unless rack.enabled is false: brokers
+# learn their zone from rack.topologyKey, and Kafka places each partition's replicas in different
+# zones.
+#
+# Storage. A pool's storage is Strimzi storage: persistent-claim (default 100Gi, deleteClaim false,
+# the cluster's default StorageClass unless class is set) or jbod with one volume per disk. For
+# local disks, point class at a Local Storage Operator or LVM Storage class.
 #
 # Each cluster has one internal TLS listener on 9093 with SCRAM-SHA-512 authentication and simple
-# authorization, and runs the Topic and User Operators so KafkaTopic and KafkaUser resources work.
-# Replication factors follow replicas. With listenerCertificate.issuerRef set, cert-manager issues
-# the listener certificate, so clients trust the issuer's CA rather than the Strimzi cluster CA.
-# config kafka is merged over the generated spec.kafka, key by key; lists replace whole.
+# authorization, and runs the Topic and User Operators. The replication factor is the smaller of 3
+# and the number of brokers, and min.insync.replicas the smaller of 2 and that factor. With
+# listenerCertificate.issuerRef set, cert-manager issues the listener certificate. config kafka is
+# merged over the generated spec.kafka, key by key; lists replace whole.
 #
-# The amq-streams-kafka label places this policy, and it fails while no cluster is configured rather
-# than rendering nothing and reporting Compliant.
+# The amq-streams-kafka label places this policy. It fails while no cluster is configured, a cluster
+# has no broker, a named StorageClass does not exist on the target, or, with rack awareness on, no
+# node has the topology key label, rather than reporting Compliant or leaving brokers Pending or
+# crashing.
 object-templates-raw: |
   {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $clusters := (dig "amq-streams" "clusters" (list) $cfg) hub}}
@@ -18,9 +33,40 @@ object-templates-raw: |
   {{hub- range $c := $clusters hub}}
   {{hub- $name := (index $c "name") hub}}
   {{hub- $ns := (index $c "namespace" | default $name) hub}}
-  {{hub- $replicas := (index $c "replicas" | default 3 | int) hub}}
-  {{hub- $isr := (min $replicas 2) hub}}
-  {{hub- $storage := (index $c "storage" | default dict) hub}}
+  {{hub- $spread := true hub}}
+  {{hub- if hasKey $c "spread" hub}}
+  {{hub- $spread = (index $c "spread") hub}}
+  {{hub- end hub}}
+  {{hub- $rack := (index $c "rack" | default dict) hub}}
+  {{hub- $rackOn := true hub}}
+  {{hub- if hasKey $rack "enabled" hub}}
+  {{hub- $rackOn = (index $rack "enabled") hub}}
+  {{hub- end hub}}
+  {{hub- $topologyKey := (index $rack "topologyKey" | default "topology.kubernetes.io/zone") hub}}
+  {{hub- $pools := (index $c "nodePools" | default (list (dict "name" "dual-role"))) hub}}
+  {{hub- $classes := list hub}}
+  {{hub- range $p := $pools hub}}
+  {{hub- $st := (index $p "storage" | default dict) hub}}
+  {{hub- if index $st "class" hub}}
+  {{hub- $classes = (append $classes (index $st "class")) hub}}
+  {{hub- end hub}}
+  {{hub- range $v := (index $st "volumes" | default list) hub}}
+  {{hub- if index $v "class" hub}}
+  {{hub- $classes = (append $classes (index $v "class")) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $brokers := 0 hub}}
+  {{hub- range $p := $pools hub}}
+  {{hub- if has "broker" (index $p "roles" | default (list "controller" "broker")) hub}}
+  {{hub- $brokers = (add $brokers (index $p "replicas" | default 3 | int)) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if eq $brokers 0 hub}}
+  {{hub- fail (printf "config.amq-streams.clusters[%s]: no node pool has the broker role" $name) hub}}
+  {{hub- end hub}}
+  {{hub- $rf := (min $brokers 3) hub}}
+  {{hub- $isr := (min $rf 2) hub}}
   {{hub- $issuer := (dig "listenerCertificate" "issuerRef" (dict) $c) hub}}
   {{hub- $kafka := (printf `
   listeners:
@@ -37,7 +83,10 @@ object-templates-raw: |
     default.replication.factor: %d
     min.insync.replicas: %d
   authorization:
-    type: simple` $replicas $replicas $isr $replicas $isr | fromYaml) hub}}
+    type: simple` $rf $rf $isr $rf $isr | fromYaml) hub}}
+  {{hub- if $rackOn hub}}
+  {{hub- $_ := set $kafka "rack" (dict "topologyKey" $topologyKey) hub}}
+  {{hub- end hub}}
   {{hub- if index $c "version" hub}}
   {{hub- $_ := set $kafka "version" (index $c "version") hub}}
   {{hub- end hub}}
@@ -45,6 +94,24 @@ object-templates-raw: |
   {{hub- $_ := set (index (index $kafka "listeners") 0) "configuration" (dict "brokerCertChainAndKey" (dict "secretName" (printf "%s-listener-tls" $name) "certificate" "tls.crt" "key" "tls.key")) hub}}
   {{hub- end hub}}
   {{hub- $kafka = (mergeOverwrite $kafka (index $c "kafka" | default dict)) hub}}
+  {{- /* Checked on the target: every named StorageClass exists, and with rack awareness on, some node
+         carries the topology key, because a broker on an unlabeled node does not start. */ -}}
+  {{- range $sc := (`{{hub (dict "classes" $classes) | toRawJson hub}}` | fromJson).classes }}
+  {{-   if not (lookup "storage.k8s.io/v1" "StorageClass" "" $sc) }}
+  {{-     fail (printf "amq-streams {{hub $name hub}}: StorageClass %s does not exist on this cluster" $sc) }}
+  {{-   end }}
+  {{- end }}
+  {{hub- if $rackOn hub}}
+  {{- $labeled := false }}
+  {{- range $n := (lookup "v1" "Node" "" "").items }}
+  {{-   if hasKey ($n.metadata.labels | default dict) "{{hub $topologyKey hub}}" }}
+  {{-     $labeled = true }}
+  {{-   end }}
+  {{- end }}
+  {{- if not $labeled }}
+  {{-   fail "amq-streams {{hub $name hub}}: rack awareness needs the node label {{hub $topologyKey hub}}, which no node has. Label the nodes by zone or rack, set rack.topologyKey to a label they have, or set rack.enabled to false" }}
+  {{- end }}
+  {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -77,27 +144,60 @@ object-templates-raw: |
           - '*.{{hub $name hub}}-kafka-brokers.{{hub $ns hub}}.svc'
           - '*.{{hub $name hub}}-kafka-brokers.{{hub $ns hub}}.svc.cluster.local'
   {{hub- end hub}}
+  {{hub- range $p := $pools hub}}
+  {{hub- $pool := (index $p "name") hub}}
+  {{hub- $storage := (index $p "storage" | default dict) hub}}
+  {{hub- if ne (index $storage "type" | default "") "jbod" hub}}
+  {{hub- $storage = (mergeOverwrite (dict "type" "persistent-claim" "size" "100Gi" "deleteClaim" false) $storage) hub}}
+  {{hub- end hub}}
+  {{hub- $selector := (dict "matchLabels" (dict "strimzi.io/cluster" $name "strimzi.io/pool-name" $pool)) hub}}
+  {{hub- $podTemplate := dict hub}}
+  {{hub- $affinity := dict hub}}
+  {{hub- if $spread hub}}
+  {{hub- $_ := set $affinity "podAntiAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (list (dict "labelSelector" $selector "topologyKey" "kubernetes.io/hostname"))) hub}}
+  {{hub- $_ := set $podTemplate "topologySpreadConstraints" (list (dict "maxSkew" 1 "topologyKey" $topologyKey "whenUnsatisfiable" "ScheduleAnyway" "labelSelector" $selector)) hub}}
+  {{hub- end hub}}
+  {{hub- $nodeSelector := (index $p "nodeSelector" | default dict) hub}}
+  {{hub- if $nodeSelector hub}}
+  {{hub- $exprs := list hub}}
+  {{hub- range $k, $v := $nodeSelector hub}}
+  {{hub- if $v hub}}
+  {{hub- $exprs = (append $exprs (dict "key" $k "operator" "In" "values" (list $v))) hub}}
+  {{hub- else hub}}
+  {{hub- $exprs = (append $exprs (dict "key" $k "operator" "Exists")) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $_ := set $affinity "nodeAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (dict "nodeSelectorTerms" (list (dict "matchExpressions" $exprs)))) hub}}
+  {{hub- end hub}}
+  {{hub- if $affinity hub}}
+  {{hub- $_ := set $podTemplate "affinity" $affinity hub}}
+  {{hub- end hub}}
+  {{hub- if index $p "tolerations" hub}}
+  {{hub- $_ := set $podTemplate "tolerations" (index $p "tolerations") hub}}
+  {{hub- end hub}}
+  {{hub- $template := (mergeOverwrite (dict "pod" $podTemplate) (index $p "template" | default dict)) hub}}
+  {{hub- $spec := (dict "replicas" (index $p "replicas" | default 3 | int) "roles" (index $p "roles" | default (list "controller" "broker")) "storage" $storage) hub}}
+  {{hub- if (index $template "pod") hub}}
+  {{hub- $_ := set $spec "template" $template hub}}
+  {{hub- end hub}}
+  {{hub- if index $p "resources" hub}}
+  {{hub- $_ := set $spec "resources" (index $p "resources") hub}}
+  {{hub- end hub}}
+  {{hub- if index $p "jvmOptions" hub}}
+  {{hub- $_ := set $spec "jvmOptions" (index $p "jvmOptions") hub}}
+  {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: kafka.strimzi.io/v1
       kind: KafkaNodePool
       metadata:
-        name: dual-role
+        name: {{hub $pool hub}}
         namespace: {{hub $ns hub}}
         labels:
           strimzi.io/cluster: {{hub $name hub}}
       spec:
-        replicas: {{hub $replicas hub}}
-        roles:
-          - controller
-          - broker
-        storage:
-          type: persistent-claim
-          size: {{hub index $storage "size" | default "100Gi" hub}}
-          {{hub- if index $storage "class" hub}}
-          class: {{hub index $storage "class" hub}}
-          {{hub- end hub}}
-          deleteClaim: false
+        {{hub $spec | toYaml | autoindent hub}}
+  {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: kafka.strimzi.io/v1

@@ -1246,11 +1246,56 @@ hubClusterSets:
         clusters:
           - name: events
             namespace: kafka                    # default: the cluster name
-            replicas: 3                         # dual-role nodes; replication factors follow it
-            storage:
-              size: 100Gi                       # default: 100Gi
-              class: gp3-csi                    # default: the cluster's default StorageClass
             # version: '4.2.0'                  # default: the Operator's default Kafka version
+            # Brokers learn their zone, so each partition's replicas land in different zones.
+            rack:
+              enabled: true                     # default: true
+              topologyKey: topology.kubernetes.io/zone   # default
+            # Each pool gets a required anti-affinity on the node hostname and a preferred spread
+            # across zones. false drops both.
+            spread: true                        # default: true
+            # Default when omitted: one pool, dual-role, 3 replicas, 100Gi on the default class.
+            # The replication factor is the smaller of 3 and the broker count.
+            nodePools:
+              - name: controllers
+                roles:
+                  - controller
+                replicas: 3
+                storage:
+                  type: persistent-claim        # default
+                  size: 20Gi                    # default: 100Gi
+                  class: gp3-csi                # default: the cluster's default StorageClass
+              - name: brokers
+                roles:
+                  - broker
+                replicas: 3                     # default: 3
+                # One volume per local disk, from a Local Storage Operator or LVM Storage class.
+                # A local volume pins the broker to its node.
+                storage:
+                  type: jbod
+                  volumes:
+                    - id: 0
+                      type: persistent-claim
+                      size: 1Ti
+                      class: local-kafka
+                      deleteClaim: false
+                # Dedicated nodes: a required node affinity ('' matches the key with any value).
+                nodeSelector:
+                  node-role.kubernetes.io/kafka: ''
+                tolerations:
+                  - key: node-role.kubernetes.io/kafka
+                    operator: Exists
+                    effect: NoSchedule
+                resources:
+                  requests:
+                    cpu: '2'
+                    memory: 8Gi
+                  limits:
+                    memory: 8Gi
+                # Strimzi KafkaNodePool template, merged over the generated placement.
+                template:
+                  pod:
+                    priorityClassName: kafka-brokers
             # cert-manager issues the listener certificate, so clients trust the issuer's CA.
             # Without it, clients trust the Strimzi cluster CA.
             listenerCertificate:
