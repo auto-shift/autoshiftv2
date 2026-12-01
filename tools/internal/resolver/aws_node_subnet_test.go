@@ -49,6 +49,8 @@ func TestAWSNodePolicies_CopyWorkerSubnet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadTestResources: %v", err)
 	}
+	// A cluster with no infra or storage MachineSet yet, so the policies take the create path.
+	testResources = withoutNodeMachineSets(testResources)
 	seed := append(syntheticCMs, testResources...)
 	r, err := NewResolver(seed)
 	if err != nil {
@@ -58,7 +60,8 @@ func TestAWSNodePolicies_CopyWorkerSubnet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSpokeResolver: %v", err)
 	}
-	_, results, err := RunPipeline(policiesDir, ctx, nil, r, spokeR, declared, configs, testdataDir)
+	_, results, err := RunPipelineWithOptions(policiesDir, ctx, nil, r, spokeR, declared, configs, testdataDir,
+		PipelineOptions{TestResources: testResources})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)
 	}
@@ -183,7 +186,9 @@ func runAWSNodePolicies(t *testing.T, extra []unstructured.Unstructured) map[str
 	if err != nil {
 		t.Fatalf("LoadTestResources: %v", err)
 	}
-	seed := append(append(syntheticCMs, testResources...), extra...)
+	// The case's own infra and storage MachineSets replace any the shared fixture carries.
+	testResources = append(withoutNodeMachineSets(testResources), extra...)
+	seed := append(syntheticCMs, testResources...)
 	r, err := NewResolver(seed)
 	if err != nil {
 		t.Fatalf("NewResolver: %v", err)
@@ -192,7 +197,8 @@ func runAWSNodePolicies(t *testing.T, extra []unstructured.Unstructured) map[str
 	if err != nil {
 		t.Fatalf("NewSpokeResolver: %v", err)
 	}
-	_, results, err := RunPipeline(policiesDir, ctx, nil, r, spokeR, declared, configs, testdataDir)
+	_, results, err := RunPipelineWithOptions(policiesDir, ctx, nil, r, spokeR, declared, configs, testdataDir,
+		PipelineOptions{TestResources: testResources})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)
 	}
@@ -201,6 +207,22 @@ func runAWSNodePolicies(t *testing.T, extra []unstructured.Unstructured) map[str
 		if res.Policy == "stable/infra-nodes" || res.Policy == "stable/storage-nodes" {
 			out[res.Policy] = res
 		}
+	}
+	return out
+}
+
+// withoutNodeMachineSets drops the infra and storage MachineSets the shared fixture carries for
+// other policies, such as cluster-autoscaler. They have the names these policies create, so left
+// in they turn a create-path case into an existing-MachineSet case.
+func withoutNodeMachineSets(resources []unstructured.Unstructured) []unstructured.Unstructured {
+	out := make([]unstructured.Unstructured, 0, len(resources))
+	for _, u := range resources {
+		name := u.GetName()
+		if u.GetKind() == "MachineSet" &&
+			(strings.HasPrefix(name, "test-cluster-abc12-infra-") || strings.HasPrefix(name, "test-cluster-abc12-storage-")) {
+			continue
+		}
+		out = append(out, u)
 	}
 	return out
 }
