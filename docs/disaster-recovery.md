@@ -150,12 +150,13 @@ is not captured either.
 
 The operator does not resume a collided schedule on its own, so recovery is deliberate:
 
-1. Decide which hub should own the storage location. Give the other one its own bucket, or its own
-   `storage.prefix`.
-2. Correct whatever caused the second writer. If a standby flipped to `active`, check the exclusion
-   label above and re-apply the standby's own Application.
+1. Decide which hub is the writer. Keep an active hub and its standby on the same storage location:
+   moving either one to its own bucket or `storage.prefix` leaves the standby reading backups that no
+   longer change. Separate locations are only for hubs that are not a failover pair.
+2. Correct whatever caused the second writer, so its `BackupSchedule` is not recreated. If a standby
+   flipped to `active`, check the exclusion label above and re-apply the standby's own Application.
 3. Delete the `BackupSchedule` on both hubs. The policy on the active hub recreates a fresh one,
-   which is what the operator requires.
+   which is what the operator requires. Confirm that the standby then sees a new backup.
 4. If the standby's `Restore` shows `FinishedWithErrors` complaining that a `BackupSchedule` is
    active, delete the `Restore` as well; its policy recreates it. A hub cannot back up and restore at
    the same time.
@@ -178,75 +179,54 @@ never takes the fleet from a hub that is still healthy.
 | `full` (default) | Credentials and hub resources, so it mirrors the active hub |
 | `hive-secrets` | Only the Hive cluster Secrets, on the view that importing clusters is the failover itself |
 
-### Changing a hub's mode deletes nothing
-
-When a hub's `acm-failover` value changes, the policies for its old mode stop managing it, but the
-objects they created stay and keep running. AutoShift removes nothing automatically on a mode change.
-Two consequences follow, and the promotion steps below handle both by hand:
-
-* A hub set from `active` to `false` keeps its `BackupSchedule`, so it keeps writing backups.
-* A hub set from `passive` to anything else keeps its sync `Restore`.
+A hub configured through the older `config.acm.failover` block, with no `config.acm-failover`, keeps
+the Hive Secrets warm, as `hive-secrets` does.
 
 ### Promoting the standby
 
-The order matters. The cluster backup operator rejects a `BackupSchedule` while a `Restore` is
-active, and rejects a new `Restore` while a `BackupSchedule` is active. Setting the standby straight
-to `active` therefore leaves it with neither: the schedule reports `FailedValidation`, and the
-activation `Restore` that follows reports `FinishedWithErrors`.
+Promotion is a change in Git. Set the standby's `acm-failover` label to `promote` and push. It is a
+value of its own, rather than `active`, so that a standby restoring the active hub's configuration
+by mistake reads `active` and never takes a healthy hub's fleet.
 
-1. Stop the failed hub from writing. If it is reachable, delete its `BackupSchedule`, and set its
-   `acm-failover` to `false` in values. If it is not reachable, do both before it reconnects. Two
-   hubs writing to one storage location put both schedules into `BackupCollision`.
+```yaml
+clusters:
+  hub-standby:
+    labels:
+      acm-failover: 'promote'
+```
 
-   ```bash
-   oc delete backupschedule acm-failover-schedule -n open-cluster-management-backup
-   ```
+The cluster backup operator runs one `Restore` at a time, and rejects a `BackupSchedule` while a
+`Restore` runs, so the policies on the promoted hub act in order:
 
-2. Take the standby out of passive mode. Set its `acm-failover` to `false`, let GitOps reconcile,
-   then delete the sync `Restore`. The `DataProtectionApplication` and the storage location stay,
-   and the next step reads from them.
+1. `policy-acm-failover-activate` deletes the sync `Restore`.
+2. Once it is gone, the same policy writes `acm-failover-restore-activate`, which restores the
+   managed clusters from the latest backup. A `full` standby already holds credentials and hub
+   resources, so they are skipped; a `hive-secrets` standby restores them as well.
+3. `policy-acm-failover-activate-test` reports the `Restore` until its phase is `Finished`.
+4. `policy-acm-failover-schedule` writes the `BackupSchedule` once that phase is `Finished`, and the
+   promoted hub writes the backups from then on, with the settings in `config.acm-failover.active`.
 
-   ```bash
-   oc delete restore acm-failover-restore-passive-sync -n open-cluster-management-backup
-   ```
+`promote` stays the hub's label. It behaves as `active` once the promotion has finished, and the
+activation `Restore` is not written again.
 
-3. Activate the managed clusters on the standby. This is the irreversible step, which is why AutoShift
-   never triggers it from a label change. With `scope: full` the standby already holds the
-   credentials and resources, so only the managed clusters are restored:
+Shut the failed hub down, or keep it down, before pushing. A hub that is still running keeps its
+cluster management controllers, and can try to reclaim the managed clusters once the standby
+activates them. In the same push, set the failed hub's `acm-failover` to `passive`,
+so it rejoins as the standby whenever it starts again rather than resuming its backups.
 
-   ```yaml
-   apiVersion: cluster.open-cluster-management.io/v1beta1
-   kind: Restore
-   metadata:
-     name: restore-acm-activate
-     namespace: open-cluster-management-backup
-   spec:
-     cleanupBeforeRestore: CleanupRestored
-     veleroManagedClustersBackupName: latest
-     veleroCredentialsBackupName: skip
-     veleroResourcesBackupName: skip
-   ```
-
-   With `scope: hive-secrets` the standby holds only the Hive Secrets, so set
-   `veleroCredentialsBackupName` and `veleroResourcesBackupName` to `latest` as well.
-
-   Wait for the phase to reach `Finished`:
-
-   ```bash
-   oc get restore restore-acm-activate -n open-cluster-management-backup
-   ```
-
-4. Set the standby's `acm-failover` to `active`. GitOps creates its `BackupSchedule`, and the first
-   set of backups is written as soon as the schedule is enabled.
-
-Setting `cleanupBeforeRestore: CleanupAll` additionally requires the
-`cluster.open-cluster-management.io/restore-cleanup-all-confirmed` annotation on the `Restore`.
+If the activation `Restore` reaches `FinishedWithErrors`, the operator does not retry it. Read the
+reason from its `status.lastMessage`, correct the cause, and delete the `Restore`: the policy writes
+a new one, because no `BackupSchedule` exists yet.
 
 ### Bringing the failed hub back as the standby
 
-The failed hub may still hold a `BackupSchedule` from before it failed. Delete it before the hub
-reaches the storage location again, as in step 1 above. Then set its `acm-failover` to `passive`,
-with the same `storage` block as the new active hub, and GitOps gives it the sync `Restore`.
+Set its `acm-failover` to `passive`, with the same `storage` block as the new active hub. On a hub
+that still holds its `BackupSchedule` from before it failed, `policy-acm-failover-restore` deletes
+that schedule first, then writes the sync `Restore`, so the two never collide.
+
+Setting a hub to `false` removes nothing: a `BackupSchedule` or `Restore` it holds stays and keeps
+running. Turning hub disaster recovery off on a hub that had it is the one change that still needs
+`oc delete` on those objects.
 
 ### AutoShift rebuilds itself from Git
 

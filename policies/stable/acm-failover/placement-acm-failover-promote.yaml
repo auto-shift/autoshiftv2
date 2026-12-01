@@ -1,0 +1,26 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: placement-policy-acm-failover-promote
+  namespace: ${POLICY_NAMESPACE}
+spec:
+  # Promotion, and ONLY on a hub labelled 'promote': the activation Restore that takes the fleet.
+  # Never 'active', so a standby that restored the active hub's Application cannot take a healthy
+  # hub's fleet.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: 'autoshift.io/cluster-type'
+              operator: In
+              values:
+                - 'hub'
+            - key: 'autoshift.io/acm-failover'
+              operator: In
+              values:
+                - 'promote'
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists

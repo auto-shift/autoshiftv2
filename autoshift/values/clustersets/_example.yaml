@@ -522,8 +522,9 @@ hubClusterSets:
       # DataProtectionApplication per installation namespace, and supports the OwnNamespace install
       # mode only. A second one is never reconciled.
       #
-      # Enabling config.vm-backup places this policy too, so a cluster that only wants virtual
-      # machine backup does not set the oadp label as well.
+      # The vm-backup: 'true' label, together with virt: 'true', places this policy too, so a cluster
+      # that only wants virtual machine backup does not set the oadp label as well. Settings in
+      # config.vm-backup place nothing on their own.
       #
       # NOT for hubs. Hub backup is config.acm-failover, against the separate copy of the operator
       # that the cluster-backup MultiClusterHub component installs into
@@ -626,7 +627,9 @@ hubClusterSets:
       # mode, and its values are the keys of the mode blocks below:
       #   active  -> config.acm-failover.active   (this hub writes the backups)
       #   passive -> config.acm-failover.passive  (this hub is the standby)
-      # Both modes read config.acm-failover.storage, because the standby restores from the same
+      #   promote -> the standby takes the managed clusters, then writes the backups with
+      #              config.acm-failover.active. Failing over is this one change, pushed to Git.
+      # Every mode reads config.acm-failover.storage, because the standby restores from the same
       # bucket the active hub writes.
       acm-failover:
         storage:
@@ -2524,7 +2527,7 @@ hubClusterSets:
       acm-search-storage-class: ''           # unset -> the cluster's default StorageClass; set to pin a class
       acm-search-storage-size: '100Gi'
       # Hub backup and restore (hub only) — settings in config.acm-failover above
-      acm-failover: 'false'                  # 'active' | 'passive' | 'false'
+      acm-failover: 'false'                  # 'active' | 'passive' | 'promote' | 'false'
       # OpenShift APIs for Data Protection is installed by the cluster-backup MultiClusterHub
       # component, not by an OperatorPolicy here, so these do NOT create a Subscription. They are
       # declared because generate-imageset-config.sh --all-operators, which the release mirror

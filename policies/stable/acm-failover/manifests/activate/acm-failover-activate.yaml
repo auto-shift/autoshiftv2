@@ -1,0 +1,58 @@
+# Promotes this hub, on a hub labelled acm-failover: 'promote' only.
+#
+# Activation restores the managed clusters from the latest backup, so this hub takes the fleet. It
+# is irreversible, which is why it has its own label value: a standby that restored the active hub's
+# Application would read 'active', never 'promote', so it cannot take a healthy hub's fleet by
+# accident.
+#
+# The cluster-backup operator runs one Restore at a time and fails a second one for good, so the
+# passive sync Restore is deleted first and the activation Restore is written only once it is gone.
+# Each object is re-read on every evaluation, so the two steps run in order without anyone waiting
+# on them. Once a BackupSchedule exists the hub is already promoted, and a deleted activation Restore
+# is not written again: restoring a running hub's own backups over it would undo work done since.
+#
+# passive.scope decides what is still missing. A full standby already holds credentials and hub
+# resources, so only the managed clusters are restored; a hive-secrets standby holds only the Hive
+# Secrets, so credentials and resources are restored as well.
+object-templates-raw: |
+  # INDENTATION ANCHOR
+  {{hub- $rcmRaw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if (empty $rcmRaw) hub}}
+  {{hub- fail (printf "acm-failover: ConfigMap %s.rendered-config in %s has no config key" .ManagedClusterName .PolicyMetadata.namespace) hub}}
+  {{hub- end hub}}
+  {{hub- $rcmConfig := ($rcmRaw | fromYaml | default dict) hub}}
+  {{hub- $bk := (index $rcmConfig "acm-failover" | default dict) hub}}
+  # The downstream fork's config.acm.failover block is read when config.acm-failover is absent, and
+  # its standby restores hive-secrets.
+  {{hub- $scope := (dig "passive" "scope" "full" $bk) hub}}
+  {{hub- if and (empty $bk) (not (empty (dig "acm" "failover" (dict) $rcmConfig))) hub}}
+  {{hub- $scope = "hive-secrets" hub}}
+  {{hub- end hub}}
+  {{hub- if not (has $scope (list "full" "hive-secrets")) hub}}
+  {{hub- fail (printf "acm-failover: config.acm-failover.passive.scope must be 'full' or 'hive-secrets', got %q" $scope) hub}}
+  {{hub- end hub}}
+  {{hub- $rest := ternary "latest" "skip" (eq $scope "hive-secrets") hub}}
+  {{- $sync := (lookup "cluster.open-cluster-management.io/v1beta1" "Restore" "open-cluster-management-backup" "acm-failover-restore-passive-sync") | default dict }}
+  {{- $activate := (lookup "cluster.open-cluster-management.io/v1beta1" "Restore" "open-cluster-management-backup" "acm-failover-restore-activate") | default dict }}
+  {{- $schedule := (lookup "cluster.open-cluster-management.io/v1beta1" "BackupSchedule" "open-cluster-management-backup" "acm-failover-schedule") | default dict }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: cluster.open-cluster-management.io/v1beta1
+      kind: Restore
+      metadata:
+        name: acm-failover-restore-passive-sync
+        namespace: open-cluster-management-backup
+  {{- if and (empty $sync) (or (not (empty $activate)) (empty $schedule)) }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cluster.open-cluster-management.io/v1beta1
+      kind: Restore
+      metadata:
+        name: acm-failover-restore-activate
+        namespace: open-cluster-management-backup
+      spec:
+        cleanupBeforeRestore: CleanupRestored
+        veleroManagedClustersBackupName: latest
+        veleroCredentialsBackupName: {{hub $rest hub}}
+        veleroResourcesBackupName: {{hub $rest hub}}
+  {{- end }}

@@ -4,8 +4,12 @@
 # pulling credentials and hub resources so it stays warm, but it never restores the
 # managed-cluster activation data, so it never tries to take the fleet from a healthy active hub.
 #
-# Promotion to active is a deliberate human act and is NOT automated here: an operator sets
-# acm-failover to 'active' on the standby and 'false' on the failed hub. See the policy README.
+# Promotion is its own label value, 'promote', handled by policy-acm-failover-activate. See the
+# policy README.
+#
+# The cluster-backup operator rejects a Restore while a BackupSchedule is active. A hub set to
+# passive that still has its schedule, such as a failed hub brought back as the standby, has the
+# schedule deleted first; the sync Restore is written only once it is gone.
 #
 # passive.scope picks how much the standby keeps warm:
 #   full         credentials and hub resources, so the standby mirrors the active hub's state
@@ -65,6 +69,15 @@ object-templates-raw: |
   # it cannot be combined with the orLabelSelectors the hive-secrets scope sets.
   {{- $managed := (list "syncRestoreWithNewBackups" "restoreSyncInterval" "cleanupBeforeRestore" "veleroManagedClustersBackupName" "veleroCredentialsBackupName" "veleroResourcesBackupName" "includedResources" "orLabelSelectors" "labelSelector") }}
   {{- $live := (lookup "cluster.open-cluster-management.io/v1beta1" "Restore" "open-cluster-management-backup" "acm-failover-restore-passive-sync") | default dict }}
+  {{- $schedule := (lookup "cluster.open-cluster-management.io/v1beta1" "BackupSchedule" "open-cluster-management-backup" "acm-failover-schedule") | default dict }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: cluster.open-cluster-management.io/v1beta1
+      kind: BackupSchedule
+      metadata:
+        name: acm-failover-schedule
+        namespace: open-cluster-management-backup
+  {{- if empty $schedule }}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: cluster.open-cluster-management.io/v1beta1
@@ -94,3 +107,4 @@ object-templates-raw: |
               - key: hive.openshift.io/secret-type
                 operator: Exists
         {{hub- end hub}}
+  {{- end }}

@@ -1,12 +1,14 @@
-# The backup schedule, on the ACTIVE hub only. Creates the schedule.velero.io resources; check
-# them with `oc get schedules -A | grep acm`.
+# The backup schedule, on the ACTIVE hub only, or a promoted one. Creates the schedule.velero.io
+# resources; check them with `oc get schedules -A | grep acm`.
 #
 # Placement, not a template conditional, keeps this off the standby: two hubs scheduling into one
 # storage location put both BackupSchedules into BackupCollision and stop backups on both.
 #
-# Entirely hub-side. Every value comes from config.acm-failover.active, which lives in the policy
-# namespace on the hub, so the object is built there and arrives resolved. Nothing here reads an
-# object on the target cluster.
+# Every value comes from config.acm-failover.active, which lives in the policy namespace on the hub,
+# so the object is built there and arrives resolved. The one local read is on a hub labelled
+# 'promote': the cluster-backup operator rejects a BackupSchedule while a Restore is running, so the
+# first schedule waits until the activation Restore has finished. A hub that already has its
+# schedule is past that point and does not wait.
 object-templates-raw: |
   # INDENTATION ANCHOR
   {{hub- $rcmRaw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
@@ -47,6 +49,14 @@ object-templates-raw: |
   {{hub- end hub}}
   {{hub- if (empty $schedule) hub}}
   {{hub- fail "acm-failover: config.acm-failover.active.veleroSchedule is required on an active hub. A BackupSchedule with no cron expression never produces a backup." hub}}
+  {{hub- end hub}}
+  {{hub- if eq (index .ManagedClusterLabels "autoshift.io/acm-failover" | default "") "promote" hub}}
+  {{- $live := (lookup "cluster.open-cluster-management.io/v1beta1" "BackupSchedule" "open-cluster-management-backup" "acm-failover-schedule") | default dict }}
+  {{- $activate := (lookup "cluster.open-cluster-management.io/v1beta1" "Restore" "open-cluster-management-backup" "acm-failover-restore-activate") | default dict }}
+  {{- $phase := (dig "status" "phase" "" $activate) }}
+  {{- if and (empty $live) (ne $phase "Finished") }}
+  {{- fail (printf "acm-failover: waiting for Restore acm-failover-restore-activate to finish before the BackupSchedule is created; its phase is %q. policy-acm-failover-activate-test reports its progress." (default "not created" $phase)) }}
+  {{- end }}
   {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:

@@ -49,7 +49,9 @@ object-templates-raw: |
   {{hub- $credKey := (index $credRef "key" | default "cloud") hub}}
   {{hub- $srcRef := (index $store "sourceSecretRef" | default dict) hub}}
   {{hub- $srcSecretName := (index $srcRef "name" | default "") hub}}
-  {{hub- $profile := (index $store "profile" | default "") hub}}
+  # storage.config is merged last into the Velero config, so its profile is the one Velero uses;
+  # policy-oadp-credentials-assemble resolves the same one for the file it writes.
+  {{hub- $profile := (index (index $store "config" | default dict) "profile" | default (index $store "profile" | default "")) hub}}
   {{hub- if not (has $type (list "s3" "azure" "gcp")) hub}}
   {{hub- fail (printf "oadp: config.oadp.storage.type must be 's3', 'azure' or 'gcp', got %q. There is no obc backend here: a claim against this cluster's own storage would not survive it. For an S3-compatible appliance use 's3' with storage.endpoint." $type) hub}}
   {{hub- end hub}}
@@ -66,6 +68,9 @@ object-templates-raw: |
   {{hub- end hub}}
   {{hub- if (index $store "provider" | default "") hub}}
   {{hub- $provider = (index $store "provider") hub}}
+  {{hub- end hub}}
+  {{hub- if and $srcSecretName (ne $provider "aws") hub}}
+  {{hub- fail (printf "oadp: config.oadp.storage.sourceSecretRef builds an AWS credentials file, which the %q provider cannot use. Supply a credentials file in that provider's own format through storage.credentialsFrom or storage.configSecretRef instead." $provider) hub}}
   {{hub- end hub}}
   {{hub- $plugins := (list "openshift" "csi" $provider) hub}}
   # kubevirt defaults to on. A virtual machine backup selects the VirtualMachine by its backup-vm
@@ -163,9 +168,16 @@ object-templates-raw: |
   {{- if and $s3Url (not (hasPrefix "https://" (lower $s3Url))) (ne "{{hub toString (index $store "allowInsecureEndpoint") hub}}" "true") }}
   {{- fail (printf "oadp: the S3 URL %q does not use https, so backup data would cross the network unencrypted. Use an https endpoint, or set config.oadp.storage.allowInsecureEndpoint: true to accept plain HTTP for an object store on a trusted network." $s3Url) }}
   {{- end }}
+  {{- $publicUrl := "{{hub index $cfg "publicUrl" | default "" hub}}" }}
+  {{- if and $publicUrl (not (hasPrefix "https://" (lower $publicUrl))) (ne "{{hub toString (index $store "allowInsecureEndpoint") hub}}" "true") }}
+  {{- fail (printf "oadp: storage.config.publicUrl %q does not use https, so signed download URLs and backup contents would cross the network unencrypted. Use https, or set config.oadp.storage.allowInsecureEndpoint: true." $publicUrl) }}
+  {{- end }}
   {{hub- $caNs := (index $caRef "namespace" | default "openshift-adp") hub}}
   {{hub- $caName := (index $caRef "name" | default "") hub}}
   {{hub- $caKey := (index $caRef "key" | default "ca-bundle.crt") hub}}
+  {{hub- if and (not (empty $caRef)) (not $caName) hub}}
+  {{hub- fail "oadp: config.oadp.storage.caRef is set but has no name. Name the ConfigMap that holds the trust bundle, or remove caRef." hub}}
+  {{hub- end hub}}
   # mustonlyhave, so a setting removed from values is removed here too; musthave never deletes a
   # field. logFormat and disableFsBackup are the API defaults, stated so the two do not fight.
   - complianceType: mustonlyhave

@@ -15,8 +15,9 @@ metadata:
 # blocks in config.acm-failover:
 #   active   — this hub writes the backups. Gets the BackupSchedule. config.acm-failover.active
 #   passive  — this hub is the standby. Gets the sync Restore.    config.acm-failover.passive
+#   promote  — this standby takes over: the activation Restore, then the BackupSchedule.
 #   false    — no hub disaster recovery on this cluster.
-# Both modes get the object store and the DataProtectionApplication, because the standby reads the
+# Every mode gets the object store and the DataProtectionApplication, because the standby reads the
 # same bucket the active hub writes.
 #
 # Mode is enforced at the PLACEMENT, never inside a template. A template conditional that renders
@@ -103,6 +104,7 @@ policies:
       - path: test/acm-failover-credentials-ready.yaml
     customMessage:
       noncompliant: >-
+        {{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}.
         Velero has no credentials for the object store, so no backup can succeed. Create the Secret
         in open-cluster-management-backup and name it in config.acm-failover.storage.configSecretRef;
         credentials never go in values. The file holds a Velero credentials block, [default] then
@@ -155,6 +157,10 @@ policies:
       - name: policy-acm-failover-storage-test
     manifests:
       - path: manifests/schedule/acm-failover-schedule.yaml
+    # On a promoted hub the schedule waits on the activation Restore; strip the template dump
+    # around that message.
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   # 2-test) Schedule readiness. Catches BackupCollision, which stops backups on BOTH hubs.
   - name: policy-acm-failover-schedule-test
     remediationAction: inform
@@ -167,9 +173,10 @@ policies:
     customMessage:
       noncompliant: >-
         The BackupSchedule is not Enabled, so this hub is not producing backups. BackupCollision
-        means a second hub is writing to the same storage location and backups have stopped on BOTH:
-        give one of them its own bucket or its own storage.prefix, then DELETE and recreate this
-        BackupSchedule, because the operator does not resume a collided one on its own. Paused means
+        means a second hub wrote to the same storage location. Decide which hub is the writer,
+        delete the BackupSchedule on the other and set its acm-failover so it is not recreated, then
+        DELETE and recreate this BackupSchedule, because the operator does not resume a collided one
+        on its own. Keep an active hub and its standby on the same location. Paused means
         someone set active.paused. FailedValidation usually means the cron expression or the storage
         location is wrong.
   # 3) Passive-sync Restore — STANDBY hub only, by placement.
@@ -198,3 +205,30 @@ policies:
         also exists on this hub: a hub cannot back up and restore at the same time, so remove it.
         Otherwise confirm this hub reads the same bucket as the active hub, and that it can see the
         backups at all: oc get backups.velero.io -n open-cluster-management-backup
+  # 4) Promotion — a hub labelled 'promote' only. Removes the sync Restore, then restores the managed
+  #    clusters. policy-acm-failover-schedule waits on the result.
+  - name: policy-acm-failover-activate
+    hubTemplateOptions:
+      serviceAccountName: autoshift-policy-service-account
+    placement:
+      placementPath: placement-acm-failover-promote.yaml
+    dependencies:
+      - name: policy-acm-failover-storage-test
+    manifests:
+      - path: manifests/activate/acm-failover-activate.yaml
+  # 4-test) Promotion readiness.
+  - name: policy-acm-failover-activate-test
+    remediationAction: inform
+    placement:
+      placementPath: placement-acm-failover-promote.yaml
+    dependencies:
+      - name: policy-acm-failover-activate
+    manifests:
+      - path: test/acm-failover-activate-ready.yaml
+    customMessage:
+      noncompliant: >-
+        The activation Restore has not finished, so this hub has not taken the managed clusters and
+        writes no backups yet. Running or Started is progress. FinishedWithErrors is final: read the
+        reason with oc get restore acm-failover-restore-activate -n open-cluster-management-backup
+        -o jsonpath='{.status.lastMessage}', correct it, then delete that Restore and the policy
+        writes a new one.

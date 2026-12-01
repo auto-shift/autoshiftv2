@@ -12,8 +12,9 @@ object-templates-raw: |
   {{hub- fail (printf "acm-failover: ConfigMap %s.rendered-config in %s has no config key" .ManagedClusterName .PolicyMetadata.namespace) hub}}
   {{hub- end hub}}
   {{hub- $rcmConfig := ($rcmRaw | fromYaml | default dict) hub}}
-  {{hub- $store := (dig "acm-failover" "storage" (dict) $rcmConfig) hub}}
-  {{hub- if (empty $store) hub}}
+  {{hub- $bk := (index $rcmConfig "acm-failover" | default dict) hub}}
+  {{hub- $store := (index $bk "storage" | default dict) hub}}
+  {{hub- if (empty $bk) hub}}
   {{hub- $fo := (dig "acm" "failover" (dict) $rcmConfig) hub}}
   {{hub- if (index $fo "secretName") hub}}
   {{hub- $store = (dict "sourceSecretRef" (dict "name" (index $fo "secretName"))) hub}}

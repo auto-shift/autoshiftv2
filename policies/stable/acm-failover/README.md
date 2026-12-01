@@ -19,9 +19,10 @@ mode-specific blocks in `config.acm-failover`:
 |---|---|---|---|
 | `active` | Writes the backups | `BackupSchedule` | `config.acm-failover.active` |
 | `passive` | Standby, continuously syncing | `Restore` | `config.acm-failover.passive` |
+| `promote` | Standby taking over | activation `Restore`, then `BackupSchedule` | `config.acm-failover.passive.scope`, `config.acm-failover.active` |
 | `false` | No hub disaster recovery | nothing | — |
 
-Both modes get the object store and the `DataProtectionApplication`, because the standby restores
+Every mode gets the object store and the `DataProtectionApplication`, because the standby restores
 from the same bucket the active hub writes.
 
 Mode is enforced at the **placement**, never inside a template. A template conditional that renders
@@ -30,7 +31,7 @@ Compliant — which for a backup policy means a hub that appears healthy while b
 
 The values are exact and lowercase. Any other value, such as `Active`, matches no placement and
 would leave hub disaster recovery silently off, so the AutoShift chart refuses to render it, and
-refuses `active` or `passive` on a managed clusterset.
+refuses `active`, `passive` or `promote` on a managed clusterset.
 
 ## Policies
 
@@ -41,18 +42,21 @@ refuses `active` or `passive` on a managed clusterset.
 | `policy-acm-failover-storage` | Both modes | The `ObjectBucketClaim` (obc backend only) and the `DataProtectionApplication` that points Velero at the bucket |
 | `policy-acm-failover-credentials-test` | Both modes | Inform: the credentials Secret Velero opens exists. Existence only, never contents |
 | `policy-acm-failover-storage-test` | Both modes | Inform: the `DataProtectionApplication` is Reconciled and the `BackupStorageLocation` is Available |
-| `policy-acm-failover-schedule` | `active` | The `BackupSchedule` |
-| `policy-acm-failover-schedule-test` | `active` | Inform: the schedule phase is `Enabled` |
-| `policy-acm-failover-restore` | `passive` | The continuously syncing `Restore` |
+| `policy-acm-failover-schedule` | `active`, `promote` | The `BackupSchedule`. On `promote`, written once the activation `Restore` has finished |
+| `policy-acm-failover-schedule-test` | `active`, `promote` | Inform: the schedule phase is `Enabled` |
+| `policy-acm-failover-restore` | `passive` | The continuously syncing `Restore`, after deleting any `BackupSchedule` left from an earlier active role |
 | `policy-acm-failover-restore-test` | `passive` | Inform: the restore phase is `Enabled` |
+| `policy-acm-failover-activate` | `promote` | Deletes the sync `Restore`, then writes the activation `Restore` that takes the managed clusters |
+| `policy-acm-failover-activate-test` | `promote` | Inform: the activation `Restore` phase is `Finished` |
 
 ## Placement
 
 | Placement | Criteria |
 |-----------|----------|
-| `placement-policy-acm-failover` | `cluster-type: 'hub'` AND `acm-failover` in (`active`, `passive`) |
-| `placement-policy-acm-failover-active` | `cluster-type: 'hub'` AND `acm-failover: 'active'` |
+| `placement-policy-acm-failover` | `cluster-type: 'hub'` AND `acm-failover` in (`active`, `passive`, `promote`) |
+| `placement-policy-acm-failover-active` | `cluster-type: 'hub'` AND `acm-failover` in (`active`, `promote`) |
 | `placement-policy-acm-failover-passive` | `cluster-type: 'hub'` AND `acm-failover: 'passive'` |
+| `placement-policy-acm-failover-promote` | `cluster-type: 'hub'` AND `acm-failover: 'promote'` |
 
 ## Dependencies
 
@@ -188,6 +192,9 @@ policy set is built to avoid.
 | `storage.type` not one of the four | Template fails, naming the value it got |
 | `storage.bucket` empty on any backend but `obc` | Template fails rather than configure Velero with no bucket |
 | The S3 URL is not https | Template fails, wherever the URL came from, unless `storage.allowInsecureEndpoint` is `true` |
+| `storage.config.publicUrl` is not https | Template fails unless `storage.allowInsecureEndpoint` is `true`: signed download URLs carry backup contents |
+| `sourceSecretRef` with a provider other than `aws` | Template fails: the file it builds is an AWS credentials file. Use `configSecretRef` with a file in the provider's own format |
+| `caRef` set with no `name` | Template fails rather than write a `DataProtectionApplication` with no `caCert` |
 | The `sourceSecretRef` Secret is missing on the hub | `policy-acm-failover-credentials-copy` fails, naming it |
 | The staged copy is empty or lacks `access_key_id` or `access_key_secret` | Template fails. Correcting the Secret on the hub is enough: the copy is a separate policy, so it still refreshes |
 | `storage.endpoint` set but `storage.region` empty | Template fails. OpenShift APIs for Data Protection requires a region whenever an S3 URL is configured, and without one it creates no `BackupStorageLocation` while this policy still reports Compliant. The `obc` backend is unaffected: it always sets a region |
@@ -201,17 +208,19 @@ policy set is built to avoid.
 The remaining defaults are genuine documented fallbacks (`veleroTtl`, `restoreSyncInterval`, the
 conventional Secret name and key), each with a check behind it.
 
-## Promotion is manual, by design
+## Promotion is a push to Git
 
 The standby's `Restore` sets `veleroManagedClustersBackupName: skip`. It keeps pulling credentials
 and hub resources so it stays warm, but it never restores the managed-cluster activation data, so
 it never tries to take the fleet from a healthy active hub.
 
-Changing a hub's `acm-failover` value deletes nothing: the `BackupSchedule` or sync `Restore` of
-the old mode stays and keeps running. Promotion therefore deletes them by hand, in an order the
-operator accepts. Follow [Promoting the standby](../../../docs/disaster-recovery.md#promoting-the-standby).
-Setting the standby straight to `active` deadlocks it: the operator rejects the `BackupSchedule`
-while the sync `Restore` is active, and the activation `Restore` while the `BackupSchedule` is.
+Promotion is the label value `promote`, never `active`, so a standby that restored the active hub's
+configuration cannot take its fleet. The cluster backup operator runs one `Restore` at a time and
+rejects a `BackupSchedule` while a `Restore` runs, so each step waits on the one before it:
+`policy-acm-failover-activate` deletes the sync `Restore`, then writes the activation `Restore`, and
+`policy-acm-failover-schedule` writes the `BackupSchedule` once that `Restore` is `Finished`. A hub
+set back to `passive` has its `BackupSchedule` deleted before its sync `Restore` is written. See
+[Promoting the standby](../../../docs/disaster-recovery.md#promoting-the-standby).
 
 ## AutoShift excludes itself from backups
 

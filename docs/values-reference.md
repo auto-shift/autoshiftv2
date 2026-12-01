@@ -196,7 +196,7 @@ created for each replica of the image service. Sized to hold the image catalog: 
 | `acm-addon-gpf-mem-request`  | string   | `256Mi`                  | governance-policy-framework memory request |
 | `acm-addon-gpf-cpu-request`  | string   | `100m`                   | governance-policy-framework CPU request |
 | `acm-addon-gpf-mem-limit`    | string   | `1Gi`                    | governance-policy-framework memory limit. The add-on delivers its own tuning, so an OOMKilled one has to be patched by hand |
-| `acm-failover`                | string    | `active`, `passive` or `false` | Hub disaster recovery mode. `active` writes the backups, `passive` keeps a standby hub syncing from the same object store. Settings live in `config.acm-failover`. See the [acm-failover policy](https://github.com/auto-shift/autoshiftv2/tree/main/policies/stable/acm-failover) |
+| `acm-failover`                | string    | `active`, `passive`, `promote` or `false` | Hub disaster recovery mode. `active` writes the backups, `passive` keeps a standby hub syncing from the same object store, and `promote` makes a standby take the managed clusters and then write the backups. Settings live in `config.acm-failover`. See the [acm-failover policy](https://github.com/auto-shift/autoshiftv2/tree/main/policies/stable/acm-failover) |
 
 **Config block** (`config.acm-failover`):
 
@@ -224,7 +224,7 @@ The label value is the mode, and the mode names are the keys of the mode-specifi
 | `active.veleroTtl` | string | `720h` | How long each backup is kept |
 | `active.useManagedServiceAccount` | bool | `true` | Reconnect managed clusters automatically during a restore |
 | `passive.restoreSyncInterval` | string | `30m` | How often the standby checks for a new backup |
-| `passive.scope` | string | `full` | How much the standby keeps warm. `full` restores credentials and hub resources; `hive-secrets` restores only the Hive cluster Secrets. Managed cluster activation data is skipped in both. Promotion from `hive-secrets` restores credentials and resources as well; see [Disaster recovery](disaster-recovery.md#promoting-the-standby) |
+| `passive.scope` | string | `full` | How much the standby keeps warm. `full` restores credentials and hub resources; `hive-secrets` restores only the Hive cluster Secrets. Managed cluster activation data is skipped in both. A hub configured through the older `config.acm.failover` block keeps the Hive Secrets warm, as `hive-secrets` does. Promotion from `hive-secrets` restores credentials and resources as well; see [Disaster recovery](disaster-recovery.md#promoting-the-standby) |
 | `passive.cleanupBeforeRestore` | string | `CleanupRestored`, or `None` with `hive-secrets` | `None`, `CleanupRestored` or `CleanupAll`. With `scope: hive-secrets` only `None` is accepted, because cleanup would delete every hub resource outside the restored Secrets. `CleanupAll` additionally needs the `cluster.open-cluster-management.io/restore-cleanup-all-confirmed` annotation |
 
 For `external-s3`, set `config.acm.observability.thanosStorage` on each hub clusterset. Create a Secret on that hub, in `source.namespace` and named `source.secretName`, with data keys `access-key` and `secret-key`. The policy looks those keys up. They are not config.

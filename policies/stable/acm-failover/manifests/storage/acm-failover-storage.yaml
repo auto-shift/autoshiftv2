@@ -73,7 +73,9 @@ object-templates-raw: |
   {{hub- $srcRef := (index $store "sourceSecretRef" | default dict) hub}}
   {{hub- $srcName := (index $srcRef "name" | default "") hub}}
   {{hub- $srcNs := (index $srcRef "namespace" | default .PolicyMetadata.namespace) hub}}
-  {{hub- $profile := (index $store "profile" | default "") hub}}
+  # storage.config is merged last into the Velero config, so its profile is the one Velero uses; the
+  # generated credentials file must name the same one.
+  {{hub- $profile := (index (index $store "config" | default dict) "profile" | default (index $store "profile" | default "")) hub}}
   {{hub- $sharedCa := (index $rcmConfig "user-ca-bundle" | default "") hub}}
   {{hub- if not (has $type (list "s3" "obc" "azure" "gcp")) hub}}
   {{hub- fail (printf "acm-failover: config.acm-failover.storage.type must be 's3', 'obc', 'azure' or 'gcp', got %q. For an S3-compatible appliance use 's3' with storage.endpoint." $type) hub}}
@@ -86,12 +88,18 @@ object-templates-raw: |
   {{hub- $caNs := (index $caRef "namespace" | default "open-cluster-management-backup") hub}}
   {{hub- $caName := (index $caRef "name" | default "") hub}}
   {{hub- $caKey := (index $caRef "key" | default "ca-bundle.crt") hub}}
+  {{hub- if and (not (empty $caRef)) (not $caName) hub}}
+  {{hub- fail "acm-failover: config.acm-failover.storage.caRef is set but has no name. Name the ConfigMap that holds the trust bundle, or remove caRef." hub}}
+  {{hub- end hub}}
   {{hub- $provider := $type hub}}
   {{hub- if has $type (list "s3" "obc") hub}}
   {{hub- $provider = "aws" hub}}
   {{hub- end hub}}
   {{hub- if (index $store "provider" | default "") hub}}
   {{hub- $provider = (index $store "provider") hub}}
+  {{hub- end hub}}
+  {{hub- if and $srcName (ne $type "obc") (ne $provider "aws") hub}}
+  {{hub- fail (printf "acm-failover: config.acm-failover.storage.sourceSecretRef builds an AWS credentials file, which the %q provider cannot use. Create a credentials Secret in that provider's own format and name it through storage.configSecretRef instead." $provider) hub}}
   {{hub- end hub}}
   {{hub- $plugins := (list "openshift" $provider) hub}}
   # kubevirt, hypershift and nodeAgent default to on. `default true` cannot be used for them: Sprig
@@ -143,7 +151,7 @@ object-templates-raw: |
   {{- $host := (index $obcCMData "BUCKET_HOST" | default "") }}
   {{- $port := (index $obcCMData "BUCKET_PORT" | default "443") }}
   {{- $svcCa := (index ($caCM.data | default dict) "service-ca.crt" | default "") }}
-  {{- if and (not (empty $bucket)) (not (empty $accessKey)) }}
+  {{- if and (not (empty $bucket)) (not (empty $accessKey)) (not (empty $secretKey)) }}
   {{- /* Emitted only once the claim has issued credentials. Before that the claim above keeps the
          ConfigurationPolicy non-empty, so it cannot report Compliant having done nothing, and
          policy-acm-failover-storage-test reports the not-ready state. */}}
@@ -190,7 +198,7 @@ object-templates-raw: |
               objectStorage:
                 bucket: {{ $bucket }}
                 {{hub- if $prefix hub}}
-                prefix: {{hub $prefix hub}}
+                prefix: {{hub $prefix | quote hub}}
                 {{hub- end hub}}
                 {{- if $svcCa }}
                 caCert: {{ $svcCa | base64enc }}
@@ -313,6 +321,10 @@ object-templates-raw: |
   {{- if and $s3Url (not (hasPrefix "https://" (lower $s3Url))) (ne "{{hub toString (index $store "allowInsecureEndpoint") hub}}" "true") }}
   {{- fail (printf "acm-failover: the S3 URL %q does not use https, so hub backups would cross the network unencrypted. Use an https endpoint, or set config.acm-failover.storage.allowInsecureEndpoint: true to accept plain HTTP for an object store on a trusted network." $s3Url) }}
   {{- end }}
+  {{- $publicUrl := "{{hub index $cfg "publicUrl" | default "" hub}}" }}
+  {{- if and $publicUrl (not (hasPrefix "https://" (lower $publicUrl))) (ne "{{hub toString (index $store "allowInsecureEndpoint") hub}}" "true") }}
+  {{- fail (printf "acm-failover: storage.config.publicUrl %q does not use https, so signed download URLs and backup contents would cross the network unencrypted. Use https, or set config.acm-failover.storage.allowInsecureEndpoint: true." $publicUrl) }}
+  {{- end }}
   # mustonlyhave with the API defaults stated, as in the obc branch.
   - complianceType: mustonlyhave
     objectDefinition:
@@ -344,7 +356,7 @@ object-templates-raw: |
               objectStorage:
                 bucket: {{ $dpaBucket | quote }}
                 {{hub- if $prefix hub}}
-                prefix: {{hub $prefix hub}}
+                prefix: {{hub $prefix | quote hub}}
                 {{hub- end hub}}
                 {{hub- if and $sharedCa (not $caName) hub}}
                 caCert: {{hub $sharedCa | b64enc hub}}
@@ -363,7 +375,7 @@ object-templates-raw: |
               config:
                 {{hub- range $k, $v := $cfg hub}}
                 {{hub- if not (has $k (list "s3Url" "s3ForcePathStyle")) hub}}
-                {{hub $k hub}}: '{{hub $v hub}}'
+                {{hub $k | quote hub}}: {{hub $v | quote hub}}
                 {{hub- end hub}}
                 {{hub- end hub}}
                 {{- if $s3Url }}

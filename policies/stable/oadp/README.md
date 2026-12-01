@@ -134,9 +134,9 @@ a working credentials file with one Velero cannot authenticate with.
 opens, and two object templates for one object do not conflict visibly: the first wins, the second is
 dead code, and the policy still reports Compliant. Setting both therefore fails the policy instead.
 
-Two precedence details, matching `acm-failover` rather than diverging from it: a `bucketnames` key in
-the Secret overrides `storage.bucket`, while `storage.endpoint` overrides an `endpoint` key in the
-Secret. The two directions are inherited and not symmetrical, so set each value in one place only.
+Values win, matching `acm-failover`: `storage.bucket` overrides a `bucketnames` key in the Secret, and
+`storage.endpoint` overrides an `endpoint` key. The Secret fills in only what values leave empty, so
+set each value in one place only.
 
 ## Storage
 
@@ -209,6 +209,9 @@ locally, next to the credentials Velero opens.
 | `storage.bucket` empty, and no `bucketnames` key in the `sourceSecretRef` Secret | Template fails on the managed cluster rather than configure Velero with no bucket |
 | `storage.endpoint` set but `storage.region` empty | Template fails. OpenShift APIs for Data Protection requires a region whenever an S3 URL is configured, and without one it creates no `BackupStorageLocation` while this policy still reports Compliant |
 | Final S3 URL does not use `https://` and `storage.allowInsecureEndpoint` is not `true` | Template fails, naming the URL |
+| `storage.config.publicUrl` does not use `https://` and `storage.allowInsecureEndpoint` is not `true` | Template fails, naming the URL: signed download URLs carry backup contents |
+| `sourceSecretRef` with a provider other than `aws` | Template fails: the file it builds is an AWS credentials file. Use `credentialsFrom` or `configSecretRef` with a file in the provider's own format |
+| `caRef` set with no `name` | Template fails rather than write a `DataProtectionApplication` with no `caCert` |
 | `storage.azure.*` incomplete | Template fails, naming the missing field |
 | `credentialsFrom` set without a name | Template fails |
 | `caRef` set but the ConfigMap is absent | Template fails; a missing trust bundle would leave Velero unable to verify the endpoint |

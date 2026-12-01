@@ -1,13 +1,13 @@
 {{/*
 Validate the acm-failover label.
 
-Its placements match the exact values 'active' and 'passive' on a hub, so any other spelling, such
+Its placements match the exact values 'active', 'passive' and 'promote' on a hub, so any other spelling, such
 as 'Active', or either value on a managed clusterset, selects no cluster: hub disaster recovery is
 off and every policy stays silent. Fail the render instead.
 */}}
 {{- define "autoshift.validate-acm-failover" -}}
 {{- $errors := list }}
-{{- $allowed := list "active" "passive" "false" "" }}
+{{- $allowed := list "active" "passive" "promote" "false" "" }}
 {{- $buckets := dict }}
 
 {{- range $bucket := list "hubClusterSets" "managedClusterSets" }}
@@ -18,7 +18,7 @@ off and every policy stays silent. Fail the render instead.
       {{- $mode := toString (index $labels "acm-failover") }}
       {{- if not (has $mode $allowed) }}
         {{- $errors = append $errors (printf "%s.%s sets acm-failover '%s'" $bucket $name $mode) }}
-      {{- else if and (eq $bucket "managedClusterSets") (has $mode (list "active" "passive")) }}
+      {{- else if and (eq $bucket "managedClusterSets") (has $mode (list "active" "passive" "promote")) }}
         {{- $errors = append $errors (printf "%s.%s sets acm-failover '%s' on a managed clusterset" $bucket $name $mode) }}
       {{- end }}
     {{- end }}
@@ -32,7 +32,7 @@ off and every policy stays silent. Fail the render instead.
     {{- $bucket := (index $buckets (dig "config" "clusterSet" "" $cluster) | default "") }}
     {{- if not (has $mode $allowed) }}
       {{- $errors = append $errors (printf "clusters.%s sets acm-failover '%s'" $name $mode) }}
-    {{- else if and (eq $bucket "managedClusterSets") (has $mode (list "active" "passive")) }}
+    {{- else if and (eq $bucket "managedClusterSets") (has $mode (list "active" "passive" "promote")) }}
       {{- $errors = append $errors (printf "clusters.%s sets acm-failover '%s' but its clusterset is a managed clusterset" $name $mode) }}
     {{- end }}
   {{- end }}

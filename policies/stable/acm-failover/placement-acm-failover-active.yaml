@@ -4,7 +4,8 @@ metadata:
   name: placement-policy-acm-failover-active
   namespace: ${POLICY_NAMESPACE}
 spec:
-  # The BackupSchedule, and ONLY on the active hub. Two hubs scheduling backups into one storage
+  # The BackupSchedule, and ONLY on the active hub, or a promoted one once its activation Restore
+  # has finished. Two hubs scheduling backups into one storage
   # location put both BackupSchedules into BackupCollision and stop backups on both, so the standby
   # is excluded here at the placement rather than inside a template: a template conditional that
   # renders nothing would leave an empty ConfigurationPolicy reporting Compliant.
@@ -20,6 +21,7 @@ spec:
               operator: In
               values:
                 - 'active'
+                - 'promote'
   tolerations:
     - key: cluster.open-cluster-management.io/unreachable
       operator: Exists

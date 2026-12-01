@@ -175,17 +175,22 @@ machine you need, and remove the rest.
    ```
 
 4. Every virtual machine on that schedule in `my-vm-namespace` is now in `my-vm-namespace-restore`,
-   stopped. Delete every virtual machine you do not need, with its `DataVolume` and
-   `PersistentVolumeClaim` resources:
+   stopped. Delete every virtual machine you do not need, then each `DataVolume` and
+   `PersistentVolumeClaim` that the virtual machine you are recovering does not reference. Two virtual
+   machines can share a disk, so check its volumes before deleting any:
 
    ```bash
    oc get virtualmachines.kubevirt.io,datavolumes.cdi.kubevirt.io,pvc -n my-vm-namespace-restore
+   oc get virtualmachines.kubevirt.io <vm> -n my-vm-namespace-restore \
+     -o jsonpath='{.spec.template.spec.volumes}'
    ```
 
 5. Choose where the virtual machine runs:
 
-   * **In the scratch namespace.** Set its `runStrategy` and start it. Keep the namespace: it now
-     holds a running virtual machine and its disks.
+   * **In the scratch namespace.** Stop the original first, if it still runs, and confirm it has
+     stopped: two copies running at once share one workload and network identity. Then set the
+     restored virtual machine's `runStrategy` and start it. Keep the namespace: it now holds a running
+     virtual machine and its disks.
    * **Back in its original namespace.** Stop and delete the original first, because restoring over
      live disks is not safe. A `PersistentVolumeClaim` cannot move between namespaces, so clone each
      disk with a `DataVolume` whose `source.pvc` names the restored claim in
@@ -194,7 +199,10 @@ machine you need, and remove the rest.
 
 When the virtual machine is the only one on that schedule in its namespace, restoring that namespace
 with `includedNamespaces` alone, without `namespaceMapping`, restores just that virtual machine. Stop
-and delete the original first.
+and delete the original first, and delete its `DataVolume` and `PersistentVolumeClaim` resources too:
+Velero skips a claim that already exists, so a leftover claim would leave the virtual machine on its
+old disk rather than the backup. When the disks must be kept until the restore is proven, use the
+scratch namespace instead.
 
 ## Nothing is allowed to fail quietly
 
