@@ -46,6 +46,19 @@ policyGenerator: true
 # Use this when deploying multiple AutoShift versions side-by-side
 # versionedClusterSets: false
 
+# Optional: fleet-wide labels and config, applied under every hub and managed clusterset. Clusterset
+# values win over these, and cluster values win over both. A blank ('') clusterset label deletes a
+# fleet-wide one. self-managed and cluster-type cannot be set here. Most deployments set none.
+# See clustersets/_example.yaml for every label and config key.
+# labels:
+#   gitops-console-plugin: 'false'
+# config:
+#   compliance:
+#     scans:
+#       - name: stig-v2r3
+#         profiles:
+#           - ocp4-stig-v2r3
+
 # Optional: Policies excluded from the ApplicationSet. cluster-labels and cluster-config-maps are deployed
 # as dedicated Applications with full label/config data to avoid sizing issues and are excluded already
 # excludePolicies:

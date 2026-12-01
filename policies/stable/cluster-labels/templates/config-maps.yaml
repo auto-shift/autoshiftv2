@@ -1,5 +1,26 @@
 {{- $labelPrefix := ($.Values.autoshiftLabelPrefix | default "autoshift.io/") }}
 {{- if (.Values.enabled | default false) }}
+{{- /* The deployment's top-level labels, merged under every clusterset's labels by the
+       cluster-labels policy, as default-configs is for config. Always written, so removing the
+       last top-level label clears it. */}}
+{{- $prefixedDefaultLabels := dict }}
+{{- range $label, $value := ($.Values.labels | default dict) }}
+  {{- if eq ($value | toString | trim) "" }}
+    {{- $_ := set $prefixedDefaultLabels (printf "%s%s" $labelPrefix $label) "_" }}
+  {{- else }}
+    {{- $_ := set $prefixedDefaultLabels (printf "%s%s" $labelPrefix $label) ($value | toString | trim) }}
+  {{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: "{{ .Release.Name | replace "cluster-labels" "" }}default-labels"
+  namespace: "{{ $.Values.policy_namespace }}"
+  labels:
+    autoshift.io/cluster-labels: ""
+data:
+  labels: '{{ $prefixedDefaultLabels | toJson }}'
   {{- range $cluster, $data := $.Values.clusters }}
 ---
     {{- $prefixedClusterLabels := dict -}}
@@ -40,7 +61,7 @@ data:
            gitopsNamespace is not openshift-gitops. A per-cluster label still overrides this, and an
            explicit empty value still deletes, because both set the key. */ -}}
     {{- $gitopsNsKey := printf "%sgitops-namespace" $labelPrefix -}}
-    {{- if not (hasKey $prefixedClusterSetLabels $gitopsNsKey) -}}
+    {{- if not (or (hasKey $prefixedClusterSetLabels $gitopsNsKey) (hasKey $prefixedDefaultLabels $gitopsNsKey)) -}}
       {{- $_ := set $prefixedClusterSetLabels $gitopsNsKey ($.Values.gitopsNamespace | default "openshift-gitops") -}}
     {{- end -}}
     {{- $_ := set $data "labels" $prefixedClusterSetLabels -}}
