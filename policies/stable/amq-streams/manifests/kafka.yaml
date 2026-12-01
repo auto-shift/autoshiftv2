@@ -1,0 +1,114 @@
+# Kafka clusters from config.amq-streams.clusters, one KRaft cluster per entry: its namespace, a
+# dual-role (controller and broker) KafkaNodePool and the Kafka resource.
+#
+# Each cluster has one internal TLS listener on 9093 with SCRAM-SHA-512 authentication and simple
+# authorization, and runs the Topic and User Operators so KafkaTopic and KafkaUser resources work.
+# Replication factors follow replicas. With listenerCertificate.issuerRef set, cert-manager issues
+# the listener certificate, so clients trust the issuer's CA rather than the Strimzi cluster CA.
+# config kafka is merged over the generated spec.kafka, key by key; lists replace whole.
+#
+# The amq-streams-kafka label places this policy, and it fails while no cluster is configured rather
+# than rendering nothing and reporting Compliant.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $clusters := (dig "amq-streams" "clusters" (list) $cfg) hub}}
+  {{hub- if empty $clusters hub}}
+  {{hub- fail "amq-streams-kafka is 'true' but config.amq-streams.clusters is empty: declare at least one Kafka cluster" hub}}
+  {{hub- end hub}}
+  {{hub- range $c := $clusters hub}}
+  {{hub- $name := (index $c "name") hub}}
+  {{hub- $ns := (index $c "namespace" | default $name) hub}}
+  {{hub- $replicas := (index $c "replicas" | default 3 | int) hub}}
+  {{hub- $isr := (min $replicas 2) hub}}
+  {{hub- $storage := (index $c "storage" | default dict) hub}}
+  {{hub- $issuer := (dig "listenerCertificate" "issuerRef" (dict) $c) hub}}
+  {{hub- $kafka := (printf `
+  listeners:
+    - name: tls
+      port: 9093
+      type: internal
+      tls: true
+      authentication:
+        type: scram-sha-512
+  config:
+    offsets.topic.replication.factor: %d
+    transaction.state.log.replication.factor: %d
+    transaction.state.log.min.isr: %d
+    default.replication.factor: %d
+    min.insync.replicas: %d
+  authorization:
+    type: simple` $replicas $replicas $isr $replicas $isr | fromYaml) hub}}
+  {{hub- if index $c "version" hub}}
+  {{hub- $_ := set $kafka "version" (index $c "version") hub}}
+  {{hub- end hub}}
+  {{hub- if index $issuer "name" hub}}
+  {{hub- $_ := set (index (index $kafka "listeners") 0) "configuration" (dict "brokerCertChainAndKey" (dict "secretName" (printf "%s-listener-tls" $name) "certificate" "tls.crt" "key" "tls.key")) hub}}
+  {{hub- end hub}}
+  {{hub- $kafka = (mergeOverwrite $kafka (index $c "kafka" | default dict)) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {{hub $ns hub}}
+  {{hub- if index $issuer "name" hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: {{hub $name hub}}-listener
+        namespace: {{hub $ns hub}}
+      spec:
+        secretName: {{hub $name hub}}-listener-tls
+        issuerRef:
+          name: {{hub index $issuer "name" hub}}
+          kind: {{hub index $issuer "kind" | default "ClusterIssuer" hub}}
+        privateKey:
+          encoding: PKCS8
+          rotationPolicy: Always
+        dnsNames:
+          - {{hub $name hub}}-kafka-bootstrap
+          - {{hub $name hub}}-kafka-bootstrap.{{hub $ns hub}}
+          - {{hub $name hub}}-kafka-bootstrap.{{hub $ns hub}}.svc
+          - {{hub $name hub}}-kafka-bootstrap.{{hub $ns hub}}.svc.cluster.local
+          - '*.{{hub $name hub}}-kafka-brokers'
+          - '*.{{hub $name hub}}-kafka-brokers.{{hub $ns hub}}'
+          - '*.{{hub $name hub}}-kafka-brokers.{{hub $ns hub}}.svc'
+          - '*.{{hub $name hub}}-kafka-brokers.{{hub $ns hub}}.svc.cluster.local'
+  {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: kafka.strimzi.io/v1
+      kind: KafkaNodePool
+      metadata:
+        name: dual-role
+        namespace: {{hub $ns hub}}
+        labels:
+          strimzi.io/cluster: {{hub $name hub}}
+      spec:
+        replicas: {{hub $replicas hub}}
+        roles:
+          - controller
+          - broker
+        storage:
+          type: persistent-claim
+          size: {{hub index $storage "size" | default "100Gi" hub}}
+          {{hub- if index $storage "class" hub}}
+          class: {{hub index $storage "class" hub}}
+          {{hub- end hub}}
+          deleteClaim: false
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: kafka.strimzi.io/v1
+      kind: Kafka
+      metadata:
+        name: {{hub $name hub}}
+        namespace: {{hub $ns hub}}
+      spec:
+        kafka:
+          {{hub $kafka | toYaml | autoindent hub}}
+        entityOperator:
+          topicOperator: {}
+          userOperator: {}
+  {{hub- end hub}}

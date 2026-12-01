@@ -1,0 +1,49 @@
+# KafkaUser and KafkaTopic resources from config.amq-streams.clusters[].users and .topics. The User
+# and Topic Operators in each cluster's Entity Operator reconcile them.
+#
+# A user authenticates with SCRAM-SHA-512 unless its spec says otherwise; config spec is merged over
+# that, so ACLs go in spec.authorization. A topic takes partitions (default 1), replicas (default the
+# cluster's replicas) and config. The User Operator writes each user's credentials to a Secret named
+# after the user in the cluster's namespace; policy-amq-streams-user-secrets copies it where needed.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $clusters := (dig "amq-streams" "clusters" (list) $cfg) hub}}
+  {{hub- if empty $clusters hub}}
+  {{hub- fail "amq-streams-kafka is 'true' but config.amq-streams.clusters is empty: declare at least one Kafka cluster" hub}}
+  {{hub- end hub}}
+  {{hub- range $c := $clusters hub}}
+  {{hub- $name := (index $c "name") hub}}
+  {{hub- $ns := (index $c "namespace" | default $name) hub}}
+  {{hub- range $u := (index $c "users" | default list) hub}}
+  {{hub- $spec := (mergeOverwrite (dict "authentication" (dict "type" "scram-sha-512")) (index $u "spec" | default dict)) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: kafka.strimzi.io/v1
+      kind: KafkaUser
+      metadata:
+        name: {{hub index $u "name" hub}}
+        namespace: {{hub $ns hub}}
+        labels:
+          strimzi.io/cluster: {{hub $name hub}}
+      spec:
+        {{hub $spec | toYaml | autoindent hub}}
+  {{hub- end hub}}
+  {{hub- range $t := (index $c "topics" | default list) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: kafka.strimzi.io/v1
+      kind: KafkaTopic
+      metadata:
+        name: {{hub index $t "name" hub}}
+        namespace: {{hub $ns hub}}
+        labels:
+          strimzi.io/cluster: {{hub $name hub}}
+      spec:
+        partitions: {{hub index $t "partitions" | default 1 hub}}
+        replicas: {{hub index $t "replicas" | default (index $c "replicas" | default 3) hub}}
+        {{hub- if index $t "config" hub}}
+        config:
+          {{hub index $t "config" | toYaml | autoindent hub}}
+        {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}

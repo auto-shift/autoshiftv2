@@ -1,0 +1,22 @@
+# Readiness gate: every Kafka cluster in config.amq-streams.clusters reports Ready. Users and topics
+# wait on it, because the User and Topic Operators run inside each cluster's Entity Operator. Wrapped
+# into a musthave ConfigurationPolicy whose policy entry is remediationAction: inform.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $clusters := (dig "amq-streams" "clusters" (list) $cfg) hub}}
+  {{hub- if empty $clusters hub}}
+  {{hub- fail "amq-streams-kafka is 'true' but config.amq-streams.clusters is empty: declare at least one Kafka cluster" hub}}
+  {{hub- end hub}}
+  {{hub- range $c := $clusters hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: kafka.strimzi.io/v1
+      kind: Kafka
+      metadata:
+        name: {{hub index $c "name" hub}}
+        namespace: {{hub index $c "namespace" | default (index $c "name") hub}}
+      status:
+        conditions:
+          - type: Ready
+            status: 'True'
+  {{hub- end hub}}
