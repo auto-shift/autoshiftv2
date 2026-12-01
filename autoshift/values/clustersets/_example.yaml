@@ -531,6 +531,13 @@ hubClusterSets:
           # An appliance with no real region still needs a placeholder.
           region: us-east-2
           endpoint: ''                    # S3-compatible endpoint; blank for AWS S3
+          # The endpoint must be https, wherever it comes from. true accepts plain HTTP for an object
+          # store on a trusted network.
+          allowInsecureEndpoint: false
+          # The kubevirt Velero plugin. Leave it on wherever virtual machines are backed up: a
+          # VirtualMachine's disks carry no backup-vm label, and this plugin is what adds them to
+          # the backup. Without it a virtual machine backup succeeds and holds no disk data.
+          kubevirt: true
           # Runs the Velero node agent, which is what moves CSI snapshot contents into the object
           # store and what file system backup goes through. Leave it on: a bare CSI snapshot lives
           # in the cluster's own storage system and is lost with it. A schedule setting
@@ -628,6 +635,9 @@ hubClusterSets:
           region: us-east-2
           endpoint: ''                    # S3-compatible endpoint URL; blank for AWS S3.
                                           # Setting it also turns on path-style addressing.
+          # The endpoint must be https, wherever it comes from (endpoint, config or the
+          # sourceSecretRef Secret). true accepts plain HTTP for an object store on a trusted network.
+          allowInsecureEndpoint: false
           # Trust bundle for a private endpoint, read from a ConfigMap on the hub. Needed by most
           # on-premises appliances, whose certificates are privately signed. Declared (not
           # commented out) so the validation suite renders this branch: a CA bundle is multi-line
@@ -2378,9 +2388,11 @@ hubClusterSets:
       acm-failover: 'false'                  # 'active' | 'passive' | 'false'
       # OpenShift APIs for Data Protection is installed by the cluster-backup MultiClusterHub
       # component, not by an OperatorPolicy here, so these do NOT create a Subscription. They are
-      # declared because generate-imageset-config.sh discovers operators from *-subscription-name,
-      # and without them a disconnected mirror would not contain OADP and hub backup could not
-      # install. Keep them alongside acm-failover in any clusterset that enables it.
+      # declared because generate-imageset-config.sh --all-operators, which the release mirror
+      # uses, discovers operators from *-subscription-name, and without them a disconnected mirror
+      # would not contain OADP and hub backup could not install. Keep them alongside acm-failover in
+      # any clusterset that enables it. A mirror built without --all-operators counts only labels set
+      # to 'true', so it misses these: build it with --all-operators.
       acm-failover-subscription-name: redhat-oadp-operator
       acm-failover-channel: stable
       acm-failover-source: redhat-operators
@@ -2398,7 +2410,8 @@ hubClusterSets:
       oadp-source-namespace: openshift-marketplace
       oadp-version: ''                       # pin a CSV; blank tracks the channel
       # Virtual machine backup (managed clusters) — schedules in config.vm-backup above, storage in
-      # config.oadp. Also needs virt: 'true'.
+      # config.oadp. Also needs virt: 'true'. For a mirror built without --all-operators, set
+      # oadp: 'true' as well: it places the same policy, and it is what puts OADP in that mirror.
       vm-backup: 'false'
       # Cluster provisioning (hive-based cluster install flow)
       cluster-install: 'false'                     # hub only — enables the cluster-install policy set

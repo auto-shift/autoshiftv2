@@ -21,7 +21,7 @@ rebuild a hub. Most fleets need both.
 
 The cluster backup and restore operator runs on the hub and depends on OpenShift APIs for Data
 Protection, which installs Velero and connects the hub to an object store. On a cron schedule it
-writes the hub's managed clusters, applications, policies and credentials to that store as four
+writes the hub's managed clusters, applications, policies and credentials to that store as five
 Velero backups.
 
 ![Hub disaster recovery](diagrams/autoshift-hub-dr.drawio.svg)
@@ -165,22 +165,88 @@ oc delete backupschedule acm-failover-schedule -n open-cluster-management-backup
 oc delete restore acm-failover-restore-passive-sync -n open-cluster-management-backup
 ```
 
-### Promotion is deliberate
+### The standby never takes the fleet on its own
 
 The standby's `Restore` sets `veleroManagedClustersBackupName: skip`. It stays warm by restoring
 credentials and hub resources, but it never restores the managed cluster activation data, so it
 never takes the fleet from a hub that is still healthy.
 
-Promoting a standby after losing the active hub:
+`config.acm-failover.passive.scope` sets how much it keeps warm:
 
-1. Confirm the failed hub is down and will not return with its schedule running.
-2. Set `acm-failover` to `false` on the failed hub's clusterset and to `active` on the standby's.
-3. Let GitOps reconcile. The standby loses its sync `Restore` and gains a `BackupSchedule`.
-4. Activate the managed clusters by creating a `Restore` with
-   `veleroManagedClustersBackupName: latest`, `veleroCredentialsBackupName: skip` and
-   `veleroResourcesBackupName: skip`.
+| Scope | The standby restores |
+|---|---|
+| `full` (default) | Credentials and hub resources, so it mirrors the active hub |
+| `hive-secrets` | Only the Hive cluster Secrets, on the view that importing clusters is the failover itself |
 
-Step 4 is irreversible, which is why AutoShift does not trigger it from a label flip.
+### Changing a hub's mode deletes nothing
+
+When a hub's `acm-failover` value changes, the policies for its old mode stop managing it, but the
+objects they created stay and keep running. AutoShift removes nothing automatically on a mode change.
+Two consequences follow, and the promotion steps below handle both by hand:
+
+* A hub set from `active` to `false` keeps its `BackupSchedule`, so it keeps writing backups.
+* A hub set from `passive` to anything else keeps its sync `Restore`.
+
+### Promoting the standby
+
+The order matters. The cluster backup operator rejects a `BackupSchedule` while a `Restore` is
+active, and rejects a new `Restore` while a `BackupSchedule` is active. Setting the standby straight
+to `active` therefore leaves it with neither: the schedule reports `FailedValidation`, and the
+activation `Restore` that follows reports `FinishedWithErrors`.
+
+1. Stop the failed hub from writing. If it is reachable, delete its `BackupSchedule`, and set its
+   `acm-failover` to `false` in values. If it is not reachable, do both before it reconnects. Two
+   hubs writing to one storage location put both schedules into `BackupCollision`.
+
+   ```bash
+   oc delete backupschedule acm-failover-schedule -n open-cluster-management-backup
+   ```
+
+2. Take the standby out of passive mode. Set its `acm-failover` to `false`, let GitOps reconcile,
+   then delete the sync `Restore`. The `DataProtectionApplication` and the storage location stay,
+   and the next step reads from them.
+
+   ```bash
+   oc delete restore acm-failover-restore-passive-sync -n open-cluster-management-backup
+   ```
+
+3. Activate the managed clusters on the standby. This is the irreversible step, which is why AutoShift
+   never triggers it from a label change. With `scope: full` the standby already holds the
+   credentials and resources, so only the managed clusters are restored:
+
+   ```yaml
+   apiVersion: cluster.open-cluster-management.io/v1beta1
+   kind: Restore
+   metadata:
+     name: restore-acm-activate
+     namespace: open-cluster-management-backup
+   spec:
+     cleanupBeforeRestore: CleanupRestored
+     veleroManagedClustersBackupName: latest
+     veleroCredentialsBackupName: skip
+     veleroResourcesBackupName: skip
+   ```
+
+   With `scope: hive-secrets` the standby holds only the Hive Secrets, so set
+   `veleroCredentialsBackupName` and `veleroResourcesBackupName` to `latest` as well.
+
+   Wait for the phase to reach `Finished`:
+
+   ```bash
+   oc get restore restore-acm-activate -n open-cluster-management-backup
+   ```
+
+4. Set the standby's `acm-failover` to `active`. GitOps creates its `BackupSchedule`, and the first
+   set of backups is written as soon as the schedule is enabled.
+
+Setting `cleanupBeforeRestore: CleanupAll` additionally requires the
+`cluster.open-cluster-management.io/restore-cleanup-all-confirmed` annotation on the `Restore`.
+
+### Bringing the failed hub back as the standby
+
+The failed hub may still hold a `BackupSchedule` from before it failed. Delete it before the hub
+reaches the storage location again, as in step 1 above. Then set its `acm-failover` to `passive`,
+with the same `storage` block as the new active hub, and GitOps gives it the sync `Restore`.
 
 ### AutoShift rebuilds itself from Git
 
@@ -197,7 +263,7 @@ oc get restore -n open-cluster-management-backup
 oc get backupstoragelocation -n open-cluster-management-backup
 ```
 
-A healthy active hub shows four `schedule.velero.io` resources and a `BackupSchedule` in phase
+A healthy active hub shows five `schedule.velero.io` resources and a `BackupSchedule` in phase
 `Enabled`. A healthy standby shows a `Restore` in phase `Enabled`. The inform policies
 `policy-acm-failover-storage-test`, `policy-acm-failover-schedule-test` and
 `policy-acm-failover-restore-test` report the same conditions through the governance dashboard.

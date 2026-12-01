@@ -1,0 +1,30 @@
+# Has the staged copy of the sourceSecretRef Secret arrived on this hub? Only meaningful in that
+# mode, so it renders nothing in the others.
+#
+# policy-acm-failover-storage depends on this, so it reads the copy only once it exists, and treats
+# a missing copy as an error rather than as something still on its way. Existence only; the
+# contents are never read here.
+object-templates-raw: |
+  # INDENTATION ANCHOR — every directive below sits at this indent. A shallower trim marker eats
+  # past the newline into the previous line and produces invalid YAML.
+  {{hub- $rcmRaw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if (empty $rcmRaw) hub}}
+  {{hub- fail (printf "acm-failover: ConfigMap %s.rendered-config in %s has no config key" .ManagedClusterName .PolicyMetadata.namespace) hub}}
+  {{hub- end hub}}
+  {{hub- $rcmConfig := ($rcmRaw | fromYaml | default dict) hub}}
+  {{hub- $store := (dig "acm-failover" "storage" (dict) $rcmConfig) hub}}
+  {{hub- if (empty $store) hub}}
+  {{hub- $fo := (dig "acm" "failover" (dict) $rcmConfig) hub}}
+  {{hub- if (index $fo "secretName") hub}}
+  {{hub- $store = (dict "sourceSecretRef" (dict "name" (index $fo "secretName"))) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if and (dig "sourceSecretRef" "name" "" $store) (ne (index $store "type" | default "s3") "obc") hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: acm-failover-s3-source
+        namespace: open-cluster-management-backup
+  {{hub- end hub}}

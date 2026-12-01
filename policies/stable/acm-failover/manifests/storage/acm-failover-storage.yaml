@@ -213,27 +213,19 @@ object-templates-raw: |
   {{hub- if $srcName hub}}
   {{hub- $credName = "cloud-credentials" hub}}
   {{hub- $credKey = "cloud" hub}}
-  # The source Secret crosses with copySecretData, which carries the whole data map untouched and
-  # encrypted. Its contents are read only on the target cluster, from that staged copy: the hub
-  # never looks the Secret up, and fromSecret on the hub returns an encrypted value, so neither the
-  # key pair nor the bucket name and endpoint can be read there. The obc branch above composes
-  # locally for the same reason.
-  - complianceType: musthave
-    objectDefinition:
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: acm-failover-s3-source
-        namespace: open-cluster-management-backup
-      type: Opaque
-      data: '{{hub copySecretData $srcNs $srcName hub}}'
-  {{- /* A lookup, not fromSecret: on a fresh target the staged copy does not exist yet, and a
-         fromSecret error would stop the whole template, so the Secret above would never be
-         created. Until it exists only the Secret above is emitted; the lookup is watched, so the
-         policy re-evaluates as soon as it lands. */}}
+  # policy-acm-failover-credentials-copy stages the source Secret here as acm-failover-s3-source,
+  # and this policy depends on that copy existing, so its contents are read only on the target
+  # cluster: fromSecret on the hub returns an encrypted value, so neither the key pair nor the
+  # bucket name and endpoint can be read there. Failing on the contents does not block a corrected
+  # Secret from being staged, because the copy is a separate policy.
   {{- $staged := (lookup "v1" "Secret" "open-cluster-management-backup" "acm-failover-s3-source") | default dict }}
+  {{- if empty $staged }}
+  {{- fail "acm-failover: config.acm-failover.storage.sourceSecretRef is set but Secret open-cluster-management-backup/acm-failover-s3-source, which policy-acm-failover-credentials-copy copies from it, is missing ON THIS CLUSTER." }}
+  {{- end }}
   {{- $stagedData := ($staged.data | default dict) }}
-  {{- if $stagedData }}
+  {{- if empty $stagedData }}
+  {{- fail "acm-failover: the Secret named by config.acm-failover.storage.sourceSecretRef is empty. It needs access_key_id and access_key_secret, and may carry bucketnames and endpoint." }}
+  {{- end }}
   {{- $accessKey := (index $stagedData "access_key_id" | default "" | base64dec) }}
   {{- $secretKey := (index $stagedData "access_key_secret" | default "" | base64dec) }}
   {{- if or (empty $accessKey) (empty $secretKey) }}
@@ -256,7 +248,6 @@ object-templates-raw: |
           [volumeSnapshot]
           aws_access_key_id={{ $accessKey }}
           aws_secret_access_key={{ $secretKey }}
-  {{- end }}
   {{hub- else hub}}
   {{- $stagedData := dict }}
   {{hub- end hub}}
@@ -297,8 +288,7 @@ object-templates-raw: |
   {{hub- end hub}}
   {{- /* The bucket and endpoint resolve here, on the target: configuration wins, and the Secret
          named by sourceSecretRef fills them in from its bucketnames and endpoint keys, read off the
-         staged copy. With a sourceSecretRef the DataProtectionApplication waits for that copy, so it
-         never points Velero at credentials that do not exist yet. */}}
+         staged copy. */}}
   {{- $dpaBucket := "{{hub $bucket hub}}" }}
   {{- if and (empty $dpaBucket) (index $stagedData "bucketnames") }}
   {{- $dpaBucket = (index $stagedData "bucketnames" | base64dec) }}
@@ -311,17 +301,18 @@ object-templates-raw: |
   {{- if and $s3Url (empty $pathStyle) }}
   {{- $pathStyle = "true" }}
   {{- end }}
-  {{- $emitDpa := true }}
-  {{hub- if $srcName hub}}
-  {{- $emitDpa = not (empty $stagedData) }}
-  {{hub- end hub}}
-  {{- if and $emitDpa (empty $dpaBucket) }}
+  {{- if empty $dpaBucket }}
   {{- fail "acm-failover: no bucket. Set config.acm-failover.storage.bucket, or add a bucketnames key to the Secret named by storage.sourceSecretRef. Refusing to configure a DataProtectionApplication with no bucket, which would report Compliant while backing up nothing." }}
   {{- end }}
-  {{- if and $emitDpa $s3Url (empty "{{hub index $cfg "region" | default "" hub}}") }}
+  {{- if and $s3Url (empty "{{hub index $cfg "region" | default "" hub}}") }}
   {{- fail "acm-failover: the Secret named by storage.sourceSecretRef supplies an endpoint but config.acm-failover.storage.region is empty. OpenShift APIs for Data Protection requires a region whenever an S3 URL is configured, and without one it creates no BackupStorageLocation." }}
   {{- end }}
-  {{- if $emitDpa }}
+  # Hub state, including credentials, crosses this connection, and a trust bundle does not stop
+  # Velero from using plain HTTP. Checked on the final URL, after storage.endpoint, storage.config
+  # and the staged endpoint key have all merged, so no input path skips it.
+  {{- if and $s3Url (not (hasPrefix "https://" (lower $s3Url))) (ne "{{hub toString (index $store "allowInsecureEndpoint") hub}}" "true") }}
+  {{- fail (printf "acm-failover: the S3 URL %q does not use https, so hub backups would cross the network unencrypted. Use an https endpoint, or set config.acm-failover.storage.allowInsecureEndpoint: true to accept plain HTTP for an object store on a trusted network." $s3Url) }}
+  {{- end }}
   # mustonlyhave with the API defaults stated, as in the obc branch.
   - complianceType: mustonlyhave
     objectDefinition:
@@ -377,11 +368,12 @@ object-templates-raw: |
                 {{hub- end hub}}
                 {{- if $s3Url }}
                 s3Url: {{ $s3Url | quote }}
+                {{- end }}
+                {{- if $pathStyle }}
                 s3ForcePathStyle: {{ $pathStyle | quote }}
                 {{- end }}
               {{hub- end hub}}
               credential:
                 name: {{hub $credName hub}}
                 key: {{hub $credKey hub}}
-  {{- end }}
   {{hub- end hub}}

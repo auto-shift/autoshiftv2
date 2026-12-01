@@ -68,6 +68,13 @@ The node agent is what moves the snapshot contents into the object store, which 
 disaster recovery rather than a local convenience. A schedule's `snapshotMoveData` follows that same
 switch, because moving snapshot data is the node agent's work.
 
+The kubevirt Velero plugin is what puts the disks in the backup. A schedule selects a
+`VirtualMachine` by its `backup-vm` label, and OpenShift Virtualization does not copy that label to
+the `DataVolume` and `PersistentVolumeClaim` resources holding the disks; the plugin adds them as
+part of backing up the virtual machine. The `oadp` policy includes it by default, and
+`config.oadp.storage.kubevirt: false` removes it. Leave it on wherever virtual machines are backed
+up: without it a backup succeeds and holds no disk data.
+
 File system backup and `VolumeSnapshotLocation` backups are not used. Those are *methods* rather than
 descriptions of storage, so the choice is unrelated to whether a StorageClass is CSI-provisioned.
 
@@ -124,7 +131,30 @@ machine you need, and remove the rest.
    oc get backups.velero.io -n openshift-adp | grep vm-backup-daily
    ```
 
-2. Restore the namespace from that backup into a scratch namespace. With no `labelSelector`, the
+2. Make every restored virtual machine come back stopped. A restored virtual machine whose run
+   strategy starts it would otherwise boot next to the original, with the same MAC addresses on any
+   secondary network, before you can stop it. A Velero resource modifier rewrites it during the
+   restore. Setting `running` to null removes the older field, which cannot be combined with
+   `runStrategy`:
+
+   ```yaml
+   apiVersion: v1
+   kind: ConfigMap
+   metadata:
+     name: vm-restore-halted
+     namespace: openshift-adp
+   data:
+     modifiers.yaml: |
+       version: v1
+       resourceModifierRules:
+         - conditions:
+             groupResource: virtualmachines.kubevirt.io
+           mergePatches:
+             - patchData: |
+                 {"spec": {"running": null, "runStrategy": "Halted"}}
+   ```
+
+3. Restore the namespace from that backup into a scratch namespace. With no `labelSelector`, the
    restore brings back each backed-up virtual machine together with its disks:
 
    ```yaml
@@ -139,24 +169,28 @@ machine you need, and remove the rest.
        - my-vm-namespace
      namespaceMapping:
        my-vm-namespace: my-vm-namespace-restore
+     resourceModifier:
+       kind: ConfigMap
+       name: vm-restore-halted
    ```
 
-3. Every virtual machine on that schedule in `my-vm-namespace` is now in `my-vm-namespace-restore`.
-   A restored virtual machine whose run strategy starts it can come up next to the original, with the
-   same MAC addresses on any secondary network. Stop or delete every virtual machine you do not need,
-   and its `DataVolume` and `PersistentVolumeClaim` resources, as soon as the restore completes:
+4. Every virtual machine on that schedule in `my-vm-namespace` is now in `my-vm-namespace-restore`,
+   stopped. Delete every virtual machine you do not need, with its `DataVolume` and
+   `PersistentVolumeClaim` resources:
 
    ```bash
    oc get virtualmachines.kubevirt.io,datavolumes.cdi.kubevirt.io,pvc -n my-vm-namespace-restore
    ```
 
-4. Run the virtual machine from the scratch namespace, or bring it back to its original namespace.
-   Stop and delete the original first, because restoring over live disks is not safe. A
-   `PersistentVolumeClaim` cannot move between namespaces, so clone each disk with a `DataVolume`
-   whose `source.pvc` names the restored claim in `my-vm-namespace-restore`, then re-create the
-   `VirtualMachine` in `my-vm-namespace` pointing at the clones.
+5. Choose where the virtual machine runs:
 
-5. Delete the scratch namespace.
+   * **In the scratch namespace.** Set its `runStrategy` and start it. Keep the namespace: it now
+     holds a running virtual machine and its disks.
+   * **Back in its original namespace.** Stop and delete the original first, because restoring over
+     live disks is not safe. A `PersistentVolumeClaim` cannot move between namespaces, so clone each
+     disk with a `DataVolume` whose `source.pvc` names the restored claim in
+     `my-vm-namespace-restore`, then re-create the `VirtualMachine` in `my-vm-namespace` pointing at
+     the clones. Once it runs from the clones, delete the scratch namespace.
 
 When the virtual machine is the only one on that schedule in its namespace, restoring that namespace
 with `includedNamespaces` alone, without `namespaceMapping`, restores just that virtual machine. Stop
@@ -171,6 +205,7 @@ and delete the original first.
 | Two schedules with the same `name` | Template fails, naming the duplicate, rather than applying only the first |
 | No `VolumeSnapshotClass` | `policy-vm-backup-snapshotclass-test` reports it |
 | A `VolumeSnapshotClass` for the wrong driver | Not detected: compare the drivers by hand, as described earlier |
+| `config.oadp.storage.kubevirt: false` | Not detected: backups succeed without the disks. Leave it on, as described earlier |
 | Backups that run and fail | Not detected: check `oc get backups.velero.io -n openshift-adp` |
 | Storage not ready | `policy-vm-backup-schedule` stays `Pending` on its dependency rather than creating a schedule that cannot run |
 

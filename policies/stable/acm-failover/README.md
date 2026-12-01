@@ -36,6 +36,8 @@ refuses `active` or `passive` on a managed clusterset.
 
 | Policy | Runs on | Description |
 |--------|---------|-------------|
+| `policy-acm-failover-credentials-copy` | Both modes | `sourceSecretRef` only: copies the named hub Secret to this hub as `acm-failover-s3-source`. Renders nothing in the other credential modes |
+| `policy-acm-failover-stage-test` | Both modes | Inform: the staged copy arrived. Gates the storage policy, which reads it |
 | `policy-acm-failover-storage` | Both modes | The `ObjectBucketClaim` (obc backend only) and the `DataProtectionApplication` that points Velero at the bucket |
 | `policy-acm-failover-credentials-test` | Both modes | Inform: the credentials Secret Velero opens exists. Existence only, never contents |
 | `policy-acm-failover-storage-test` | Both modes | Inform: the `DataProtectionApplication` is Reconciled and the `BackupStorageLocation` is Available |
@@ -57,6 +59,14 @@ refuses `active` or `passive` on a managed clusterset.
 `policy-acm-failover-storage` depends on `policy-acm-mch-install`, because enabling the
 `cluster-backup` component on the `MultiClusterHub` is what creates the
 `open-cluster-management-backup` namespace and installs OpenShift APIs for Data Protection.
+`policy-acm-failover-storage` also depends on `policy-acm-failover-stage-test`, so with a
+`sourceSecretRef` it reads the staged copy only once it exists.
+
+Copying and reading are separate policies on purpose. Template resolution is all-or-nothing, so a
+policy that failed on the copy's contents would also stop refreshing the copy, and a corrected Secret
+on the hub would never arrive. Kept apart, a corrected Secret always lands and the storage policy
+recovers on its own.
+
 Everything else chains off the storage readiness gate, so no schedule or restore is created
 against a storage location that does not work.
 
@@ -90,8 +100,9 @@ aws_secret_access_key=<secret>
 ```
 
 Point `config.acm-failover.storage.configSecretRef` at it. Set `endpoint` for an S3-compatible store
-such as MinIO or Ceph RADOS Gateway; leave it blank for AWS S3. A private endpoint's trust bundle
-comes from a ConfigMap on the hub named by `caRef`.
+such as MinIO or Ceph RADOS Gateway; leave it blank for AWS S3. The endpoint must be https unless
+`storage.allowInsecureEndpoint` is `true`. A private endpoint's trust bundle comes from a ConfigMap
+named by `caRef`, read on each hub the policy configures, so create it on both hubs of the pair.
 
 If `bucket` is empty the policy fails with an explicit message rather than creating a
 `DataProtectionApplication` with no bucket.
@@ -162,9 +173,9 @@ they exist so the mirror contains OADP. Without them a disconnected hub cannot i
 the `DataProtectionApplication` in `open-cluster-management-backup`, and nothing else may create one
 there. The `vm-backup` policy uses `openshift-adp` on managed clusters for that reason.
 
-A self-managed hub that also runs virtual machines is the case to watch: it would be selected by
-both policies and attempt two installs of the same operator. Enable `vm-backup` on managed clusters
-rather than on the hub until that is consolidated.
+A hub can carry both installations. `oadp` and `vm-backup` install OpenShift APIs for Data
+Protection again in `openshift-adp`, with its own `OperatorGroup` scoped to that namespace, and
+neither installation reconciles anything in the other's namespace.
 
 ## Nothing is allowed to fail quietly
 
@@ -176,6 +187,9 @@ policy set is built to avoid.
 |---|---|
 | `storage.type` not one of the four | Template fails, naming the value it got |
 | `storage.bucket` empty on any backend but `obc` | Template fails rather than configure Velero with no bucket |
+| The S3 URL is not https | Template fails, wherever the URL came from, unless `storage.allowInsecureEndpoint` is `true` |
+| The `sourceSecretRef` Secret is missing on the hub | `policy-acm-failover-credentials-copy` fails, naming it |
+| The staged copy is empty or lacks `access_key_id` or `access_key_secret` | Template fails. Correcting the Secret on the hub is enough: the copy is a separate policy, so it still refreshes |
 | `storage.endpoint` set but `storage.region` empty | Template fails. OpenShift APIs for Data Protection requires a region whenever an S3 URL is configured, and without one it creates no `BackupStorageLocation` while this policy still reports Compliant. The `obc` backend is unaffected: it always sets a region |
 | `storage.azure.*` incomplete | Template fails, naming the missing field |
 | `caRef` set but the ConfigMap is absent or the key empty | Template fails; omitting `caCert` would leave Velero unable to verify the endpoint while the policy looked healthy |
@@ -193,21 +207,11 @@ The standby's `Restore` sets `veleroManagedClustersBackupName: skip`. It keeps p
 and hub resources so it stays warm, but it never restores the managed-cluster activation data, so
 it never tries to take the fleet from a healthy active hub.
 
-To promote a standby after losing the active hub:
-
-1. Confirm the failed hub is really down and will not come back with its schedule running. Two hubs
-   writing to one storage location put both `BackupSchedule` resources into `BackupCollision` and
-   stop backups on both.
-2. In values, set `acm-failover: 'false'` on the failed hub's clusterset and `acm-failover: 'active'`
-   on the standby's.
-3. Let GitOps reconcile. The standby loses its sync `Restore` and gains a `BackupSchedule`.
-4. Activate the managed clusters. The policy does not do this for you: create a `Restore` with
-   `veleroManagedClustersBackupName: latest` and `veleroCredentialsBackupName: skip` and
-   `veleroResourcesBackupName: skip`. This is the irreversible step, which is why it is a
-   deliberate human act rather than something a label flip triggers.
-
-Setting `cleanupBeforeRestore: CleanupAll` additionally requires the
-`cluster.open-cluster-management.io/restore-cleanup-all-confirmed` annotation on the `Restore`.
+Changing a hub's `acm-failover` value deletes nothing: the `BackupSchedule` or sync `Restore` of
+the old mode stays and keeps running. Promotion therefore deletes them by hand, in an order the
+operator accepts. Follow [Promoting the standby](../../../docs/disaster-recovery.md#promoting-the-standby).
+Setting the standby straight to `active` deadlocks it: the operator rejects the `BackupSchedule`
+while the sync `Restore` is active, and the activation `Restore` while the `BackupSchedule` is.
 
 ## AutoShift excludes itself from backups
 

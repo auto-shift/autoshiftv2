@@ -68,6 +68,13 @@ object-templates-raw: |
   {{hub- $provider = (index $store "provider") hub}}
   {{hub- end hub}}
   {{hub- $plugins := (list "openshift" "csi" $provider) hub}}
+  # kubevirt defaults to on. A virtual machine backup selects the VirtualMachine by its backup-vm
+  # label, which OpenShift Virtualization does not copy to the DataVolume and PersistentVolumeClaim
+  # holding the disks; the kubevirt plugin is what adds them to the backup. Without it the backup
+  # succeeds and holds no disk data. hasKey, not default, so an explicit false stays false.
+  {{hub- if not (and (hasKey $store "kubevirt") (eq (toString (index $store "kubevirt")) "false")) hub}}
+  {{hub- $plugins = append $plugins "kubevirt" hub}}
+  {{hub- end hub}}
   {{hub- if gt (len (index $store "plugins" | default list)) 0 hub}}
   {{hub- $plugins = (index $store "plugins") hub}}
   {{hub- end hub}}
@@ -214,6 +221,8 @@ object-templates-raw: |
                 {{hub- end hub}}
                 {{- if $s3Url }}
                 s3Url: {{ $s3Url | quote }}
+                {{- end }}
+                {{- if $pathStyle }}
                 s3ForcePathStyle: {{ $pathStyle | quote }}
                 {{- end }}
               {{hub- end hub}}

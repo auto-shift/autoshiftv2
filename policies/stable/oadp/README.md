@@ -147,6 +147,13 @@ S3-compatible appliance through `endpoint`), `azure`, `gcp`, a `caRef` trust bun
 It is deliberately its own instance rather than a shared value with the hub. Workload backups are far
 larger than hub state and usually want their own bucket, retention and credentials.
 
+### Plugins
+
+The default plugins are `openshift`, `csi`, the provider's plugin, and `kubevirt`. The kubevirt
+plugin is what puts a virtual machine's disks in its backup, so `storage.kubevirt` stays `true`
+wherever [`vm-backup`](../vm-backup/README.md) runs. `storage.kubevirt: false` removes it, and
+`storage.plugins` replaces the whole list.
+
 ### Plain HTTP endpoints
 
 The policy fails when the final S3 URL does not start with `https://`. The check runs after every
@@ -199,7 +206,7 @@ locally, next to the credentials Velero opens.
 |---|---|
 | `<cluster>.rendered-config` ConfigMap or its `config` key missing on the hub | Template fails rather than render nothing |
 | `storage.type` not `s3`, `azure` or `gcp` | Template fails, naming the value and pointing at `endpoint` for appliances |
-| `storage.bucket` empty | Template fails rather than configure Velero with no bucket |
+| `storage.bucket` empty, and no `bucketnames` key in the `sourceSecretRef` Secret | Template fails on the managed cluster rather than configure Velero with no bucket |
 | `storage.endpoint` set but `storage.region` empty | Template fails. OpenShift APIs for Data Protection requires a region whenever an S3 URL is configured, and without one it creates no `BackupStorageLocation` while this policy still reports Compliant |
 | Final S3 URL does not use `https://` and `storage.allowInsecureEndpoint` is not `true` | Template fails, naming the URL |
 | `storage.azure.*` incomplete | Template fails, naming the missing field |
@@ -207,7 +214,7 @@ locally, next to the credentials Velero opens.
 | `caRef` set but the ConfigMap is absent | Template fails; a missing trust bundle would leave Velero unable to verify the endpoint |
 | Credentials Secret absent | `policy-oadp-credentials-test` names it |
 | Credentials Secret present without the key the `DataProtectionApplication` opens | `policy-oadp-credentials-test` fails, naming the Secret and the key |
-| `sourceSecretRef` names a Secret that is absent, or has no `data` | Template fails, naming the Secret and the keys it needs |
+| `sourceSecretRef` names a Secret that is absent on the hub | `policy-oadp-credentials-copy` fails, naming the Secret |
 | `sourceSecretRef` Secret lacks `access_key_id` or `access_key_secret` | `policy-oadp-credentials-assemble` fails on the managed cluster, naming the missing key |
 | `sourceSecretRef` and `credentialsFrom` both set | Template fails rather than let one silently win |
 | Storage location not reachable | `policy-oadp-storage-test` reports it, and every consumer stays `Pending` rather than scheduling against it |

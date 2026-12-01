@@ -111,6 +111,10 @@ policies:
       - name: policy-oadp-credentials-test
     manifests:
       - path: manifests/storage/oadp-storage.yaml
+    # The bucket, endpoint, https and caRef checks fail on the managed cluster; strip the template
+    # dump around them.
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   # 2-test-c) THE GENERIC CHECK. Every mode converges on one Secret and this asserts it, so a mode
   #    that silently produced nothing is caught here rather than presenting as unavailable storage.
   - name: policy-oadp-credentials-test

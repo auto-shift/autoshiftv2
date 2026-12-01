@@ -43,20 +43,49 @@ policyDefaults:
   placement:
     placementPath: placement-acm-failover.yaml
 policies:
-  # 1) Object store + DataProtectionApplication. Both modes.
+  # 0) sourceSecretRef only: stage the hub Secret on this hub as acm-failover-s3-source. A separate
+  #    policy from storage, so a fail on the copy's contents never stops a corrected Secret from
+  #    being staged. Renders nothing in the other credential modes.
   #    Depends on the MultiClusterHub policy because the cluster-backup component is what creates
   #    the open-cluster-management-backup namespace and installs OpenShift APIs for Data Protection.
   #    Cross-directory dependency, but same namespace and same cluster, so it resolves.
-  - name: policy-acm-failover-storage
+  - name: policy-acm-failover-credentials-copy
     hubTemplateOptions:
       serviceAccountName: autoshift-policy-service-account
     dependencies:
       - name: policy-acm-mch-install
         namespace: ${POLICY_NAMESPACE}
     manifests:
+      - path: manifests/credentials-copy
+  # 0-test) Did the staged copy arrive? Gates storage, which reads it. Renders nothing outside
+  #    sourceSecretRef mode.
+  - name: policy-acm-failover-stage-test
+    remediationAction: inform
+    hubTemplateOptions:
+      serviceAccountName: autoshift-policy-service-account
+    dependencies:
+      - name: policy-acm-failover-credentials-copy
+    manifests:
+      - path: test/acm-failover-stage-ready.yaml
+    customMessage:
+      noncompliant: >-
+        The Secret named by config.acm-failover.storage.sourceSecretRef has not reached this hub, so
+        the Velero credentials cannot be built. The copy is made by
+        policy-acm-failover-credentials-copy: check that the Secret exists on the hub in the policy
+        namespace and holds access_key_id and access_key_secret.
+  # 1) Object store + DataProtectionApplication. Both modes.
+  - name: policy-acm-failover-storage
+    hubTemplateOptions:
+      serviceAccountName: autoshift-policy-service-account
+    dependencies:
+      - name: policy-acm-mch-install
+        namespace: ${POLICY_NAMESPACE}
+      - name: policy-acm-failover-stage-test
+    manifests:
       - path: manifests/storage/acm-failover-storage.yaml
-    # The storage template fails on the managed cluster when the staged key pair is incomplete or
-    # caRef is unreadable. This keeps only the fail text, not the template dump around it.
+    # The storage template fails on the managed cluster when the staged Secret is incomplete, an
+    # endpoint is not https, or caRef is unreadable. This keeps only the fail text, not the
+    # template dump around it.
     customMessage:
       noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   # 1-test-a) Do the credentials Velero opens actually exist? Observation only, no dependents:

@@ -61,8 +61,9 @@ object-templates-raw: |
   # mustonlyhave, so switching scope from hive-secrets to full removes includedResources and
   # orLabelSelectors; musthave never deletes a field, and the filter would stay in force. The
   # cluster-backup controller writes fields of its own (spec.hooks: {}), so any key this policy does
-  # not set is carried over from the live object rather than fought over.
-  {{- $managed := (list "syncRestoreWithNewBackups" "restoreSyncInterval" "cleanupBeforeRestore" "veleroManagedClustersBackupName" "veleroCredentialsBackupName" "veleroResourcesBackupName" "includedResources" "orLabelSelectors") }}
+  # not set is carried over from the live object rather than fought over. labelSelector is dropped:
+  # it cannot be combined with the orLabelSelectors the hive-secrets scope sets.
+  {{- $managed := (list "syncRestoreWithNewBackups" "restoreSyncInterval" "cleanupBeforeRestore" "veleroManagedClustersBackupName" "veleroCredentialsBackupName" "veleroResourcesBackupName" "includedResources" "orLabelSelectors" "labelSelector") }}
   {{- $live := (lookup "cluster.open-cluster-management.io/v1beta1" "Restore" "open-cluster-management-backup" "acm-failover-restore-passive-sync") | default dict }}
   - complianceType: mustonlyhave
     objectDefinition:
