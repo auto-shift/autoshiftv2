@@ -1,0 +1,12 @@
+# Readiness gate for either install mode: the Operator has registered the AnsibleAutomationPlatform
+# resource type. The instance and the storage and CA bundle policies wait on this rather than on an
+# install policy, because only one of the two install policies is placed on a cluster, and a
+# dependency on a policy that is not placed never resolves. Its policy entry is remediationAction: inform.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: ansibleautomationplatforms.aap.ansible.com
+status:
+  conditions:
+    - type: Established
+      status: 'True'

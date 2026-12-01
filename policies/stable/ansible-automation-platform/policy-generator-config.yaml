@@ -33,14 +33,32 @@ policies:
   - name: policy-aap-operator-install
     manifests:
       - path: manifests/operator-install
+  # Cluster-scoped Operator install, placed instead of the namespaced one by aap-cluster-scoped.
+  - name: policy-aap-cluster-scoped-install
+    placement:
+      placementPath: placement-cluster-scoped-install.yaml
+    manifests:
+      - path: manifests/operator-install-cluster-scoped
+  # Readiness for either install mode: the AnsibleAutomationPlatform CRD is established. Everything that
+  # needs the Operator waits on this, not on an install policy that may not be placed.
+  - name: policy-aap-operator-ready
+    remediationAction: inform
+    placement:
+      placementPath: placement-operator-ready.yaml
+    manifests:
+      - path: test/operator-ready.yaml
   # AnsibleAutomationPlatform instance CR (first-class ConfigurationPolicy).
   - name: policy-aap-instance
+    placement:
+      placementPath: placement-instance.yaml
     dependencies:
-      - name: policy-aap-operator-install
+      - name: policy-aap-operator-ready
     manifests:
       - path: manifests/aap-instance.yaml
   # Readiness: the instance's last reconcile succeeded across every enabled component.
   - name: policy-aap-ready-test
+    placement:
+      placementPath: placement-instance.yaml
     remediationAction: inform
     dependencies:
       - name: policy-aap-instance
@@ -54,6 +72,8 @@ policies:
       - path: test/aap-ready.yaml
   # Hub S3 Secret check: the Secret the instance names for S3 storage exists with its required keys.
   - name: policy-aap-hub-s3-test
+    placement:
+      placementPath: placement-instance.yaml
     remediationAction: inform
     dependencies:
       - name: policy-aap-instance
@@ -67,7 +87,7 @@ policies:
   # NooBaa S3 storage: ObjectBucketClaim + derived S3 credentials Secret. Own placement predicate.
   - name: policy-aap-nooba-storage
     dependencies:
-      - name: policy-aap-operator-install
+      - name: policy-aap-operator-ready
       # An ObjectBucketClaim created before the NooBaa StorageClass exists is never reconciled —
       # it stays phaseless forever instead of retrying. Gate on ODF being ready.
       - name: policy-storage-cluster-test
@@ -80,13 +100,15 @@ policies:
   # CA trust bundle: service-ca + trusted-ca ConfigMaps + combined Secret. Own placement predicate.
   - name: policy-aap-cert-bundle
     dependencies:
-      - name: policy-aap-operator-install
+      - name: policy-aap-operator-ready
     placement:
       placementPath: placement-cert-bundle.yaml
     manifests:
       - path: manifests/aap-cert-bundle
   # Console link (waits on the AAP instance to be up).
   - name: policy-aap-consolelink
+    placement:
+      placementPath: placement-instance.yaml
     policyAnnotations:
       argocd.argoproj.io/sync-options: Prune=false,SkipDryRunOnMissingResource=true
       argocd.argoproj.io/compare-options: IgnoreExtraneous
