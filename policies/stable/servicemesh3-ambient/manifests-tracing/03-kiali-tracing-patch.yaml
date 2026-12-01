@@ -1,0 +1,17 @@
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: kiali.io/v1alpha1
+      kind: Kiali
+      metadata:
+        name: kiali
+        namespace: istio-system
+      spec:
+        external_services:
+          tracing:
+            enabled: true
+            provider: tempo
+            use_grpc: false
+            internal_url: 'http://tempo-servicemesh-query-frontend.tracing-system.svc.cluster.local:3200'
+            tempo_config:
+              url_format: jaeger
