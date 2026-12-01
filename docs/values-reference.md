@@ -637,7 +637,81 @@ objects until you remove the old instance:
    one there for that interval.
 
 
-### Master nodes
+### Unschedulable Control Plane
+
+Taints the control-plane nodes listed in `config.unschedulableControlPlane.nodes` with `autoshift.io/unschedulable-control-plane:NoSchedule`, so pods without a matching toleration cannot schedule there. Once the pods already running are moved, only pods that tolerate the taint can run there: the control-plane static pods (etcd, API server, controllers, scheduler), the DaemonSets, and any other pod with a matching toleration. Designed for compact clusters where most masters should remain schedulable but one or more should be marked unschedulable.
+
+**Why a custom taint key?** On compact clusters, the OpenShift scheduler operator has `mastersSchedulable: true` and actively removes the standard `node-role.kubernetes.io/control-plane:NoSchedule` taint. Using the standard key would create a reconciliation loop between ACM and the scheduler operator. The custom key `autoshift.io/unschedulable-control-plane` avoids this conflict entirely.
+
+**Impact on workloads:**
+- **Application workloads**: No changes needed for new pods: pods without a toleration for the custom taint will not schedule on the dedicated node. `NoSchedule` does not evict pods that are already running there, so move them once after the taint is applied: `oc adm drain <node> --ignore-daemonsets --delete-emptydir-data`, then, once the drain has finished successfully, `oc adm uncordon <node>`. The drain stops on a pod that no controller manages and waits on PodDisruptionBudgets, so uncordoning early leaves pods on the node; the policy README has the details. Static control-plane pods and DaemonSets stay, and after the uncordon the taint keeps off any pod without a matching toleration.
+- **System DaemonSets** (OVN-Kubernetes, CSI plugins, machine-config-daemon, etc.): Unaffected. These use `operator: Exists` tolerations that tolerate all taints.
+- **Control plane components** (etcd, API server, scheduler, controllers): Unaffected. These run as static pods with all-taint tolerations.
+
+| Variable | Type | Default | Notes |
+|---|---|---|---|
+| `unschedulable-control-plane` (label) | bool | `false` | Enables the policy |
+| `config.unschedulableControlPlane.nodes` | list | | Required when enabled, unless `releaseAll` is set. Node names to taint, for example `master-4.my-cluster.example.com`. Each must be an existing control-plane node |
+| `config.unschedulableControlPlane.releaseAll` | bool | `false` | Ignore `nodes` and remove the taint from every node that carries it. Use it to release the last tainted node before disabling the policy |
+
+Node names live in config rather than labels: a label value is limited to 63 characters, which a node
+hostname can exceed. Node names are usually specific to one cluster, so set the list in
+`clusters/<name>.yaml`.
+
+**Behavior:**
+- A node named in the list must exist and carry `node-role.kubernetes.io/control-plane` or
+  `node-role.kubernetes.io/master`; otherwise the policy fails with a message naming it. It never creates
+  a Node.
+- Removing a node from the list removes the taint from that node. Other taints on the node are kept.
+- An empty `nodes` list fails, so the last tainted node is released with `releaseAll: true` instead. It overrides an inherited `nodes` list, because config is deep-merged and an empty list at the cluster level does not replace the clusterset's.
+- To stop using the policy: set `releaseAll: true`, wait for the taints to be removed, then set the `unschedulable-control-plane` label to `'false'` and remove the config. Disabling the policy first leaves the taints in place.
+- On a cluster with no non-control-plane node, the policy refuses to taint every control-plane node,
+  because that would leave nowhere to schedule application workloads.
+
+**Example: 5-node compact cluster with 1 unschedulable control plane node**
+
+Install the cluster as a compact 5-node topology (`controlPlaneAgents: 5`, `workerAgents: 0`) so all masters are schedulable. Then use this policy to taint the node that should be dedicated:
+
+```yaml
+# autoshift/values/clusters/my-cluster.yaml
+clusters:
+  my-cluster:
+    labels:
+      unschedulable-control-plane: 'true'
+    config:
+      unschedulableControlPlane:
+        nodes:
+          - 'master-4.my-cluster.example.com'
+```
+
+To also run ODF on the 4 schedulable nodes, combine with `storage-nodes` (baremetal) to label them explicitly:
+
+```yaml
+clusters:
+  my-cluster:
+    labels:
+      # Dedicated control plane
+      unschedulable-control-plane: 'true'
+      # Storage nodes (exclude the dedicated CP node)
+      storage-nodes: '4'
+      storage-nodes-provider: 'baremetal'
+      storage-nodes-node-1: 'master-0.my-cluster.example.com'
+      storage-nodes-node-2: 'master-1.my-cluster.example.com'
+      storage-nodes-node-3: 'master-2.my-cluster.example.com'
+      storage-nodes-node-4: 'master-3.my-cluster.example.com'
+      # Local storage + ODF
+      local-storage: 'true'
+      odf: 'true'
+      odf-resource-profile: 'lean'
+    config:
+      unschedulableControlPlane:
+        nodes:
+          - 'master-4.my-cluster.example.com'
+```
+
+ODF auto-enables `flexibleScaling` for 4 nodes (not a multiple of 3) and distributes OSDs across all 4 hosts.
+
+### Master Nodes
 
 Single Node OpenShift clusters as well as Compact Clusters have to rely on their master nodes to handle workloads. You may have to increase the number of pods per node in these resource constrained environments.
 
@@ -1192,6 +1266,38 @@ Move each to the field shown.
 |-----------------------------------|-------------------|---------------------------|-------|
 | `dns-tolerations`                 | bool              |                           | If set, applies DNS operator tolerations for specialized node configurations |
 | `dns-node-placement`              | string            |                           | Node placement configuration for DNS pods |
+
+### Project onboarding
+
+Creates project Namespaces with their labels and RoleBindings to existing ClusterRoles or Roles, and
+removes a Namespace or RoleBinding marked `state: absent`. Projects are declared under
+`config.projectOnboarding.projects`, keyed by Namespace name, and validated when the `autoshift`
+chart renders. A Namespace joins a network through an ordinary label that the network's
+`namespaceSelector` matches. See `policies/stable/project-onboarding/README.md` for the full
+reference, the deletion safeguard and a `ClusterUserDefinedNetwork` example.
+
+> [!WARNING]
+> `state: absent` on a project deletes the Namespace and everything in it, including virtual
+> machines and PersistentVolumeClaims, on every cluster that config applies to. Only a Namespace the
+> policy created is deleted. Removing an entry from config deletes nothing.
+
+| Variable | Type | Default Value | Notes |
+|----------|------|---------------|-------|
+| `project-onboarding` | bool | `false` | Enables the policy. Requires at least one entry in `config.projectOnboarding.projects`, set on the clusterset, in the global config, or on a cluster that sets no `config.clusterSet` or names this clusterset in it |
+
+| Config key | Type | Notes |
+|------------|------|-------|
+| `projectOnboarding.projects.<name>` | map | Namespace name, a DNS-1123 label. Platform namespaces such as `default`, `kube-*` and `openshift-*` are refused |
+| `projectOnboarding.projects.<name>.displayName` | string | Optional `openshift.io/display-name` annotation |
+| `projectOnboarding.projects.<name>.description` | string | Optional `openshift.io/description` annotation |
+| `projectOnboarding.projects.<name>.labels` | map | Namespace labels with string values. The `autoshift.io`, `k8s.ovn.org`, `kubernetes.io`, `k8s.io` and `openshift.io` prefixes are reserved |
+| `projectOnboarding.projects.<name>.state` | string | `present` (default) or `absent`. `absent` deletes the Namespace, only when the policy created it |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.clusterRole` | string | An existing ClusterRole. Exactly one of `clusterRole` and `role`; the RoleBinding is named `autoshift-<binding>` |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.role` | string | An existing Role in the project Namespace. No Role is created |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.groups` | list | Group subjects. At least one subject across groups, users and ServiceAccounts per binding |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.users` | list | User subjects |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.serviceAccounts` | list | ServiceAccount subjects, each `name` and an optional `namespace` that defaults to the project |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.state` | string | `present` (default) or `absent`. `absent` deletes the RoleBinding and needs no role or subjects |
 
 ### Kubernetes NMState Operator
 
