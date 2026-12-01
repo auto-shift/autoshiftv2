@@ -206,12 +206,19 @@ The cluster backup operator runs one `Restore` at a time, and rejects a `BackupS
 4. `policy-acm-failover-schedule` writes the `BackupSchedule` once that phase is `Finished`, and the
    promoted hub writes the backups from then on, with the settings in `config.acm-failover.active`.
 
+The latest backup is restored unless `config.acm-failover.promote.backupTimestamp` names an earlier
+run, for when the latest backup is suspect. List the runs this hub can see with
+`oc get backups.velero.io -n open-cluster-management-backup`. The timestamp is the suffix on the
+backup names; one run's backups can start a second or two apart, and each type restores its newest
+backup within a minute of the timestamp.
+
 `promote` stays the hub's label. It behaves as `active` once the promotion has finished, and the
 activation `Restore` is not written again.
 
 Shut the failed hub down, or keep it down, before pushing. A hub that is still running keeps its
 cluster management controllers, and can try to reclaim the managed clusters once the standby
-activates them. In the same push, set the failed hub's `acm-failover` to `passive`,
+activates them; the Red Hat Advanced Cluster Management documentation requires the initial hub to be
+stopped before the restore for this reason. In the same push, set the failed hub's `acm-failover` to `passive`,
 so it rejoins as the standby whenever it starts again rather than resuming its backups.
 
 If the activation `Restore` reaches `FinishedWithErrors`, the operator does not retry it. Read the

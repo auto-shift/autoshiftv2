@@ -713,6 +713,12 @@ hubClusterSets:
           veleroTtl: 720h
           useManagedServiceAccount: true  # reconnect managed clusters automatically on restore
           paused: false                   # stop the Velero schedules without deleting the BackupSchedule
+        promote:
+          # Acts only on a hub labeled acm-failover: 'promote'. Restores the backup run with this
+          # 14-digit timestamp instead of the latest: the suffix shared by its backups, as in
+          # acm-managed-clusters-schedule-20260101020000. Set it when the latest backup is suspect;
+          # leave it empty for the latest. The policy fails if this hub cannot see that run.
+          backupTimestamp: '20260101020000'
         passive:
           restoreSyncInterval: 30m
           cleanupBeforeRestore: CleanupRestored   # 'None' | 'CleanupRestored' | 'CleanupAll'

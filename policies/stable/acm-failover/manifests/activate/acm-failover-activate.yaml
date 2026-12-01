@@ -1,4 +1,4 @@
-# Promotes this hub, on a hub labelled acm-failover: 'promote' only.
+# Promotes this hub, on a hub labeled acm-failover: 'promote' only.
 #
 # Activation restores the managed clusters from the latest backup, so this hub takes the fleet. It
 # is irreversible, which is why it has its own label value: a standby that restored the active hub's
@@ -10,6 +10,12 @@
 # Each object is re-read on every evaluation, so the two steps run in order without anyone waiting
 # on them. Once a BackupSchedule exists the hub is already promoted, and a deleted activation Restore
 # is not written again: restoring a running hub's own backups over it would undo work done since.
+#
+# promote.backupTimestamp picks the backup set. Unset, it is the latest. Set, it names one run of the
+# backup schedule, chosen when the latest is suspect. Each backup is named for the second it started,
+# so the backups of one run can differ by a second or two: each type restores its newest backup
+# within a minute of the timestamp, a window no other run of the schedule falls inside. A type with
+# no backup in that window fails the template, naming it, rather than the Restore failing for good.
 #
 # passive.scope decides what is still missing. A full standby already holds credentials and hub
 # resources, so only the managed clusters are restored; a hive-secrets standby holds only the Hive
@@ -31,7 +37,37 @@ object-templates-raw: |
   {{hub- if not (has $scope (list "full" "hive-secrets")) hub}}
   {{hub- fail (printf "acm-failover: config.acm-failover.passive.scope must be 'full' or 'hive-secrets', got %q" $scope) hub}}
   {{hub- end hub}}
+  {{hub- $ts := (toString (dig "promote" "backupTimestamp" "" $bk)) hub}}
+  {{hub- if and $ts (not (regexMatch "^[0-9]{14}$" $ts)) hub}}
+  {{hub- fail (printf "acm-failover: config.acm-failover.promote.backupTimestamp must be the 14-digit timestamp of a backup run, such as 20260101020000 from acm-managed-clusters-schedule-20260101020000, got %q" $ts) hub}}
+  {{hub- end hub}}
   {{hub- $rest := ternary "latest" "skip" (eq $scope "hive-secrets") hub}}
+  {{- $names := dict "managed-clusters" "latest" "credentials" "{{hub $rest hub}}" "resources" "{{hub $rest hub}}" }}
+  {{hub- if $ts hub}}
+  {{- $at := (toDate "20060102150405" "{{hub $ts hub}}") }}
+  {{- $lo := ($at | dateModify "-1m" | date "20060102150405") }}
+  {{- $hi := ($at | dateModify "+1m" | date "20060102150405") }}
+  {{- $backups := ((lookup "velero.io/v1" "Backup" "open-cluster-management-backup" "").items | default list) }}
+  {{- range $type, $current := $names }}
+  {{- if ne $current "skip" }}
+  {{- $prefix := (printf "acm-%s-schedule-" $type) }}
+  {{- $best := "" }}
+  {{- range $b := $backups }}
+  {{- $n := $b.metadata.name }}
+  {{- if hasPrefix $prefix $n }}
+  {{- $t := (trimPrefix $prefix $n) }}
+  {{- if and (ge $t $lo) (le $t $hi) (gt $t (trimPrefix $prefix $best)) }}
+  {{- $best = $n }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if not $best }}
+  {{- fail (printf "acm-failover: config.acm-failover.promote.backupTimestamp is {{hub $ts hub}}, but this hub sees no %s backup within a minute of it. List the runs with: oc get backups.velero.io -n open-cluster-management-backup" $prefix) }}
+  {{- end }}
+  {{- $_ := set $names $type $best }}
+  {{- end }}
+  {{- end }}
+  {{hub- end hub}}
   {{- $sync := (lookup "cluster.open-cluster-management.io/v1beta1" "Restore" "open-cluster-management-backup" "acm-failover-restore-passive-sync") | default dict }}
   {{- $activate := (lookup "cluster.open-cluster-management.io/v1beta1" "Restore" "open-cluster-management-backup" "acm-failover-restore-activate") | default dict }}
   {{- $schedule := (lookup "cluster.open-cluster-management.io/v1beta1" "BackupSchedule" "open-cluster-management-backup" "acm-failover-schedule") | default dict }}
@@ -52,7 +88,7 @@ object-templates-raw: |
         namespace: open-cluster-management-backup
       spec:
         cleanupBeforeRestore: CleanupRestored
-        veleroManagedClustersBackupName: latest
-        veleroCredentialsBackupName: {{hub $rest hub}}
-        veleroResourcesBackupName: {{hub $rest hub}}
+        veleroManagedClustersBackupName: {{ index $names "managed-clusters" }}
+        veleroCredentialsBackupName: {{ index $names "credentials" }}
+        veleroResourcesBackupName: {{ index $names "resources" }}
   {{- end }}

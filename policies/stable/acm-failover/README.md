@@ -203,6 +203,7 @@ policy set is built to avoid.
 | The credentials Secret is absent | `policy-acm-failover-credentials-test` reports it by name |
 | `active.veleroSchedule` empty | Template fails; a schedule with no cron never produces a backup |
 | `passive.cleanupBeforeRestore` invalid | Template fails, listing the accepted values |
+| `promote.backupTimestamp` not 14 digits, or no backup of a type within a minute of it is visible on the hub | Template fails, naming the backup, rather than writing a `Restore` that fails for good |
 | The `ObjectBucketClaim` has not bound | No `DataProtectionApplication` is written, and the claim itself keeps the policy non-empty so it cannot report Compliant having done nothing |
 
 The remaining defaults are genuine documented fallbacks (`veleroTtl`, `restoreSyncInterval`, the

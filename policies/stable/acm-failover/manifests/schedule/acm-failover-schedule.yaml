@@ -5,7 +5,7 @@
 # storage location put both BackupSchedules into BackupCollision and stop backups on both.
 #
 # Every value comes from config.acm-failover.active, which lives in the policy namespace on the hub,
-# so the object is built there and arrives resolved. The one local read is on a hub labelled
+# so the object is built there and arrives resolved. The one local read is on a hub labeled
 # 'promote': the cluster-backup operator rejects a BackupSchedule while a Restore is running, so the
 # first schedule waits until the activation Restore has finished. A hub that already has its
 # schedule is past that point and does not wait.
