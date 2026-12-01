@@ -1,4 +1,4 @@
-# servicemesh3operator AutoShift Policy
+# servicemesh3 AutoShift Policy
 
 ## Overview
 This policy installs the **Sail Operator** (servicemeshoperator3) for OpenShift Service Mesh 3.x using AutoShift patterns.
@@ -27,29 +27,29 @@ Edit AutoShift values files to add the operator labels:
 hubClusterSets:
   hub:
     labels:
-      servicemesh3operator: 'true'
-      servicemesh3operator-subscription-name: 'servicemeshoperator3'
-      servicemesh3operator-channel: 'stable'
-      servicemesh3operator-source: 'redhat-operators'
-      servicemesh3operator-source-namespace: 'openshift-marketplace'
-      # servicemesh3operator-version: 'servicemeshoperator3.v1.x.x'  # Optional: pin to specific CSV version
+      servicemesh3: 'true'
+      servicemesh3-subscription-name: 'servicemeshoperator3'
+      servicemesh3-channel: 'stable'
+      servicemesh3-source: 'redhat-operators'
+      servicemesh3-source-namespace: 'openshift-marketplace'
+      # servicemesh3-version: 'servicemeshoperator3.v1.x.x'  # Optional: pin to specific CSV version
 
 managedClusterSets:
   managed:
     labels:
-      servicemesh3operator: 'true'
-      servicemesh3operator-subscription-name: 'servicemeshoperator3'
-      servicemesh3operator-channel: 'stable'
-      servicemesh3operator-source: 'redhat-operators'
-      servicemesh3operator-source-namespace: 'openshift-marketplace'
-      # servicemesh3operator-version: 'servicemeshoperator3.v1.x.x'  # Optional: pin to specific CSV version
+      servicemesh3: 'true'
+      servicemesh3-subscription-name: 'servicemeshoperator3'
+      servicemesh3-channel: 'stable'
+      servicemesh3-source: 'redhat-operators'
+      servicemesh3-source-namespace: 'openshift-marketplace'
+      # servicemesh3-version: 'servicemeshoperator3.v1.x.x'  # Optional: pin to specific CSV version
 
 # For specific clusters (optional override)
 clusters:
   my-cluster:
     labels:
-      servicemesh3operator: 'true'
-      servicemesh3operator-channel: 'fast'  # Override channel for this cluster
+      servicemesh3: 'true'
+      servicemesh3-channel: 'fast'  # Override channel for this cluster
 ```
 
 Labels are defined in values files only — never directly on managed clusters. The cluster-labels policy handles propagating these labels from the values files to managed clusters.
@@ -70,12 +70,12 @@ To change scope, edit `values.yaml` and uncomment/configure the `targetNamespace
 This policy supports AutoShift's operator version control system:
 
 - **Automatic Upgrades**: By default, the operator follows automatic upgrade paths within its channel
-- **Version Pinning**: Add `servicemesh3operator-version` label to pin to a specific CSV version
+- **Version Pinning**: Add `servicemesh3-version` label to pin to a specific CSV version
 - **Manual Control**: Pinned versions require manual updates to upgrade
 
 To pin to a specific version, set the version label in your clusterset or per-cluster values file:
 ```yaml
-servicemesh3operator-version: 'servicemeshoperator3.v1.x.x'
+servicemesh3-version: 'servicemeshoperator3.v1.x.x'
 ```
 
 Find available CSV versions:
@@ -107,7 +107,7 @@ For operators that need installation verification:
             apiVersion: operators.coreos.com/v1alpha1
             kind: ClusterServiceVersion
             metadata:
-              namespace: {{ .Values.servicemesh3operator.namespace }}
+              namespace: {{ .Values.servicemesh3.namespace }}
             status:
               phase: Succeeded
 ```

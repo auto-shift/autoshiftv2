@@ -20,7 +20,7 @@ This policy has hard dependencies on 4 operators and the ODF storage cluster tha
 
 | Dependency | Policy | Purpose |
 |----------|--------|---------|
-| servicemesh3operator | `policies/servicemesh3operator/` | Sail Operator (Istio, IstioCNI, ZTunnel CRDs) |
+| servicemesh3 | `policies/servicemesh3/` | Sail Operator (Istio, IstioCNI, ZTunnel CRDs) |
 | kiali-operator | `policies/kiali/` | Kiali visualization CRDs |
 | tempo-operator | `policies/tempo/` | Tempo distributed tracing CRDs |
 | opentelemetry-operator | `policies/opentelemetry/` | OpenTelemetry Collector CRDs |
@@ -41,8 +41,8 @@ servicemesh3-ambient: 'true'
 | Label | Description | Default |
 |-------|-------------|---------|
 | `servicemesh3-ambient` | Enable/disable ambient mesh configuration | |
-| `servicemesh3operator-istio-version` | Istio version for all components | `v1.28-latest` |
-| `servicemesh3operator-tempo` | Enable Tempo tracing in Kiali UI | off |
+| `servicemesh3-istio-version` | Istio version for all components | `v1.31-latest` |
+| `servicemesh3-tempo` | Enable Tempo tracing in Kiali UI | off |
 
 ## Example Configuration
 
@@ -50,11 +50,11 @@ servicemesh3-ambient: 'true'
 
 ```yaml
 # Operators
-servicemesh3operator: 'true'
-servicemesh3operator-subscription-name: 'servicemeshoperator3'
-servicemesh3operator-channel: 'stable'
-servicemesh3operator-source: 'redhat-operators'
-servicemesh3operator-source-namespace: 'openshift-marketplace'
+servicemesh3: 'true'
+servicemesh3-subscription-name: 'servicemeshoperator3'
+servicemesh3-channel: 'stable'
+servicemesh3-source: 'redhat-operators'
+servicemesh3-source-namespace: 'openshift-marketplace'
 
 kiali: 'true'
 kiali-subscription-name: 'kiali-ossm'
@@ -74,15 +74,15 @@ openshift-data-foundation: 'true'
 
 # Ambient mesh configuration
 servicemesh3-ambient: 'true'
-servicemesh3operator-tempo: 'true'
-# servicemesh3operator-istio-version: 'v1.28-latest'  # Optional: pin version
+servicemesh3-tempo: 'true'
+# servicemesh3-istio-version: 'v1.31-latest'  # Optional: pin version
 ```
 
 ### Managed cluster (minimal)
 
 ```yaml
 # Same operator labels as hub
-servicemesh3operator: 'true'
+servicemesh3: 'true'
 kiali: 'true'
 tempo: 'true'
 opentelemetry: 'true'
@@ -115,8 +115,8 @@ This is a PolicyGenerator directory — there is no `values.yaml`. Configuration
 | Label | Default | Effect |
 |---|---|---|
 | `servicemesh3-ambient` | `false` | Gates the Placement — nothing deploys unless `true` |
-| `servicemesh3operator-istio-version` | `v1.28-latest` | `version` on the Istio and IstioCNI CRs |
-| `servicemesh3operator-tempo` | `false` | Wires Kiali to Tempo for distributed tracing |
+| `servicemesh3-istio-version` | `v1.31-latest` | `version` on the Istio and IstioCNI CRs |
+| `servicemesh3-tempo` | `false` | Wires Kiali to Tempo for distributed tracing |
 
 Set them in a clusterset or per-cluster values file; see `autoshift/values/clustersets/_example.yaml`.
 
@@ -163,7 +163,7 @@ kubectl get objectbucketclaim tempo-bucket-odf -n tracing-system
 3. Check policy status: `oc describe policy policy-servicemesh3-ambient -n open-cluster-policies`
 4. Verify operator dependencies are Compliant:
    ```bash
-   oc get policy -n open-cluster-policies | grep -E 'servicemesh3operator|kiali|tempo|opentelemetry'
+   oc get policy -n open-cluster-policies | grep -E 'servicemesh3|kiali|tempo|opentelemetry'
    ```
 
 ### Tempo Storage Issues
@@ -193,7 +193,7 @@ kubectl logs -n ztunnel -l app=ztunnel
 ```
 
 ### Kiali Not Showing Traces
-Ensure the `servicemesh3operator-tempo: 'true'` label is set on the cluster to enable Tempo integration in Kiali.
+Ensure the `servicemesh3-tempo: 'true'` label is set on the cluster to enable Tempo integration in Kiali.
 
 ## Resources
 

@@ -3,7 +3,7 @@
 # Includes ODF and storage nodes required for the TempoStack S3 ObjectBucketClaim.
 #
 # Optional:
-#   - servicemesh3operator-tempo: 'true'  — wires Kiali to the TempoStack for trace visualization
+#   - servicemesh3-tempo: 'true'  — wires Kiali to the TempoStack for trace visualization
 
 hubClusterSets:
   hub:
@@ -34,17 +34,17 @@ hubClusterSets:
       # acm-search-storage-size: '100Gi'
 
       ### OpenShift Service Mesh 3 (Sail Operator) — operator install
-      servicemesh3operator: 'true'
-      servicemesh3operator-subscription-name: servicemeshoperator3
-      servicemesh3operator-channel: stable
-      servicemesh3operator-source: redhat-operators
-      servicemesh3operator-source-namespace: openshift-marketplace
-      # servicemesh3operator-version: 'servicemeshoperator3.v3.5.0'
+      servicemesh3: 'true'
+      servicemesh3-subscription-name: servicemeshoperator3
+      servicemesh3-channel: stable
+      servicemesh3-source: redhat-operators
+      servicemesh3-source-namespace: openshift-marketplace
+      # servicemesh3-version: 'servicemeshoperator3.v3.5.0'
 
       ### Ambient mesh configuration (IstioCNI, Istio, ZTunnel, Kiali, Tempo)
       servicemesh3-ambient: 'true'
-      # servicemesh3operator-istio-version: 'v1.28-latest'
-      # servicemesh3operator-tempo: 'true'  — wires Kiali to TempoStack
+      # servicemesh3-istio-version: 'v1.28-latest'
+      # servicemesh3-tempo: 'true'  — wires Kiali to TempoStack
 
       ### Kiali — service mesh console
       kiali: 'true'
