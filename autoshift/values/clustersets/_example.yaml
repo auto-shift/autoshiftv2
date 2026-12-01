@@ -452,6 +452,18 @@ hubClusterSets:
           filesystemStorageSize: 100Gi           # Min 100GiB recommended
           imageStorageSize: 100Gi                # Red Hat recommended default; less if osImages is pinned
           provisioningIP: '192.168.1.10'         # optional; IP Ironic serves virtual media on. Must already be on the node (single-node hub: the node IP). Adds an IP SAN to Ironic's TLS cert
+          # optional; annotations for the AgentServiceConfig. Values must be quoted strings. Write the
+          # full annotation name as one key: the dots do not nest. This one is the operator default:
+          # 'true' would stop the image service verifying TLS when it downloads OS images
+          annotations:
+            unsupported.agent-install.openshift.io/assisted-image-service-skip-verify-tls: 'false'
+          # optional; assisted-service environment variables. Creates the assisted-service-config
+          # ConfigMap and the AgentServiceConfig annotation that selects it. Values must be quoted strings.
+          # These are the operator defaults; list only what you change, or remove the block
+          assistedServiceConfig:
+            DISABLED_HOST_VALIDATIONS: ''          # comma-separated host validation IDs to skip
+            ISO_IMAGE_TYPE: 'minimal-iso'          # minimal-iso or full-iso
+            LOG_LEVEL: 'info'                      # for example info or debug
           osImages:
             - openshiftVersion: '4.22'             # Major.Minor
               version: '4.22.0'                    # Red Hat Enterprise Linux CoreOS version string
@@ -1470,6 +1482,27 @@ hubClusterSets:
       #   versions:
       #     - 'openshift-external-secrets-operator.vX.Y.Z'
       #   startingCSV: 'openshift-external-secrets-operator.vX.Y.Z'
+      # Vertical Pod Autoscaler rules (policy-vpa-rules), placed where both vertical-pod-autoscaler
+      # and vertical-pod-autoscaler-rules are 'true'. A map keyed by VerticalPodAutoscaler name;
+      # clusters add, override or switch off (enabled: false) single rules. updateMode defaults to
+      # Initial, which sizes pods only when they are created.
+      vertical-pod-autoscaler:
+        rules:
+          example-app:
+            namespace: 'example-app'
+            targetRef:
+              apiVersion: 'apps/v1'
+              kind: 'Deployment'
+              name: 'example-app'
+            updateMode: 'Initial'
+            resourcePolicy:
+              containerPolicies:
+                - containerName: '*'
+                  minAllowed:
+                    memory: '128Mi'
+                  maxAllowed:
+                    memory: '1Gi'
+                  controlledValues: 'RequestsAndLimits'
       far:
         # copy (default): policy copies FAR-shaped Secrets (--username/--password) from
         #                 sharedSecretNamespace into openshift-workload-availability.
@@ -1810,6 +1843,19 @@ hubClusterSets:
         # Whether the operator's default ArgoCD instance exists (default false — AutoShift runs its own
         # infra-gitops instance). Drives gitops-disable-default-argocd (disable = not defaultInstance).
         # defaultInstance: false
+        #
+        # Namespaces of pre-existing Argo CD instances that keep cluster scope next to AutoShift's own
+        # (default [] - only the namespaces AutoShift itself needs are cluster-scoped). They are
+        # appended to the operator's ARGOCD_CLUSTER_CONFIG_NAMESPACES after the AutoShift namespace,
+        # cluster-scoped dev team namespaces and agent principal namespaces, skipping duplicates. Set it
+        # on a cluster set or a single cluster when AutoShift is installed next to an Argo CD that
+        # already manages the cluster, so that instance does not lose its cluster-wide permissions.
+        # Whether the default instance exists at all is defaultInstance above. Declared here (not
+        # commented out) so the validation suite renders the branch; openshift-gitops is already the
+        # AutoShift namespace in this profile, so it exercises the de-duplication without changing the
+        # result.
+        clusterScopedNamespaces:
+          - 'openshift-gitops'
         #
         # Infra GitOps. agent configures AutoShift's infra Argo CD agent, and is DATA only: the
         # gitops-agent label switches it on.
@@ -2525,6 +2571,9 @@ hubClusterSets:
       # =======================================================================
       # Master Node Kubelet Configuration (SNO / Compact clusters)
       # =======================================================================
+      ### OLM configuration (policies/stable/olm-config)
+      # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
+      olm-disable-copied-csvs: 'true'
       master-nodes: 'false'
       master-max-pods: '250'                 # Max pods per master node (up to 2500)
       master-system-reserved-memory: '3Gi'   # Memory reserved for OS/system processes including etcd
@@ -2719,6 +2768,20 @@ hubClusterSets:
       dev-spaces-channel: stable
       dev-spaces-source: redhat-operators
       dev-spaces-source-namespace: openshift-marketplace
+
+      # =======================================================================
+      # Vertical Pod Autoscaler
+      # =======================================================================
+      # Installs the operator (OwnNamespace only, in openshift-vertical-pod-autoscaler).
+      # vertical-pod-autoscaler-rules places policy-vpa-rules, which creates the
+      # VerticalPodAutoscalers in config.vertical-pod-autoscaler.rules.
+      vertical-pod-autoscaler: 'true'
+      vertical-pod-autoscaler-rules: 'true'
+      vertical-pod-autoscaler-subscription-name: vertical-pod-autoscaler
+      vertical-pod-autoscaler-channel: stable
+      vertical-pod-autoscaler-source: redhat-operators
+      vertical-pod-autoscaler-source-namespace: openshift-marketplace
+      vertical-pod-autoscaler-version: 'vertical-pod-autoscaler.v4.22.0-202611031655'
 
       # =======================================================================
       # Developer Hub
