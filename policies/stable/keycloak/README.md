@@ -1,11 +1,13 @@
 # Red Hat build of Keycloak
 
 This policy installs the Red Hat build of Keycloak Operator, a PostgreSQL database, one Keycloak
-instance in `keycloak-system`, and the realms in `config.keycloak.realms`.
+instance and the realms in `config.keycloak.realms`, all in the Keycloak namespace:
+`config.keycloak.namespace`, `keycloak-system` by default. Set the namespace before the first install.
+Changing it later installs a second Keycloak in the new namespace rather than moving the first.
 
 | Policy | What it does |
 |---|---|
-| `policy-keycloak-operator-install` | Installs the Operator in `keycloak-system`, through the shared `components/operator-install` chart |
+| `policy-keycloak-operator-install` | Installs the Operator in the Keycloak namespace, through the shared `components/operator-install` chart |
 | `policy-keycloak-database` | Creates the database for the mode in `config.keycloak.db.mode` |
 | `policy-keycloak-instance` | Creates the `keycloak-tls` `Certificate` and the `Keycloak` resource |
 | `policy-keycloak-instance-test` | Inform only. Reports the `Keycloak` as `Ready` |
@@ -28,10 +30,12 @@ Set the labels in the values files, never directly on a cluster.
 
 ## Instance
 
-Keycloak serves `keycloak.<apps domain>` through the Operator's passthrough route, with a certificate
-that cert-manager issues from the ClusterIssuer in `config.keycloak.tlsIssuer`. The default is
-AutoShift's own CA, `autoshift-ca`, so it works on any cluster, and OIDC clients must trust that CA. Set
-a public issuer for public trust. `config.keycloak.instances` sets the number of Keycloak pods.
+Keycloak serves `config.keycloak.hostname`, `keycloak.<apps domain>` by default, through the
+Operator's passthrough route, with a certificate that cert-manager issues from the ClusterIssuer in
+`config.keycloak.tlsIssuer`. The default is AutoShift's own CA, `autoshift-ca`, so it works on any
+cluster, and OIDC clients must trust that CA. Set a public issuer for public trust. A second Keycloak
+on the same cluster needs its own hostname. `config.keycloak.instances` sets the number of Keycloak
+pods.
 
 ## Database
 
@@ -57,7 +61,7 @@ config:
       - name: apps
         fromConfigMap:                  # optional: a full realm export (JSON)
           name: apps-realm
-          namespace: keycloak-system    # default: keycloak-system
+          namespace: keycloak-system    # default: the Keycloak namespace
           key: realm.json               # default: realm.json
         realm:                          # optional: merged over the export
           enabled: true
@@ -83,7 +87,7 @@ not update an existing realm. Change an existing realm in Keycloak itself.
 ### Client secrets
 
 For each client in `clients`, `policy-keycloak-client-secrets` generates a random secret on the cluster
-and stores it in the Secret `<realm>-<clientId>-client` in `keycloak-system`, with the keys `client-id`
+and stores it in the Secret `<realm>-<clientId>-client` in the Keycloak namespace, with the keys `client-id`
 and `client-secret`. It writes the value once and reads it back on every evaluation, so the secret
 never changes. Nothing is supplied by an administrator, and nothing is stored in git.
 

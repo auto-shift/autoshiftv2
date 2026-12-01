@@ -11,10 +11,11 @@ helmCharts:
     releaseName: keycloak
     valuesInline:
       name: keycloak
-      namespace: keycloak-system
+      # config.keycloak.namespace, default keycloak-system.
+      namespace: '{{hub dig "keycloak" "namespace" "keycloak-system" (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}'
       # The Red Hat build of Keycloak Operator supports OwnNamespace only.
       targetNamespaces:
-        - keycloak-system
+        - '{{hub dig "keycloak" "namespace" "keycloak-system" (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}'
       remediation: ${REMEDIATION}
       policyNamespace: ${POLICY_NAMESPACE}
       subscription:

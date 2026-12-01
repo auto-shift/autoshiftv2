@@ -1242,6 +1242,11 @@ hubClusterSets:
         # versions:
         #   - 'rhbk-operator.v26.6.9-opr.2'
         # startingCSV: 'rhbk-operator.v26.6.9-opr.2'
+        # Namespace for the Operator, database, instance, realms and client Secrets. Set it before the
+        # first install: changing it later installs a second Keycloak rather than moving the first.
+        namespace: keycloak-system              # default: keycloak-system
+        # External hostname; a second Keycloak on the same cluster needs its own.
+        hostname: sso.apps.example.com          # default: keycloak.<apps domain>
         instances: 1                            # default: 1
         # ClusterIssuer for the keycloak.<apps domain> certificate. Default: autoshift-ca.
         tlsIssuer: autoshift-ca
@@ -1271,7 +1276,7 @@ hubClusterSets:
             # values. Optional.
             fromConfigMap:
               name: apps-realm
-              namespace: keycloak-system                # default: keycloak-system
+              namespace: keycloak-system                # default: the Keycloak namespace
               key: realm.json                           # default: realm.json
             # Realm representation merged over the export, key by key; lists replace whole.
             realm:

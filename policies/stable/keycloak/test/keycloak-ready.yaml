@@ -1,12 +1,14 @@
-# Readiness gate (inform-only): the Keycloak CR reports Ready.
+# Readiness gate (inform-only): the Keycloak resource in the Keycloak namespace
+# (config.keycloak.namespace, default keycloak-system) reports Ready.
 object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: k8s.keycloak.org/v2beta1
       kind: Keycloak
       metadata:
         name: keycloak
-        namespace: keycloak-system
+        namespace: {{hub dig "keycloak" "namespace" "keycloak-system" $cfg hub}}
       status:
         conditions:
           - type: Ready

@@ -1,8 +1,9 @@
 # Keycloak CR and external TLS. A cert-manager Certificate issues keycloak-tls for the external
-# hostname (keycloak.<apps domain>) from the ClusterIssuer in config.keycloak.tlsIssuer, and the
-# Operator's passthrough ingress serves it, so OIDC clients validate Keycloak against that issuer's CA.
-# config.keycloak.tlsIssuer defaults to AutoShift's built-in CA (autoshift-ca), so it works on any
-# cluster; clients must then trust autoshift-ca. Set a public ACME issuer for public trust.
+# hostname (config.keycloak.hostname, default keycloak.<apps domain>) from the ClusterIssuer in
+# config.keycloak.tlsIssuer, and the Operator's passthrough ingress serves it, so OIDC clients
+# validate Keycloak against that issuer's CA. config.keycloak.tlsIssuer defaults to AutoShift's
+# built-in CA (autoshift-ca), so it works on any cluster; clients must then trust autoshift-ca. Set
+# a public ACME issuer for public trust. A second Keycloak on the same cluster needs its own hostname.
 # DB connection is derived from config.keycloak.db:
 #   cnpg   -> <cluster>-pooler-rw service, <cluster>-app secret (CNPG-generated)
 #   simple -> <cluster> service, <cluster> secret (database.yaml-generated)
@@ -15,7 +16,7 @@ object-templates-raw: |
   {{hub- $cluster := (index $db "clusterName" | default "keycloak-pgsql") hub}}
   {{hub- $ext := (index $db "external" | default dict) hub}}
   {{hub- $tlsIssuer := (index $kc "tlsIssuer" | default "autoshift-ca") hub}}
-  {{hub- $ns := "keycloak-system" hub}}
+  {{hub- $ns := (dig "keycloak" "namespace" "keycloak-system" $cfg) hub}}
   {{hub- if not (has $mode (list "cnpg" "simple" "external")) hub}}
   {{hub- fail (printf "config.keycloak.db.mode: %s is not cnpg, simple or external" $mode) hub}}
   {{hub- end hub}}
@@ -35,8 +36,12 @@ object-templates-raw: |
   {{hub- end hub}}
   {{- $appsDomain := (lookup "config.openshift.io/v1" "Ingress" "" "cluster").spec.domain }}
   {{- $hostname := printf "keycloak.%s" $appsDomain }}
+  {{hub- if index $kc "hostname" hub}}
+  {{- $hostname = "{{hub index $kc "hostname" hub}}" }}
+  {{hub- end hub}}
   {{hub- if ne $tlsIssuer "" hub}}
-  - complianceType: musthave
+  # mustonlyhave: musthave would merge dnsNames, keeping an old hostname after hostname changes.
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: cert-manager.io/v1
       kind: Certificate

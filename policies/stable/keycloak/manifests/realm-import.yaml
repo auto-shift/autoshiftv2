@@ -14,13 +14,14 @@
 # written; until then the policy fails, naming the missing Secrets.
 object-templates-raw: |
   {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $ns := (dig "keycloak" "namespace" "keycloak-system" $cfg) hub}}
   {{hub- $realms := (dig "keycloak" "realms" (list) $cfg) hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
       kind: Namespace
       metadata:
-        name: keycloak-system
+        name: {{hub $ns hub}}
   {{hub- range $r := $realms hub}}
   {{hub- $name := (index $r "name" | default "") hub}}
   {{hub- if not $name hub}}
@@ -39,19 +40,19 @@ object-templates-raw: |
   {{hub- $ref := (index $r "fromConfigMap" | default dict) hub}}
   {{- $realm := dict }}
   {{hub- if index $ref "name" hub}}
-  {{- $realm = (fromConfigMap "{{hub index $ref "namespace" | default "keycloak-system" hub}}" "{{hub index $ref "name" hub}}" "{{hub index $ref "key" | default "realm.json" hub}}" | fromJson) }}
+  {{- $realm = (fromConfigMap "{{hub index $ref "namespace" | default $ns hub}}" "{{hub index $ref "name" hub}}" "{{hub index $ref "key" | default "realm.json" hub}}" | fromJson) }}
   {{hub- end hub}}
   {{- $realm = (mergeOverwrite $realm (`{{hub index $r "realm" | default dict | toRawJson hub}}` | fromJson)) }}
   {{- $_ := set $realm "realm" "{{hub $name hub}}" }}
   {{- $gen := (`{{hub $gen | toRawJson hub}}` | fromJson) }}
   {{- $missing := list }}
   {{- range $id, $g := $gen }}
-  {{-   if not (lookup "v1" "Secret" "keycloak-system" (index $g "secretName")) }}
+  {{-   if not (lookup "v1" "Secret" "{{hub $ns hub}}" (index $g "secretName")) }}
   {{-     $missing = append $missing (index $g "secretName") }}
   {{-   end }}
   {{- end }}
   {{- if $missing }}
-  {{-   fail (printf "The {{hub $name hub}} realm import waits for its client Secrets. Missing in keycloak-system, from policy-keycloak-client-secrets: %s" (join ", " $missing)) }}
+  {{-   fail (printf "The {{hub $name hub}} realm import waits for its client Secrets. Missing in {{hub $ns hub}}, from policy-keycloak-client-secrets: %s" (join ", " $missing)) }}
   {{- end }}
   {{- $seen := dict }}
   {{- $clients := list }}
@@ -78,7 +79,7 @@ object-templates-raw: |
       kind: KeycloakRealmImport
       metadata:
         name: {{hub $name | lower | replace "_" "-" hub}}
-        namespace: keycloak-system
+        namespace: {{hub $ns hub}}
       spec:
         keycloakCRName: keycloak
         {{- if $gen }}

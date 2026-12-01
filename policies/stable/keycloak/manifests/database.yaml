@@ -14,7 +14,7 @@ object-templates-raw: |
   {{hub- $sc := (index $db "storageClass" | default "") hub}}
   {{hub- $size := (index $db "storage" | default "50Gi") hub}}
   {{hub- $pooler := (index $db "pooler" | default dict) hub}}
-  {{hub- $ns := "keycloak-system" hub}}
+  {{hub- $ns := (dig "keycloak" "namespace" "keycloak-system" $cfg) hub}}
   {{hub- if eq $mode "cnpg" hub}}
   - complianceType: musthave
     objectDefinition:
