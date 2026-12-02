@@ -58,7 +58,7 @@ config:
         - source: 'registry.redhat.io'
           mirror: 'rhel'               # a path on host, never a full registry URL
       tagMirrors:                      # ImageTagMirrorSet, tag pulls
-        - source: 'docker.io/hashicorp'
+        - source: 'registry.connect.redhat.com/hashicorp'
           mirror: 'hashicorp'
     catalogs:
       - source: redhat-operators
