@@ -9,11 +9,12 @@
 # So this reads the live config, sets only nodeSelector and tolerations on each component below,
 # keeps every other key, and emits the ConfigMap only when that changes something. In the steady
 # state it emits nothing and cannot race another writer; drift is still corrected, because the
-# lookup runs on every evaluation. Maps are compared through toJson, which sorts keys.
+# lookup runs on every evaluation. Maps are compared through toJson, which sorts keys. The copy is
+# deepCopy, not a JSON round trip, which would turn integers into floats (1000000 into 1e+06).
 object-templates-raw: |
   {{- $cm := (lookup "v1" "ConfigMap" "openshift-monitoring" "cluster-monitoring-config") | default dict }}
   {{- $current := (index ($cm.data | default dict) "config.yaml" | default "" | fromYaml) | default dict }}
-  {{- $desired := (toJson $current | fromJson) }}
+  {{- $desired := deepCopy $current }}
   {{- $selector := dict "node-role.kubernetes.io/infra" "" }}
   {{- $tolerations := list (dict "key" "node-role.kubernetes.io/infra" "effect" "NoSchedule") (dict "key" "node-role.kubernetes.io/infra" "effect" "NoExecute") }}
   {{- range $component := list "alertmanagerMain" "prometheusK8s" "prometheusOperator" "metricsServer" "kubeStateMetrics" "telemeterClient" "openshiftStateMetrics" "thanosQuerier" "monitoringPlugin" }}
