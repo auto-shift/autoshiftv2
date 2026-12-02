@@ -1,34 +1,66 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: cluster-remove-monitoring-config
-  namespace: openshift-monitoring
-data:
-  config.yaml: |
-    alertmanagerMain:
-      nodeSelector: {}
-      tolerations: []
-    prometheusK8s:
-      nodeSelector: {}
-      tolerations: []
-    prometheusOperator:
-      nodeSelector: {}
-      tolerations: []
-    metricsServer:
-      nodeSelector: {}
-      tolerations: []
-    kubeStateMetrics:
-      nodeSelector: {}
-      tolerations: []
-    telemeterClient:
-      nodeSelector: {}
-      tolerations: []
-    openshiftStateMetrics:
-      nodeSelector: {}
-      tolerations: []
-    thanosQuerier:
-      nodeSelector: {}
-      tolerations: []
-    monitoringPlugin:
-      nodeSelector: {}
-      tolerations: []
+# Move the platform monitoring components off infra nodes before policy-remove-infra-nodes deletes
+# the infra MachineSets, which waits for this policy to be Compliant.
+#
+# The reverse of cluster-infra-monitoring.yaml: removes only what that policy sets, the
+# node-role.kubernetes.io/infra nodeSelector key and the two infra tolerations, from each component
+# in cluster-monitoring-config. Other nodeSelector keys, other tolerations and every other key stay,
+# because other writers share config.yaml. A field or component left empty is removed, and a
+# component with a null body is skipped. The ConfigMap is emitted only when that changes something,
+# so the steady state emits nothing. The copy is deepCopy, because a JSON round trip turns integers
+# into floats.
+#
+# The mustnothave removes cluster-remove-monitoring-config, a stray ConfigMap that an earlier
+# version of this policy created under the wrong name and nothing reads.
+object-templates-raw: |
+  {{- $cm := (lookup "v1" "ConfigMap" "openshift-monitoring" "cluster-monitoring-config") | default dict }}
+  {{- $current := (index ($cm.data | default dict) "config.yaml" | default "" | fromYaml) | default dict }}
+  {{- $desired := deepCopy $current }}
+  {{- $infraKey := "node-role.kubernetes.io/infra" }}
+  {{- range $component := list "alertmanagerMain" "prometheusK8s" "prometheusOperator" "metricsServer" "kubeStateMetrics" "telemeterClient" "openshiftStateMetrics" "thanosQuerier" "monitoringPlugin" }}
+  {{- $c := (index $desired $component) }}
+  {{- if kindIs "map" $c }}
+  {{- $selector := (index $c "nodeSelector") }}
+  {{- if kindIs "map" $selector }}
+  {{- $_ := unset $selector $infraKey }}
+  {{- if not $selector }}
+  {{- $_ := unset $c "nodeSelector" }}
+  {{- end }}
+  {{- end }}
+  {{- $tolerations := (index $c "tolerations") }}
+  {{- if kindIs "slice" $tolerations }}
+  {{- $kept := list }}
+  {{- range $t := $tolerations }}
+  {{- if not (and (kindIs "map" $t) (eq (toString (index $t "key")) $infraKey) (has (toString (index $t "effect")) (list "NoSchedule" "NoExecute"))) }}
+  {{- $kept = append $kept $t }}
+  {{- end }}
+  {{- end }}
+  {{- if $kept }}
+  {{- $_ := set $c "tolerations" $kept }}
+  {{- else }}
+  {{- $_ := unset $c "tolerations" }}
+  {{- end }}
+  {{- end }}
+  {{- if not $c }}
+  {{- $_ := unset $desired $component }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: cluster-remove-monitoring-config
+        namespace: openshift-monitoring
+  {{- if ne (toJson $current) (toJson $desired) }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: cluster-monitoring-config
+        namespace: openshift-monitoring
+      data:
+        config.yaml: |
+          {{ $desired | toYaml | autoindent }}
+  {{- end }}
