@@ -87,6 +87,7 @@ object-templates-raw: |
             {{- $bmhs := (lookup "metal3.io/v1alpha1" "BareMetalHost" "openshift-machine-api" "").items | default (list) -}}
             {{- $autoIPs := dict -}}
             {{- $autoPorts := dict -}}
+            {{- $autoSystemURIs := dict -}}
             {{- $expectedNodes := dict -}}
             {{- range $bmh := $bmhs -}}
             {{- $nodeName := dig "metadata" "annotations" "bmac.agent-install.openshift.io/hostname" "" $bmh -}}
@@ -97,6 +98,10 @@ object-templates-raw: |
             {{- $_ := set $expectedNodes $nodeName true -}}
             {{- $bmcAddr := dig "spec" "bmc" "address" "" $bmh -}}
             {{- $withoutScheme := regexReplaceAll "^[a-zA-Z0-9+.-]+://([^@/]+@)?" $bmcAddr "" -}}
+            {{- $path := "" -}}
+            {{- if contains "/" $withoutScheme -}}
+            {{- $path = regexReplaceAll "^[^/]+" $withoutScheme "" -}}
+            {{- end -}}
             {{- $hostPort := regexReplaceAll "/.*$" $withoutScheme "" -}}
             {{- $host := $hostPort -}}
             {{- $port := "" -}}
@@ -108,6 +113,9 @@ object-templates-raw: |
             {{- $_ := set $autoIPs $nodeName $host -}}
             {{- if not (empty $port) -}}
             {{- $_ := set $autoPorts $nodeName $port -}}
+            {{- end -}}
+            {{- if not (empty $path) -}}
+            {{- $_ := set $autoSystemURIs $nodeName $path -}}
             {{- end -}}
             {{- end -}}
             {{- end -}}
@@ -129,6 +137,9 @@ object-templates-raw: |
             {{- $_ := set $np "--ip" $autoIPs -}}
             {{- if and (not (empty $autoPorts)) (not (hasKey $np "--ipport")) -}}
             {{- $_ := set $np "--ipport" $autoPorts -}}
+            {{- end -}}
+            {{- if and (not (empty $autoSystemURIs)) (not (hasKey $np "--systems-uri")) -}}
+            {{- $_ := set $np "--systems-uri" $autoSystemURIs -}}
             {{- end -}}
             {{- $_ := set $tplSpec "nodeparameters" $np -}}
             {{- $tplSpec | toRawJson }}

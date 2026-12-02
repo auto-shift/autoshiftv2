@@ -208,7 +208,7 @@ Use one template entry per agent configuration you need on the cluster. Agent fl
 | `nodeparameters` | Per-node agent flags; nested maps use Kubernetes `Node` names as keys |
 | `nodeSecretNames` | Per-node target Secret name in `openshift-workload-availability` |
 | `sourceNodeSecrets` | Per-node source Secret name in `sharedSecretNamespace` (`copy` mode only) |
-| `autoNodeIPsFromBMH` | Optional Redfish helper: fill `nodeparameters.--ip` from BareMetalHost data when `--ip` is unset. When a BMC address includes an explicit port (for example `:9000`), also fill `nodeparameters.--ipport` unless that key is already set |
+| `autoNodeIPsFromBMH` | Optional Redfish helper: fill `nodeparameters.--ip` from BareMetalHost data when `--ip` is unset. When a BMC address includes an explicit port (for example `:9000`), also fill `nodeparameters.--ipport` unless that key is already set. When the address includes a path after the host, also fill `nodeparameters.--systems-uri` unless that key is already set |
 
 #### Per-node credentials
 
@@ -253,8 +253,14 @@ If `spec.bmc.address` includes a host port (common OpenShift examples use `:9000
 helper also sets `nodeparameters.--ipport` for those nodes so `fence_redfish` keeps the
 non-default port. Addresses without an explicit port leave `--ipport` unset (agent
 default 443). An existing `nodeparameters.--ipport` map is left unchanged.
-`FenceAgentsRemediationTemplate` objects use `mustonlyhave` so a later apply that omits
-`--ipport` removes a stale per-node port left from an earlier BMC address.
+When the address includes a path after the host (for example
+`redfish-virtualmedia://10.0.0.11:9000/redfish/v1/Systems/<serial>`), the helper also
+fills `nodeparameters.--systems-uri` from that path unless that key is already set. Addresses
+without a path leave `--systems-uri` unset for that node; keep a shared
+`sharedparameters.--systems-uri` if you still need a cluster-wide default (iDRAC or iLO style
+`/redfish/v1/Systems/1`). `FenceAgentsRemediationTemplate` objects use `mustonlyhave` so a
+later apply that omits `--ipport` or `--systems-uri` removes a stale per-node value left from
+an earlier BMC address.
 
 ```yaml
 templates:
@@ -264,7 +270,9 @@ templates:
     sharedparameters:
       '--action': reboot
       '--ssl-insecure': ''
-      '--systems-uri': '/redfish/v1/Systems/1'
+      # Optional default when some BMH addresses have no path (iDRAC / iLO).
+      # Per-node paths from BMH override this for nodes that have one (Intersight).
+      # '--systems-uri': '/redfish/v1/Systems/1'
 ```
 
 On managed clusters, AutoShift reads BareMetalHosts from the hub in that cluster's namespace
@@ -280,10 +288,10 @@ oc get baremetalhost -n <cluster-name> -o jsonpath='{.items[*].spec.bmc.address}
 ```
 
 If that list is empty, or any BareMetalHost is missing `spec.bmc.address`, set
-`nodeparameters.--ip` instead. Auto-fill only accepts a complete map: a partial hub result
-does not skip the managed-cluster fallback, hub-discovered node names stay in that
+`nodeparameters.--ip` instead. Auto-fill only accepts a complete `--ip` map: a partial hub
+result does not skip the managed-cluster fallback, hub-discovered node names stay in that
 fallback completeness check, and a partial final result fails rather than omitting nodes
-from `--ip`.
+from `--ip`. `--systems-uri` is filled only for nodes whose address includes a path.
 
 ### 4. Activate remediation templates
 
