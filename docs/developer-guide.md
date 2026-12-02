@@ -222,6 +222,14 @@ The image builds with the repository root as its context, so it reads the Go ver
 second time. Vale itself is in the image, but the rule package is not: run `vale sync` once in the
 workspace.
 
+The image builds for amd64 and arm64 from one Containerfile, so it builds natively on an Apple
+silicon Mac. `TARGETARCH`, which the builder sets, selects each tool's download.
+
+The `Devcontainer` workflow builds the image on an amd64 and an arm64 runner, starts it with the
+Dev Container CLI so `postCreateCommand` runs, and runs `make verify` inside it. It runs on every
+pull request that changes the image or a file the image reads, and weekly. A run on main also
+publishes the image to `quay.io/autoshift/devcontainer:main`, one tag for both architectures.
+
 Outside the devcontainer, enable the hooks once:
 
 ```bash
@@ -241,6 +249,10 @@ unrelated pull request and blames the wrong change.
 | Zensical | `docs/requirements.txt` | Dependabot |
 | Helm, gitleaks, Vale | `# renovate:` annotations in the Containerfile, GitLab CI, and workflows | Renovate |
 | kustomize, PolicyGenerator | `# renovate:` annotations in the `Makefile` | Renovate |
+| Devcontainer base image | tag and digest on the Containerfile `FROM` line | Renovate |
+| Dev Container CLI | `# renovate:` annotation in `.github/workflows/devcontainer.yaml` | Renovate |
+| Runner labels such as `ubuntu-24.04` | `runs-on:` in `.github/workflows/devcontainer.yaml` | Renovate |
+| OpenShift CLI in the devcontainer | the `stable-<minor>` channel, checked against `inputs.openshift` | by hand, with the OpenShift minor |
 | Go in the devcontainer | derived from `tools/go.mod` | nothing to update |
 
 Helm is pinned in four places: the devcontainer Containerfile, GitLab CI, and the two

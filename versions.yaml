@@ -11,8 +11,9 @@
 # that appears in four places cannot drift in one of them. Change the value here and the test
 # names each file still holding the old one.
 #
-# Versions deliberately NOT pinned here: the OpenShift CLI follows the stable channel of
-# inputs.openshift, which the scripts read from this file at run time; the Vale rule package
+# Versions deliberately NOT pinned here: the OpenShift CLI patch level, which follows the stable
+# channel of inputs.openshift (the scripts read it from this file at run time, and oc-channel
+# checks the devcontainer's channel); the Vale rule package
 # resolves on every `vale sync`; and `openshiftVersion` in the per-cluster examples is sample data
 # rather than a contract.
 
@@ -28,6 +29,15 @@ pins:
     locations:
       - file: README.md
         pattern: 'badge/OpenShift-([0-9.]+)-red'
+
+  # The devcontainer's oc follows a stable channel, so its patch level floats, but the channel's
+  # minor must match the fleet. Renovate cannot track a channel name, so this check stands in.
+  - name: oc-channel
+    value: '4.22'
+    derivedFrom: openshift
+    locations:
+      - file: .devcontainer/Containerfile
+        pattern: 'ARG OCP_VERSION=stable-([0-9.]+)'
 
   # The release the shipped profiles target. It is the upgrade target for any profile that enables
   # openshift-upgrade and the one platform release the release imageset mirrors, so the profiles move
@@ -172,6 +182,15 @@ pins:
         pattern: 'ARG GITLEAKS_VERSION=(\S+)'
       - file: docs/developer-guide.md
         pattern: '\| gitleaks \| (\S+) \|'
+
+  # Builds and starts the devcontainer in CI. A currency pin: Renovate proposes each release through
+  # the annotation in the workflow.
+  - name: devcontainer-cli
+    value: 0.91.0
+    derivedFrom: none
+    locations:
+      - file: .github/workflows/devcontainer.yaml
+        pattern: 'DEVCONTAINER_CLI_VERSION: "(\S+)"'
 
   # Pinned so rendered output cannot change without a change in this repository. Not tied to a
   # channel: v1.19.0 is simply the current release.

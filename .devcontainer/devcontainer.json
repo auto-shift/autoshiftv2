@@ -14,7 +14,8 @@
     "_comment": "Context is the repository root, not .devcontainer/, so the image can read tools/go.mod and docs/requirements.txt at build time instead of pinning Go and Zensical a second time here.",
     "context": ".."
   },
-  "postCreateCommand": "git config core.hooksPath .githooks && make install-policy-generator",
+  "_postCreateComment": "safe.directory first: with Podman on macOS, updateRemoteUserUID does nothing, so the mounted workspace is owned by another UID and git refuses it as dubious ownership.",
+  "postCreateCommand": "git config --global --add safe.directory ${containerWorkspaceFolder} && git config core.hooksPath .githooks && make install-policy-generator",
   "remoteEnv": {
     "KUSTOMIZE_BIN": "${containerWorkspaceFolder}/.tools/kustomize",
     "KUSTOMIZE_PLUGIN_HOME": "${containerWorkspaceFolder}/.tools/kustomize-plugin"
