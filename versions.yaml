@@ -213,3 +213,46 @@ pins:
         pattern: '^go (\S+)'
       - file: README.md
         pattern: '\| Go \| (\S+) \|'
+
+  # The Red Hat certified HashiCorp Vault chart the vault policy renders, vendored as an archive in
+  # the wrapper chart so the policy renders without network access. Not tied to a channel. The
+  # archive's file name carries the version too, and a render fails when it disagrees.
+  - name: vault-chart
+    value: 0.35.0
+    derivedFrom: none
+    locations:
+      - file: policies/certified/vault/manifests/vault/chart/autoshift-vault/Chart.yaml
+        pattern: '^    version: (\S+)'
+      - file: policies/certified/vault/manifests/vault/chart/autoshift-vault/Chart.lock
+        pattern: '^  version: (\S+)'
+
+  # The default Vault release, the vault chart's appVersion. The server and the agent the injector
+  # adds to workloads run it; autoshift.io/vault-version overrides it per cluster.
+  - name: vault
+    value: 2.2.2
+    derivedFrom: vault-chart
+    locations:
+      - file: policies/certified/vault/manifests/vault/kustomization.yaml
+        pattern: 'autoshift.io/vault-version" \| default "(\S+)" hub'
+      - file: autoshift/values/clustersets/_example.yaml
+        pattern: "vault-version: '(\\S+)'"
+      - file: scripts/known-additional-images.json
+        pattern: 'hashicorp/vault:(\S+)-ubi"'
+      - file: autoshift/values/clustersets/_example.yaml
+        pattern: 'hashicorp/vault:(\S+)-ubi'
+      - file: policies/certified/vault/README.md
+        pattern: 'hashicorp/vault:(\S+)-ubi'
+      - file: policies/certified/vault/README.md
+        pattern: 'vault-version` label, default `(\S+)`'
+
+  # The injector, at the vault chart's default.
+  - name: vault-k8s
+    value: 1.8.0
+    derivedFrom: vault-chart
+    locations:
+      - file: scripts/known-additional-images.json
+        pattern: 'hashicorp/vault-k8s:(\S+)-ubi"'
+      - file: autoshift/values/clustersets/_example.yaml
+        pattern: 'vault-k8s:(\S+)-ubi'
+      - file: policies/certified/vault/README.md
+        pattern: 'hashicorp/vault-k8s:(\S+)-ubi'

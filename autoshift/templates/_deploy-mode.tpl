@@ -31,24 +31,64 @@ hasKey rather than truthiness, to tell "not set" from "set to false".
 {{- end -}}
 
 {{/*
+autoshift.deprecationNotices lists values that still work but should be replaced, one per line.
+Each replaced vault-* label is named with where it is set, because each clusterset and cluster
+moves separately.
+*/}}
+{{- define "autoshift.deprecationNotices" -}}
+{{- $notices := list -}}
+{{- if hasKey .Values "autoshiftOciRegistry" -}}
+  {{- $notices = append $notices "autoshiftOciRegistry still decides the deploy mode, but autoshiftOciRepo alone now selects OCI. Delete autoshiftOciRegistry" -}}
+{{- end -}}
+{{- $vaultLabels := dict
+      "vault-tls-issuer" "tlsIssuer"
+      "vault-storage-size" "storageSize"
+      "vault-external-hostname" "externalHostname"
+      "vault-transit-address" "transit.address"
+      "vault-transit-key" "transit.key"
+      "vault-transit-mount" "transit.mount"
+      "vault-seal-kms-region" "kms.region"
+      "vault-seal-kms-key-id" "kms.keyId"
+      "vault-seal-kms-project" "kms.project"
+      "vault-seal-kms-key-ring" "kms.keyRing"
+      "vault-seal-kms-tenant-id" "kms.tenantId"
+      "vault-seal-kms-vault-name" "kms.vaultName" -}}
+{{- $scopes := dict -}}
+{{- range $bucket := list "hubClusterSets" "managedClusterSets" "clusters" -}}
+  {{- range $name, $entry := (index $.Values $bucket | default dict) -}}
+    {{- $_ := set $scopes (printf "%s.%s" $bucket $name) (($entry | default dict).labels | default dict) -}}
+  {{- end -}}
+{{- end -}}
+{{- range $scope := (keys $scopes | sortAlpha) -}}
+  {{- $labels := index $scopes $scope -}}
+  {{- range $old := (keys $vaultLabels | sortAlpha) -}}
+    {{- if hasKey $labels $old -}}
+      {{- $notices = append $notices (printf "%s: label %s is replaced by config.vault.%s" $scope $old (index $vaultLabels $old)) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- join "\n" $notices -}}
+{{- end -}}
+
+{{/*
 autoshift.deprecations renders a comment naming values that still work but should be replaced.
 Helm has no warning mechanism, and Argo CD renders with `helm template`, so NOTES.txt is never
 seen. A comment shows in `helm template` output and in the Argo CD manifest diff; the caller also
 stamps an annotation, which shows in `oc get`.
 */}}
 {{- define "autoshift.deprecations" -}}
-{{- if hasKey .Values "autoshiftOciRegistry" -}}
-# DEPRECATED: autoshiftOciRegistry still works and still decides the deploy mode, but
-# autoshiftOciRepo alone now selects OCI. Delete autoshiftOciRegistry from your values.
+{{- range (include "autoshift.deprecationNotices" . | splitList "\n" | compact) }}
+# DEPRECATED: {{ . }}
+{{- end }}
 {{ end -}}
-{{- end -}}
 
 {{/*
 autoshift.deprecationAnnotation is the same notice in a form `oc get` will show. Empty when there
 is nothing to say, so the annotation is absent rather than blank.
 */}}
 {{- define "autoshift.deprecationAnnotation" -}}
-{{- if hasKey .Values "autoshiftOciRegistry" -}}
-autoshift.io/deprecated-values: "autoshiftOciRegistry is deprecated; autoshiftOciRepo alone selects OCI mode"
+{{- $notices := (include "autoshift.deprecationNotices" . | splitList "\n" | compact) -}}
+{{- if $notices -}}
+autoshift.io/deprecated-values: {{ join "; " $notices | quote }}
 {{- end -}}
 {{- end -}}

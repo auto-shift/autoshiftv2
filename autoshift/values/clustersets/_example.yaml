@@ -1334,12 +1334,13 @@ hubClusterSets:
             - source: 'quay.io'
               mirror: 'quay'
           # tagMirrors -> ImageTagMirrorSet, for images pulled by TAG (not digest). The Vault chart
-          # images (docker.io/hashicorp/vault:1.17.2, vault-k8s:1.4.2) are tag-referenced, so mirror
-          # them here. `oc mirror` copies them via the imageset (vault key in known-additional-images.json).
+          # images (registry.connect.redhat.com/hashicorp/vault:2.2.2-ubi, vault-k8s:1.8.0-ubi) are
+          # tag-referenced, so mirror them here. `oc mirror` copies them via the imageset (vault key in
+          # known-additional-images.json).
           # The CloudNativePG Operator pulls its default PostgreSQL and PgBouncer images by tag too;
           # make generate-imageset adds them for the mirrored Operator release.
           tagMirrors:
-            - source: 'docker.io/hashicorp'
+            - source: 'registry.connect.redhat.com/hashicorp'
               mirror: 'hashicorp'
             - source: 'ghcr.io/cloudnative-pg'
               mirror: 'cloudnative-pg'
@@ -2509,6 +2510,25 @@ hubClusterSets:
         replicas: 2
         releases: 'registry.example.com:5000/openshift/release-images'
         graphDataImage: 'registry.example.com:5000/openshift/graph-image:latest'
+      # HashiCorp Vault settings. The labels vault, vault-version, vault-seal-type and
+      # vault-transit-provider stay labels, because they place policies.
+      vault:
+        tlsIssuer: 'autoshift-ca'             # cert-manager ClusterIssuer for the Vault TLS cert
+        storageSize: '10Gi'                   # raft data PVC size per node; fixed once the StatefulSet exists
+        externalHostname: ''                  # hub Vault Route hostname (transit provider only): Route host + TLS cert SAN
+        transit:                              # seal-type transit only
+          # Spokes find the hub Vault Route through a lookup on the hub, so leave address blank unless
+          # they unseal through an external load balancer, custom DNS or a hub that is not their own.
+          address: ''
+          key: 'autoshift-unseal'             # transit key name on the hub Vault
+          mount: 'transit/'                   # transit engine mount path on the hub Vault
+        kms:                                  # seal-type awskms, gcpckms or azurekeyvault; the policy fails when a required key is empty
+          region: 'us-east-1'                 # awskms and gcpckms (gcpckms defaults to global)
+          keyId: ''                           # awskms kms_key_id, gcpckms crypto_key, azurekeyvault key_name
+          project: ''                         # gcpckms
+          keyRing: ''                         # gcpckms
+          tenantId: ''                        # azurekeyvault
+          vaultName: ''                       # azurekeyvault
     labels:
       # =======================================================================
       # Core Configuration
@@ -3048,28 +3068,40 @@ hubClusterSets:
       quay-dashboard: 'false'                   # Perses health dashboard in the console (needs coo)
 
       # =======================================================================
-      # HashiCorp Vault (community: third-party Helm chart integrated via PolicyGenerator)
+      # HashiCorp Vault (certified: the Red Hat certified Helm chart, vendored, rendered by PolicyGenerator)
       # =======================================================================
       vault: 'false'
-      vault-version: '1.17.2'                 # server.image.tag injected into the upstream chart
-      vault-tls-issuer: 'autoshift-ca'        # cert-manager ClusterIssuer for the Vault TLS cert
-      vault-storage-size: '10Gi'              # raft data PVC size per node (applied via a kustomize patch)
-      # Auto-unseal: seal backend per cluster. shamir=manual (independent, default); awskms/gcpckms/
-      # azurekeyvault=cloud KMS auto-unseal (independent); transit=auto-unseal via the hub Vault (two-tier).
+      vault-version: '2.2.2'                  # Vault server and injected agent release (certified -ubi image)
+      # Seal backend per cluster: shamir is manual (independent, the default); awskms, gcpckms and
+      # azurekeyvault auto-unseal with a cloud KMS (independent); transit auto-unseals through the hub
+      # Vault (two-tier). Settings for each are in config.vault.
       vault-seal-type: 'transit'              # shamir | awskms | gcpckms | azurekeyvault | transit
       vault-transit-provider: 'false'         # 'true' on the hub Vault: hosts the transit unseal engine + KV recovery sink
-      vault-external-hostname: ''             # hub Vault Route hostname (provider only): Route host + TLS cert SAN
-      # Spokes AUTO-DISCOVER the hub Vault Route via lookup (resolved on the hub) — normally leave blank.
-      # Set only to override: an external LB/custom DNS, or a spoke unsealing against a non-local hub.
-      vault-transit-address: ''               # optional override; default = https://<hub Vault Route host>
-      vault-transit-key: 'autoshift-unseal'   # transit key name on the hub Vault
-      vault-transit-mount: 'transit/'         # transit engine mount path on the hub Vault
-      vault-seal-kms-region: 'us-east-1'      # awskms/gcpckms region
-      vault-seal-kms-key-id: ''               # awskms kms_key_id / gcpckms crypto_key / azurekeyvault key_name
-      vault-seal-kms-project: ''              # gcpckms project
-      vault-seal-kms-key-ring: ''             # gcpckms key_ring
-      vault-seal-kms-tenant-id: ''            # azurekeyvault tenant_id
-      vault-seal-kms-vault-name: ''           # azurekeyvault vault_name
+      # DEPRECATED: use config.vault. Still applied when set, and config wins over them.
+      #   vault-tls-issuer          -> tlsIssuer
+      #   vault-storage-size        -> storageSize
+      #   vault-external-hostname   -> externalHostname
+      #   vault-transit-address     -> transit.address
+      #   vault-transit-key         -> transit.key
+      #   vault-transit-mount       -> transit.mount
+      #   vault-seal-kms-region     -> kms.region
+      #   vault-seal-kms-key-id     -> kms.keyId
+      #   vault-seal-kms-project    -> kms.project
+      #   vault-seal-kms-key-ring   -> kms.keyRing
+      #   vault-seal-kms-tenant-id  -> kms.tenantId
+      #   vault-seal-kms-vault-name -> kms.vaultName
+      vault-tls-issuer: 'autoshift-ca'
+      vault-storage-size: '10Gi'
+      vault-external-hostname: ''
+      vault-transit-address: ''
+      vault-transit-key: 'autoshift-unseal'
+      vault-transit-mount: 'transit/'
+      vault-seal-kms-region: 'us-east-1'
+      vault-seal-kms-key-id: ''
+      vault-seal-kms-project: ''
+      vault-seal-kms-key-ring: ''
+      vault-seal-kms-tenant-id: ''
+      vault-seal-kms-vault-name: ''
 
       # =======================================================================
       # Developer OpenShift GitOps (team ArgoCD instances)
