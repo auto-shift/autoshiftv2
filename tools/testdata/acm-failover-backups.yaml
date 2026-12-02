@@ -1,0 +1,24 @@
+---
+# The backup run that config.acm-failover.promote.backupTimestamp names in the example values, so
+# the activation Restore resolves a backup of each type. The credentials backup started a second
+# later, as real runs do, so the one-minute match is exercised rather than an exact name.
+apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: acm-managed-clusters-schedule-20260101020000
+  namespace: open-cluster-management-backup
+spec: {}
+---
+apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: acm-credentials-schedule-20260101020001
+  namespace: open-cluster-management-backup
+spec: {}
+---
+apiVersion: velero.io/v1
+kind: Backup
+metadata:
+  name: acm-resources-schedule-20260101020000
+  namespace: open-cluster-management-backup
+spec: {}
