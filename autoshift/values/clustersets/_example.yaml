@@ -1074,6 +1074,24 @@ hubClusterSets:
                     - 'audit'
                   outputRefs:
                     - 'audit-remote'
+          # No spec.pipelines: one pipeline from inputRefs (default application, infrastructure,
+          # audit) to every output, and collectorRoles from those input types. A lokiStack output
+          # also gets the service CA for tls and the logging-collector-logs-writer binding.
+          - name: 'app-infra'
+            inputRefs:
+              - 'application'
+              - 'infrastructure'
+            spec:
+              outputs:
+                - name: 'lokistack'
+                  type: 'lokiStack'
+                  lokiStack:
+                    target:
+                      name: 'logging-lokistack'
+                      namespace: 'openshift-logging'
+                    authentication:
+                      token:
+                        from: 'serviceAccount'
 
       # =======================================================================
       # Manual remediations - policy: manual-remediations
