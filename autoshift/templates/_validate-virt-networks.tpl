@@ -6,7 +6,9 @@ global config. cudn is a map, so its keys merge across layers; vlans is a list, 
 that sets it wins whole. A clusters entry names its clusterset only through config.clusterSet.
 Without it the clusterset is known only at runtime, so the checks that need the merged view (a
 physicalNetworkName on every entry, VLANs present when virt-networks is 'true') are skipped there.
-Format and type checks always run.
+Format and type checks always run. name, selectorKey and physicalNetworkName must be strings, and
+id and mtu decimal integers without leading zeros, because the policy converts them with toInt,
+which reads a leading 0 as octal.
 
 The limits follow the ClusterUserDefinedNetwork API: physicalNetworkName 1-253 characters without
 ',' or ':', mtu 576-65536, VLAN id 1-4094.
@@ -83,14 +85,16 @@ The limits follow the ClusterUserDefinedNetwork API: physicalNetworkName 1-253 c
     {{- $cudn := dig "networking" "cudn" nil $layer }}
     {{- if and (kindIs "map" $cudn) (hasKey $cudn "physicalNetworkName") }}
       {{- $p := toString (index $cudn "physicalNetworkName") }}
-      {{- if or (eq (len $p) 0) (gt (len $p) 253) (contains "," $p) (contains ":" $p) }}
+      {{- if not (kindIs "string" (index $cudn "physicalNetworkName")) }}
+        {{- $errors = append $errors (printf "%s: config.networking.cudn.physicalNetworkName must be a string; quote it" $t.where) }}
+      {{- else if or (eq (len $p) 0) (gt (len $p) 253) (contains "," $p) (contains ":" $p) }}
         {{- $errors = append $errors (printf "%s: config.networking.cudn.physicalNetworkName must be 1-253 characters without ',' or ':'" $t.where) }}
       {{- end }}
     {{- end }}
     {{- if and (kindIs "map" $cudn) (hasKey $cudn "mtu") }}
       {{- $m := toString (index $cudn "mtu") }}
-      {{- if or (not (regexMatch "^[0-9]+$" $m)) (lt (atoi $m) 576) (gt (atoi $m) 65536) }}
-        {{- $errors = append $errors (printf "%s: config.networking.cudn.mtu must be an integer from 576 to 65536" $t.where) }}
+      {{- if or (not (regexMatch "^[1-9][0-9]*$" $m)) (lt (atoi $m) 576) (gt (atoi $m) 65536) }}
+        {{- $errors = append $errors (printf "%s: config.networking.cudn.mtu must be a decimal integer from 576 to 65536, no leading zeros" $t.where) }}
       {{- end }}
     {{- end }}
   {{- end }}
@@ -107,11 +111,16 @@ The limits follow the ClusterUserDefinedNetwork API: physicalNetworkName 1-253 c
         {{- $errors = append $errors (printf "%s.%s is not a recognized field (valid: %s)" $at $key (join ", " $vlanKeys)) }}
       {{- end }}
     {{- end }}
+    {{- range $key := list "name" "selectorKey" "physicalNetworkName" }}
+      {{- if and (hasKey $v $key) (not (kindIs "string" (index $v $key))) }}
+        {{- $errors = append $errors (printf "%s.%s must be a string; quote it" $at $key) }}
+      {{- end }}
+    {{- end }}
     {{- $id := 0 }}
     {{- if hasKey $v "id" }}
       {{- $idStr := toString (index $v "id") }}
-      {{- if or (not (regexMatch "^[0-9]+$" $idStr)) (lt (atoi $idStr) 1) (gt (atoi $idStr) 4094) }}
-        {{- $errors = append $errors (printf "%s.id must be a VLAN ID from 1 to 4094" $at) }}
+      {{- if or (not (regexMatch "^[1-9][0-9]*$" $idStr)) (lt (atoi $idStr) 1) (gt (atoi $idStr) 4094) }}
+        {{- $errors = append $errors (printf "%s.id must be a decimal VLAN ID from 1 to 4094, no leading zeros" $at) }}
       {{- else }}
         {{- $id = atoi $idStr }}
       {{- end }}
@@ -151,8 +160,8 @@ The limits follow the ClusterUserDefinedNetwork API: physicalNetworkName 1-253 c
     {{- end }}
     {{- if hasKey $v "mtu" }}
       {{- $m := toString (index $v "mtu") }}
-      {{- if or (not (regexMatch "^[0-9]+$" $m)) (lt (atoi $m) 576) (gt (atoi $m) 65536) }}
-        {{- $errors = append $errors (printf "%s.mtu must be an integer from 576 to 65536" $at) }}
+      {{- if or (not (regexMatch "^[1-9][0-9]*$" $m)) (lt (atoi $m) 576) (gt (atoi $m) 65536) }}
+        {{- $errors = append $errors (printf "%s.mtu must be a decimal integer from 576 to 65536, no leading zeros" $at) }}
       {{- end }}
     {{- end }}
   {{- end }}

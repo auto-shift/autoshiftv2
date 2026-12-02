@@ -95,7 +95,10 @@ on localnet networks for virtual machines. Addresses come from the physical netw
 
 The values are validated when the `autoshift` chart renders, by
 `autoshift/templates/_validate-virt-networks.tpl`. `virt-networks: 'true'` with no `vlans` fails
-there, and a placed policy with no `vlans` reports `NonCompliant` rather than `Compliant`.
+there, and a placed policy with no `vlans` reports `NonCompliant` rather than `Compliant`. A
+`clusters` entry without `config.clusterSet` is the exception: its clusterset is known only at
+runtime, so the chart cannot check its merged `vlans` or `physicalNetworkName`, and a missing value
+shows up as a `NonCompliant` policy instead of a chart error.
 
 ### Join a network
 
@@ -110,6 +113,11 @@ The network spec of a `ClusterUserDefinedNetwork` cannot be changed after it is 
 `policy-virtualization-networks` reports `NonCompliant`. The policy does not re-create the network:
 OVN-Kubernetes holds the delete while virtual machines use it. To change one, stop or move the
 virtual machines on it, delete the `ClusterUserDefinedNetwork`, and let the policy create it again.
+
+Changing `selectorKey` on an existing entry adds the new key to the network's namespace selector
+but does not remove the old one, because the policy merges into the live object. The selector then
+needs both labels, so Namespaces with only the new label do not join. Delete and re-create the
+network, as for a spec change, when you change `selectorKey`.
 
 Removing an entry from `vlans` leaves its `ClusterUserDefinedNetwork` in place. Delete it by hand
 once nothing uses it.
