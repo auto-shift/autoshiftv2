@@ -44,7 +44,7 @@ refuses `active`, `passive` or `promote` on a managed clusterset.
 | `policy-acm-failover-storage-test` | Both modes | Inform: the `DataProtectionApplication` is Reconciled and the `BackupStorageLocation` is Available |
 | `policy-acm-failover-schedule` | `active`, `promote` | The `BackupSchedule`. On `promote`, written once the activation `Restore` has finished |
 | `policy-acm-failover-schedule-test` | `active`, `promote` | Inform: the schedule phase is `Enabled` |
-| `policy-acm-failover-restore` | `passive` | The continuously syncing `Restore`, after deleting any `BackupSchedule` left from an earlier active role |
+| `policy-acm-failover-restore` | `passive` | The continuously syncing `Restore`, after deleting any `BackupSchedule` and activation `Restore` left from an earlier active role |
 | `policy-acm-failover-restore-test` | `passive` | Inform: the restore phase is `Enabled` |
 | `policy-acm-failover-activate` | `promote` | Deletes the sync `Restore`, then writes the activation `Restore` that takes the managed clusters |
 | `policy-acm-failover-activate-test` | `promote` | Inform: the activation `Restore` phase is `Finished` |
@@ -220,7 +220,8 @@ configuration cannot take its fleet. The cluster backup operator runs one `Resto
 rejects a `BackupSchedule` while a `Restore` runs, so each step waits on the one before it:
 `policy-acm-failover-activate` deletes the sync `Restore`, then writes the activation `Restore`, and
 `policy-acm-failover-schedule` writes the `BackupSchedule` once that `Restore` is `Finished`. A hub
-set back to `passive` has its `BackupSchedule` deleted before its sync `Restore` is written. See
+set back to `passive` has its `BackupSchedule` deleted before its sync `Restore` is written, and its
+activation `Restore` deleted, so a later promotion runs a fresh restore. See
 [Promoting the standby](../../../docs/disaster-recovery.md#promoting-the-standby).
 
 ## AutoShift excludes itself from backups

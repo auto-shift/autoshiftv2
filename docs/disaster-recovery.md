@@ -229,7 +229,9 @@ a new one, because no `BackupSchedule` exists yet.
 
 Set its `acm-failover` to `passive`, with the same `storage` block as the new active hub. On a hub
 that still holds its `BackupSchedule` from before it failed, `policy-acm-failover-restore` deletes
-that schedule first, then writes the sync `Restore`, so the two never collide.
+that schedule first, then writes the sync `Restore`, so the two never collide. It also deletes the
+hub's activation `Restore` from its earlier promotion, so promoting it again restores the newest
+backup rather than reporting the old restore as done.
 
 Setting a hub to `false` removes nothing: a `BackupSchedule` or `Restore` it holds stays and keeps
 running. Turning hub disaster recovery off on a hub that had it is the one change that still needs

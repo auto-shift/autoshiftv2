@@ -9,7 +9,8 @@
 #
 # The cluster-backup operator rejects a Restore while a BackupSchedule is active. A hub set to
 # passive that still has its schedule, such as a failed hub brought back as the standby, has the
-# schedule deleted first; the sync Restore is written only once it is gone.
+# schedule deleted first; the sync Restore is written only once it is gone. The hub's activation
+# Restore from an earlier promotion is deleted too, so the next promotion runs a fresh restore.
 #
 # passive.scope picks how much the standby keeps warm:
 #   full         credentials and hub resources, so the standby mirrors the active hub's state
@@ -76,6 +77,15 @@ object-templates-raw: |
       kind: BackupSchedule
       metadata:
         name: acm-failover-schedule
+        namespace: open-cluster-management-backup
+  # A finished activation Restore left from an earlier promotion would satisfy the next promotion
+  # as it stands, so no restore would run. Deleting a Restore does not undo what it restored.
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: cluster.open-cluster-management.io/v1beta1
+      kind: Restore
+      metadata:
+        name: acm-failover-restore-activate
         namespace: open-cluster-management-backup
   {{- if empty $schedule }}
   - complianceType: mustonlyhave
