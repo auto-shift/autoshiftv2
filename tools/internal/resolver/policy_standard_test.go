@@ -77,7 +77,13 @@ func TestPolicyStandard_PGConfigsUsePlaceholder(t *testing.T) {
 	root := repoRoot(t)
 	quoted := regexp.MustCompile(`^\s*- "\$\{POLICY_STANDARD(_HUB)?\}"\s*$`)
 	anyEntry := regexp.MustCompile(`^\s*- .*(POLICY_STANDARD|NIST SP 800-53)`)
-	files := append(pgConfigPaths(t, root), filepath.Join(root, "scripts", "templates", "pg-config.yaml.template"))
+	// Every scaffold template too: generate-policy.sh and generate-operator-policy.sh write from
+	// different ones, and a template that hard-codes a standard seeds every policy scaffolded from it.
+	templates, err := filepath.Glob(filepath.Join(root, "scripts", "templates", "*.template"))
+	if err != nil {
+		t.Fatalf("glob: %v", err)
+	}
+	files := append(pgConfigPaths(t, root), templates...)
 	for _, path := range files {
 		rel, _ := filepath.Rel(root, path)
 		body, err := os.ReadFile(path)
@@ -234,10 +240,10 @@ func sedPlaceholders(t *testing.T, path string) []string {
 	for _, m := range sedPlaceholder.FindAllStringSubmatch(string(body), -1) {
 		set[m[1]] = true
 	}
-	return sortedKeys(set)
+	return sortedTokenSet(set)
 }
 
-func sortedKeys(set map[string]bool) []string {
+func sortedTokenSet(set map[string]bool) []string {
 	out := make([]string, 0, len(set))
 	for k := range set {
 		out = append(out, k)
@@ -255,7 +261,7 @@ func TestPlaceholders_AllRenderersAgree(t *testing.T) {
 	for token := range PlaceholderTestValues {
 		suite[token] = true
 	}
-	want := sortedKeys(suite)
+	want := sortedTokenSet(suite)
 	renderers := []string{
 		"openshift-gitops/templates/policy-generator-cmp.yaml",
 		"policies/stable/openshift-gitops/templates/policy-gitops-cmp-plugin.yaml",
