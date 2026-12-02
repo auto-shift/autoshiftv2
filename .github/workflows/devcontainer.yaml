@@ -1,12 +1,11 @@
 name: Devcontainer
 
-# Builds the devcontainer for amd64 and arm64 and runs `make verify` inside it, the way a
-# contributor opens it. A pull request builds and tests only. main, the weekly run and a manual run
+# Builds the devcontainer for amd64 and arm64 and runs `make verify` inside it. A pull request builds and tests only. main, the weekly run and a manual run
 # on main also publish one multi-architecture image to quay.io/autoshift/devcontainer. Each run also
-# repeats make verify with no network from the disconnected configuration.
+# repeats make verify with no network from the default configuration, which uses the image.
 #
 # The Dev Container CLI, not the devcontainers/ci Action: it builds from devcontainer.json and runs
-# postCreateCommand, which a bare `podman build` skips. It runs on Podman because devcontainer.json
+# postCreateCommand, which a bare `podman build` skips. It runs on Podman because the configurations
 # passes the Podman-only `--userns=keep-id`, which the Action's Docker rejects.
 
 on:
@@ -51,6 +50,8 @@ concurrency:
 
 env:
   IMAGE: quay.io/autoshift/devcontainer
+  # Builds from the Containerfile. The default .devcontainer/devcontainer.json uses the published image.
+  BUILD_CONFIG: .devcontainer/build/devcontainer.json
   # renovate: datasource=npm depName=@devcontainers/cli
   DEVCONTAINER_CLI_VERSION: "0.91.0"
   # Only main publishes, so a manual run on a branch cannot move the :main tag.
@@ -90,33 +91,33 @@ jobs:
 
       - name: Build the image
         run: |
-          devcontainer build --docker-path podman --workspace-folder . \
+          devcontainer build --docker-path podman --workspace-folder . --config "${BUILD_CONFIG}" \
             --image-name "${IMAGE}:${GITHUB_SHA}-${{ matrix.arch }}"
 
       # Creates the container as an editor does, so postCreateCommand runs. Its failure fails here.
       - name: Start the devcontainer
-        run: devcontainer up --docker-path podman --workspace-folder .
+        run: devcontainer up --docker-path podman --workspace-folder . --config "${BUILD_CONFIG}"
 
       # No `vale sync`: the style package comes from the image, as it must when disconnected.
       - name: Run make verify inside it
-        run: devcontainer exec --docker-path podman --workspace-folder . make verify
+        run: devcontainer exec --docker-path podman --workspace-folder . --config "${BUILD_CONFIG}" make verify
 
       # The vault policy downloads its Helm chart from helm.releases.hashicorp.com at render time
       # (issue #360). A disconnected user needs the chart cached the same way, so cache it here,
       # into the charts/ directory kustomize reads before it downloads, while still connected.
       - name: Cache the vault chart
         run: |
-          devcontainer exec --docker-path podman --workspace-folder . bash -lc \
+          devcontainer exec --docker-path podman --workspace-folder . --config "${BUILD_CONFIG}" bash -lc \
             '"$KUSTOMIZE_BIN" build --enable-helm --load-restrictor LoadRestrictionsNone policies/community/vault/manifests/vault >/dev/null'
 
-      # The disconnected configuration, on the image just built, with no network at all. Proves
-      # that creating the container and every check in make verify need nothing from the internet,
-      # and fails the first time a change adds a download.
-      - name: Run make verify with no network, from the disconnected configuration
+      # The default configuration, on the image just built, with no network at all. Proves that
+      # creating the container from the published image and every check in make verify need nothing
+      # from the internet, and fails the first time a change adds a download.
+      - name: Run make verify with no network, from the default configuration
         env:
           AUTOSHIFT_DEVCONTAINER_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
         run: |
-          jq '.runArgs += ["--network=none"]' .devcontainer/disconnected/devcontainer.json > "${RUNNER_TEMP}/offline.json"
+          jq '.runArgs += ["--network=none"]' .devcontainer/devcontainer.json > "${RUNNER_TEMP}/offline.json"
           devcontainer up --docker-path podman --workspace-folder . \
             --override-config "${RUNNER_TEMP}/offline.json" --id-label autoshift-offline=true
           devcontainer exec --docker-path podman --workspace-folder . --id-label autoshift-offline=true \

@@ -135,3 +135,12 @@ COPY --chown=vscode:vscode tools/go.mod tools/go.sum /tmp/autoshift-gomod/
 RUN cd /tmp/autoshift-gomod && go mod download && rm -rf /tmp/autoshift-gomod
 
 COPY .devcontainer/bashrc /workspaces/.bashrc
+
+# OpenShift Dev Spaces runs the container as a random UID in group 0, with no passwd entry, so HOME
+# would be / and Go would look for its module cache in /go. Fix both, and give group 0 the owner's
+# access to the home directory, as OpenShift expects of an image.
+USER root
+RUN chgrp -R 0 /workspaces && chmod -R g=u /workspaces
+ENV HOME=/workspaces \
+    GOPATH=/workspaces/go
+USER vscode

@@ -1,5 +1,7 @@
 {
   "name": "autoshift-dev",
+  "_comment": "The published image, which CI builds from .devcontainer/Containerfile and tests. Disconnected, set AUTOSHIFT_DEVCONTAINER_IMAGE to a mirror of it before opening (docs/disconnected.md). To change the image itself, open .devcontainer/build/devcontainer.json instead, which builds it from the Containerfile.",
+  "image": "${localEnv:AUTOSHIFT_DEVCONTAINER_IMAGE:quay.io/autoshift/devcontainer:main}",
   "workspaceMount": "",
   "runArgs": [
     "--hostname=vscode",
@@ -9,11 +11,6 @@
   "remoteUser": "vscode",
   "containerUser": "vscode",
   "updateRemoteUserUID": true,
-  "build": {
-    "dockerfile": "Containerfile",
-    "_comment": "Context is the repository root, not .devcontainer/, so the image can read tools/go.mod and docs/requirements.txt at build time instead of pinning Go and Zensical a second time here.",
-    "context": ".."
-  },
   "postCreateCommand": ".devcontainer/post-create.sh",
   "features": {},
   "customizations": {

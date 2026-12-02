@@ -1,0 +1,46 @@
+# OpenShift Dev Spaces workspace: the same image and setup as .devcontainer/devcontainer.json.
+# Disconnected: mirror the image and redirect quay.io/autoshift with an ImageTagMirrorSet, or replace
+# the image below with the mirrored one.
+schemaVersion: 2.2.0
+metadata:
+  name: autoshift
+components:
+  - name: dev
+    container:
+      image: quay.io/autoshift/devcontainer:main
+      # The image's default command is an interactive bash, which exits without a terminal. The
+      # editor Dev Spaces adds runs inside this container, so keep it running.
+      command:
+        - sleep
+        - infinity
+      memoryRequest: 2Gi
+      memoryLimit: 6Gi
+      cpuRequest: '1'
+      cpuLimit: '4'
+      mountSources: true
+commands:
+  - id: post-create
+    exec:
+      component: dev
+      commandLine: .devcontainer/post-create.sh
+      workingDir: ${PROJECT_SOURCE}
+  - id: test
+    exec:
+      label: make test
+      component: dev
+      commandLine: make test
+      workingDir: ${PROJECT_SOURCE}
+      group:
+        kind: test
+        isDefault: true
+  - id: verify
+    exec:
+      label: make verify
+      component: dev
+      commandLine: make verify
+      workingDir: ${PROJECT_SOURCE}
+      group:
+        kind: test
+events:
+  postStart:
+    - post-create

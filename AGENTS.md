@@ -39,12 +39,13 @@ Nothing below is vendored. A fresh clone can run none of the gates until these a
 | `go` | the validation suite | version from `tools/go.mod`; needs `GOTOOLCHAIN=auto` to fetch it |
 | kustomize + PolicyGenerator | rendering any PolicyGenerator policy | `make install-policy-generator`, stages both into `.tools/` |
 | `gitleaks` | the pre-commit secret scan | the hook warns and continues when absent |
-| `vale`, `zensical` | the prose and docs build gates | in the devcontainer; run `vale sync` first, the rules are not in the repo |
+| `vale`, `zensical` | the prose and docs build gates | in the devcontainer, rules included; elsewhere run `vale sync` first, the rules are not in the repo |
 | `oc` | anything against a live cluster | not needed to render or validate |
 
-The devcontainer carries all of it, and its `postCreateCommand` runs `make install-policy-generator`
-and points `core.hooksPath` at `.githooks`. Outside it, run both of those yourself, or the
-pre-commit hook never fires and PolicyGenerator policies fail to render.
+The devcontainer carries all of it, kustomize and PolicyGenerator included, and its
+`postCreateCommand` points `core.hooksPath` at `.githooks`. Outside it, run
+`make install-policy-generator` and set `core.hooksPath` yourself, or the pre-commit hook never
+fires and PolicyGenerator policies fail to render.
 
 Every pinned version lives in `versions.yaml`. When adding one, record it there and give it a
 `# renovate:` annotation: a version inline in a `run:` step is frozen forever.

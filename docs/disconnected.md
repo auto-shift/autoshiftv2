@@ -80,15 +80,17 @@ skopeo copy --all docker://quay.io/autoshift/devcontainer:main \
 
 `--all` copies both the amd64 and the arm64 image. Then, on the disconnected workstation:
 
-1. Point the disconnected configuration at the mirrored image:
+1. Point the development container at the mirrored image:
 
    ```bash
    export AUTOSHIFT_DEVCONTAINER_IMAGE=registry.example.com:8443/autoshift/devcontainer:main
    ```
 
-2. Open the repository in your editor and select the **autoshift-dev (disconnected)** container
-   configuration, from `.devcontainer/disconnected/devcontainer.json`. It uses the mirrored image
-   instead of building one.
+2. Open the repository in the development container from your editor. The default configuration,
+   `.devcontainer/devcontainer.json`, uses `AUTOSHIFT_DEVCONTAINER_IMAGE` when it is set.
+
+In OpenShift Dev Spaces, `devfile.yaml` names `quay.io/autoshift/devcontainer:main`. Redirect it with an
+ImageTagMirrorSet for `quay.io/autoshift`, or change the image in the devfile.
 
 The `vault` policy is the one exception: it downloads the HashiCorp Helm chart each time it renders,
 so `make test` fails on it offline. Render it on a connected machine to cache the chart in the repository,
