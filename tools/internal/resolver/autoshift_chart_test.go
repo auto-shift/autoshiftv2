@@ -203,6 +203,26 @@ clusters:
 		}
 	})
 
+	// An empty label value is valid and meaningful, so it renders even without config.clusterSet.
+	t.Run("project-onboarding/empty-label-without-clusterset", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+clusters:
+  edge-1:
+    config:
+      projectOnboarding:
+        projects:
+          team-a:
+            labels:
+              vlan-122: ''
+            roleBindings:
+              admins:
+                clusterRole: admin
+                groups:
+                  - team-a-admins
+`)
+		renderChart(t, chartDir, globalValues, vf)
+	})
+
 	// A per-cluster override is a delta layered on a clusterset, never a whole configuration, so it
 	// is rendered on top of the reference profile. _example.yaml declares every option, which makes
 	// it the strictest base to layer onto.

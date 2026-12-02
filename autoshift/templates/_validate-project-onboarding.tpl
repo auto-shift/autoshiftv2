@@ -9,7 +9,8 @@ the global config, so a cluster can override part of a project its clusterset de
 entry names its clusterset only through config.clusterSet. Without it the clusterset is whatever the
 ManagedCluster carries at runtime, so the merged view is incomplete and the checks for required
 fields are skipped rather than guessed. Format and type checks still run, and any empty value the
-cluster sets is refused, because the merge could fill it from the unknown clusterset.
+cluster sets is refused, because the merge could fill it from the unknown clusterset. Project label
+values are exempt, since an empty label is valid and used on purpose.
 
 A clusterset that carries the project-onboarding label needs projects, but they may come from a
 clusters entry instead of the clusterset's own config. Such an entry supplies them when it names
@@ -112,7 +113,9 @@ silences the empty-projects check for all of them. Set config.clusterSet on the 
       {{- if include "autoshift.project-onboarding.non-empty-at" (dict "root" $layer "path" $full) }}
         {{- continue }}
       {{- end }}
-      {{- if and (eq $i 0) (not $t.complete) }}
+      {{- /* an empty label value is meaningful (it grants access, e.g. a vlan), so it is allowed even when the clusterset is unknown */}}
+      {{- $isLabel := and (eq (len $path) 3) (eq (index $path 1) "labels") }}
+      {{- if and (eq $i 0) (not $t.complete) (not $isLabel) }}
         {{- $errors = append $errors (printf "%s: config.%s is empty, and this cluster sets no config.clusterSet, so the clusterset it inherits from is known only at runtime and the merge could fill the empty value from it; remove the key, or set config.clusterSet" $t.where (join "." $full)) }}
         {{- continue }}
       {{- end }}
