@@ -2344,9 +2344,9 @@ hubClusterSets:
                 cpu: '250m'
                 memory: '128Mi'
             repo:
-              # Mount the cluster's trusted CA bundle into this team's repo server, for Git servers
-              # signed by a private certificate authority. Turning it off later leaves the mount on
-              # the ArgoCD resource; remove it by hand.
+              # Trust the cluster's CA bundle in this team's repo server, for Git servers signed by a
+              # private certificate authority. Turning it off later leaves systemCATrust on the
+              # ArgoCD resource; remove it by hand.
               cluster_ca_bundle: true
               limits:
                 cpu: '1000m'

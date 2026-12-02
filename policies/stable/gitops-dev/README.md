@@ -14,12 +14,14 @@ Each team named under `config.gitops.teams.<team>` gets an Argo CD instance in
 | `standalone` | The team instance on a spoke, reporting to nothing |
 | `agent`, `agent-autonomous`, `agent-managed` | Nothing. The agent modes are built by [gitops-agent](../gitops-agent/README.md) |
 
-Set `config.gitops.teams.<team>.repo.cluster_ca_bundle: true` to mount the cluster's trusted CA
-bundle into the team's repo server, for Git servers signed by a private certificate authority. The
-policy creates a `user-ca-bundle` ConfigMap in the team namespace with the
-`config.openshift.io/inject-trusted-cabundle` label, which the Cluster Network Operator fills.
-Setting it back to `false` leaves the mount on the `ArgoCD` resource, because the policy uses
-`musthave`; remove it by hand.
+Set `config.gitops.teams.<team>.repo.cluster_ca_bundle: true` to make the team's repo server trust
+the cluster's CA bundle, for Git servers signed by a private certificate authority. The policy
+creates a `user-ca-bundle` ConfigMap in the team namespace with the
+`config.openshift.io/inject-trusted-cabundle` label, which the Cluster Network Operator fills, and
+lists it under `spec.repo.systemCATrust.configMaps`. The operator adds the bundle to the repo
+server's trust store, including its plugin sidecars, and restarts the repo server when the bundle
+changes. Setting it back to `false` leaves `systemCATrust` on the `ArgoCD` resource, because the
+policy uses `musthave`; remove it by hand.
 
 infra takes the `standalone` branch but never the `hub` branch: its hub instance is `infra-gitops`,
 owned by `policy-gitops-systems-argocd`, and a second one here would fight it.
