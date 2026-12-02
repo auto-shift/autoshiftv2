@@ -61,6 +61,7 @@ clusters:
       # Any label from hub or managed clusterset can be overridden here.
       # Only include labels you want to CHANGE from the clusterset defaults.
       # =======================================================================
+      cluster-autoscaler: 'false'          # ClusterAutoscaler + MachineAutoscalers; reads config.clusterAutoscaler
 
       # =======================================================================
       # Kubernetes NMState Operator - Per-Cluster Network Configuration
@@ -101,8 +102,23 @@ clusters:
       storage-nodes-instance-type: 'm6in.8xlarge'
 
       # =======================================================================
+      # GPU Nodes
+      # =======================================================================
+      # AWS only. Pairs with the NVIDIA GPU Operator, which installs the driver stack.
+      gpu-nodes: '1'
+      gpu-nodes-provider: aws
+      gpu-nodes-instance-type: 'g6.xlarge'
+      gpu-nodes-zone-1: 'us-east-2a'
+      gpu-nodes-region: 'us-east-2'
+      gpu-nodes-spot: 'false'
+      gpu-nodes-accelerator: 'nvidia-l4'     # cluster-api/accelerator; blank = derived from the instance type
+
+      # =======================================================================
       # Master Nodes (SNO / Compact clusters)
       # =======================================================================
+      ### OLM configuration (policies/stable/olm-config)
+      # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
+      olm-disable-copied-csvs: 'true'
       master-nodes: 'true'
       master-max-pods: '500'
 
@@ -261,6 +277,16 @@ clusters:
       opentelemetry-channel: stable
       opentelemetry-source: redhat-operators
       opentelemetry-source-namespace: openshift-marketplace
+
+      # =======================================================================
+      # Leader Worker Set
+      # =======================================================================
+      leader-worker-set: 'false'
+      leader-worker-set-subscription-name: leader-worker-set
+      leader-worker-set-channel: stable-v1.0
+      leader-worker-set-source: redhat-operators
+      leader-worker-set-source-namespace: openshift-marketplace
+      leader-worker-set-version: ''
 
       # =======================================================================
       # Global Hub
