@@ -37,7 +37,11 @@ CLUSTER_SET_SUFFIX="${CLUSTER_SET_SUFFIX:-}"
 pg_render() {
     local dir="$1"
     local kbin plugin_home
-    if [[ -x "$PROJECT_ROOT/.tools/kustomize" ]]; then
+    # KUSTOMIZE_BIN first: the devcontainer image sets it to the tools it carries.
+    if [[ -n "${KUSTOMIZE_BIN:-}" && -x "${KUSTOMIZE_BIN}" ]]; then
+        kbin="$KUSTOMIZE_BIN"
+        plugin_home="${KUSTOMIZE_PLUGIN_HOME:-}"
+    elif [[ -x "$PROJECT_ROOT/.tools/kustomize" ]]; then
         kbin="$PROJECT_ROOT/.tools/kustomize"
         plugin_home="$PROJECT_ROOT/.tools/kustomize-plugin"
     elif command -v kustomize >/dev/null 2>&1; then

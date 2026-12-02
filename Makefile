@@ -29,7 +29,8 @@ KUSTOMIZE_VERSION ?= v5.8.1
 # can change rendered output with no change in this repository.
 # renovate: datasource=go depName=open-cluster-management.io/policy-generator-plugin
 POLICY_GENERATOR_VERSION ?= v1.19.0
-TOOLS_DIR := $(CURDIR)/.tools
+# ?= so the devcontainer image can point it at the tools it carries (TOOLS_DIR in its environment).
+TOOLS_DIR ?= $(CURDIR)/.tools
 KUSTOMIZE_PLUGIN_HOME ?= $(TOOLS_DIR)/kustomize-plugin
 PG_PLUGIN_DIR := $(KUSTOMIZE_PLUGIN_HOME)/policy.open-cluster-management.io/v1/policygenerator
 

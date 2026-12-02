@@ -2,7 +2,8 @@ name: Devcontainer
 
 # Builds the devcontainer for amd64 and arm64 and runs `make verify` inside it, the way a
 # contributor opens it. A pull request builds and tests only. main, the weekly run and a manual run
-# on main also publish one multi-architecture image to quay.io/autoshift/devcontainer.
+# on main also publish one multi-architecture image to quay.io/autoshift/devcontainer. Each run also
+# repeats make verify with no network from the disconnected configuration.
 #
 # The Dev Container CLI, not the devcontainers/ci Action: it builds from devcontainer.json and runs
 # postCreateCommand, which a bare `podman build` skips. It runs on Podman because devcontainer.json
@@ -13,10 +14,14 @@ on:
     branches: [main]
     paths:
       - '.devcontainer/**'
-      # The image reads its Go and Zensical versions from these at build time.
+      # The image reads its Go modules and Zensical version from these at build time.
       - 'tools/go.mod'
+      - 'tools/go.sum'
       - 'docs/requirements.txt'
-      # postCreateCommand runs `make install-policy-generator`.
+      # The image syncs the Vale package these declare.
+      - '.vale.ini'
+      - '.vale/styles/config/**'
+      # The image installs kustomize and PolicyGenerator through `make install-policy-generator`.
       - 'Makefile'
       - '.github/workflows/devcontainer.yaml'
   push:
@@ -24,7 +29,11 @@ on:
     paths:
       - '.devcontainer/**'
       - 'tools/go.mod'
+      - 'tools/go.sum'
       - 'docs/requirements.txt'
+      # The image syncs the Vale package these declare.
+      - '.vale.ini'
+      - '.vale/styles/config/**'
       - 'Makefile'
       - '.github/workflows/devcontainer.yaml'
   # The base image digest is pinned, but `dnf -y update` and the oc stable channel are not. The
@@ -88,10 +97,30 @@ jobs:
       - name: Start the devcontainer
         run: devcontainer up --docker-path podman --workspace-folder .
 
+      # No `vale sync`: the style package comes from the image, as it must when disconnected.
       - name: Run make verify inside it
+        run: devcontainer exec --docker-path podman --workspace-folder . make verify
+
+      # The vault policy downloads its Helm chart from helm.releases.hashicorp.com at render time
+      # (issue #360). A disconnected user needs the chart cached the same way, so cache it here,
+      # into the charts/ directory kustomize reads before it downloads, while still connected.
+      - name: Cache the vault chart
         run: |
-          devcontainer exec --docker-path podman --workspace-folder . \
-            bash -lc 'vale sync && make verify'
+          devcontainer exec --docker-path podman --workspace-folder . bash -lc \
+            '"$KUSTOMIZE_BIN" build --enable-helm --load-restrictor LoadRestrictionsNone policies/community/vault/manifests/vault >/dev/null'
+
+      # The disconnected configuration, on the image just built, with no network at all. Proves
+      # that creating the container and every check in make verify need nothing from the internet,
+      # and fails the first time a change adds a download.
+      - name: Run make verify with no network, from the disconnected configuration
+        env:
+          AUTOSHIFT_DEVCONTAINER_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
+        run: |
+          jq '.runArgs += ["--network=none"]' .devcontainer/disconnected/devcontainer.json > "${RUNNER_TEMP}/offline.json"
+          devcontainer up --docker-path podman --workspace-folder . \
+            --override-config "${RUNNER_TEMP}/offline.json" --id-label autoshift-offline=true
+          devcontainer exec --docker-path podman --workspace-folder . --id-label autoshift-offline=true \
+            make verify
 
       - name: Log in to Quay.io
         if: env.PUBLISH == 'true'

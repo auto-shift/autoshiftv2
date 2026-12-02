@@ -1,0 +1,48 @@
+{
+  "name": "autoshift-dev (disconnected)",
+  "_comment": "Uses a prebuilt image instead of building one, for a disconnected environment where the Containerfile cannot fetch its packages. Mirror quay.io/autoshift/devcontainer into your registry and set AUTOSHIFT_DEVCONTAINER_IMAGE to the mirrored reference before opening. See docs/disconnected.md.",
+  "image": "${localEnv:AUTOSHIFT_DEVCONTAINER_IMAGE:quay.io/autoshift/devcontainer:main}",
+  "workspaceMount": "",
+  "runArgs": [
+    "--hostname=vscode",
+    "--userns=keep-id",
+    "--volume=${localWorkspaceFolder}:/workspaces/${localWorkspaceFolderBasename}"
+  ],
+  "remoteUser": "vscode",
+  "containerUser": "vscode",
+  "updateRemoteUserUID": true,
+  "postCreateCommand": ".devcontainer/post-create.sh",
+  "features": {},
+  "customizations": {
+    "vscode": {
+      "editor.renderWhitespace": "all",
+      "extensions": [
+        "redhat.vscode-yaml",
+        "streetsidesoftware.code-spell-checker"
+      ],
+      "settings": {
+        "cSpell.words": [
+          "autoshift",
+          "AutoShiftv2",
+          "baremetal",
+          "Containerfile",
+          "infrastructure",
+          "gitops",
+          "kubeconfig",
+          "musthave",
+          "nmstate",
+          "nncp",
+          "noobaa",
+          "nvme",
+          "storageclass",
+          "userns"
+        ],
+        "files.associations": {
+          "*.bu": "yaml",
+          "*.yml": "yaml",
+          "*.yaml": "yaml"
+        }
+      }
+    }
+  }
+}

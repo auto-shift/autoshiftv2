@@ -71,18 +71,43 @@ RUN GO_VERSION="$(awk '/^go /{print $2; exit}' /tmp/go.mod)" &&\
 
 ENV PATH="/usr/local/go/bin:${PATH}"
 
+# Everything below this point is what makes the image work disconnected: nothing the container
+# does after creation downloads anything. A Go toolchain is never fetched at run time.
+ENV GOTOOLCHAIN=local
+
+# kustomize and the PolicyGenerator plugin, installed by the Makefile's own target so the Makefile
+# stays the one place their versions are pinned. They live in the image, not the workspace's
+# .tools/, so a container never overwrites the host's binaries in a shared checkout. TOOLS_DIR,
+# KUSTOMIZE_BIN and KUSTOMIZE_PLUGIN_HOME point the Makefile, the scripts, the pre-commit hook and
+# the validation suite at them.
+ENV TOOLS_DIR=/opt/autoshift/tools \
+    KUSTOMIZE_BIN=/opt/autoshift/tools/kustomize \
+    KUSTOMIZE_PLUGIN_HOME=/opt/autoshift/tools/kustomize-plugin
+COPY Makefile /tmp/autoshift-tools/Makefile
+RUN make -C /tmp/autoshift-tools install-policy-generator &&\
+    "${KUSTOMIZE_BIN}" version &&\
+    rm -rf /tmp/autoshift-tools /root/go /root/.cache/go-build
+
 # Install gitleaks
 RUN . /etc/toolchain-arch &&\
     curl -sfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_ARCH}.tar.gz" \
     | tar xz -C /usr/local/bin gitleaks &&\
     chmod +x /usr/local/bin/gitleaks
 
-# Install Vale. The rule package is NOT baked in: `vale sync` fetches it into the workspace, so the
-# image does not freeze a style version.
+# Install Vale
 RUN . /etc/toolchain-arch &&\
     curl -sfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_${VALE_ARCH}.tar.gz" \
     | tar xz -C /usr/local/bin vale &&\
     chmod +x /usr/local/bin/vale
+
+# The Red Hat Vale style package, which `vale sync` downloads. Synced here, at build time, and
+# copied into the workspace's .vale/styles/ when the container is created. A `vale sync` while
+# connected refreshes the workspace copy. vale sync writes the package readable by root alone, and
+# the container runs as vscode, so everything under /opt/autoshift is made readable to all.
+COPY .vale.ini /opt/autoshift/vale/.vale.ini
+COPY .vale/styles/config /opt/autoshift/vale/.vale/styles/config
+RUN cd /opt/autoshift/vale && vale sync && test -d .vale/styles/RedHat &&\
+    chmod -R a+rX /opt/autoshift
 
 # Install the documentation site generator at the version docs/requirements.txt pins.
 # Zensical requires Python >=3.10, which ubi10 satisfies by default (3.12). On ubi9 this needed an
@@ -103,5 +128,10 @@ RUN mkdir -p /workspaces/.kube &&\
     chown -R vscode:vscode /workspaces
 
 USER vscode
+
+# The validation suite's Go modules, at the versions tools/go.sum records, in vscode's module cache
+# under its home directory. `make test` then builds without the module proxy.
+COPY --chown=vscode:vscode tools/go.mod tools/go.sum /tmp/autoshift-gomod/
+RUN cd /tmp/autoshift-gomod && go mod download && rm -rf /tmp/autoshift-gomod
 
 COPY .devcontainer/bashrc /workspaces/.bashrc

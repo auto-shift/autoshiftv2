@@ -67,6 +67,40 @@ The script prints `releaseSignatures`, one entry per mirrored release, and `conf
 which is only needed when the mirror does not use oc-mirror's default paths. Set `mirrors` and
 `tagMirrors` from `idms-oc-mirror.yaml` and `itms-oc-mirror.yaml`, as a path on the mirror host.
 
+## Use the development container disconnected
+
+The development container carries every tool and dependency that `make verify` needs, so you can
+author and validate policies with no internet access. Building it does need the internet, so mirror
+the published image instead:
+
+```bash
+skopeo copy --all docker://quay.io/autoshift/devcontainer:main \
+  docker://registry.example.com:8443/autoshift/devcontainer:main
+```
+
+`--all` copies both the amd64 and the arm64 image. Then, on the disconnected workstation:
+
+1. Point the disconnected configuration at the mirrored image:
+
+   ```bash
+   export AUTOSHIFT_DEVCONTAINER_IMAGE=registry.example.com:8443/autoshift/devcontainer:main
+   ```
+
+2. Open the repository in your editor and select the **autoshift-dev (disconnected)** container
+   configuration, from `.devcontainer/disconnected/devcontainer.json`. It uses the mirrored image
+   instead of building one.
+
+The `vault` policy is the one exception: it downloads the HashiCorp Helm chart each time it renders,
+so `make test` fails on it offline. Render it on a connected machine to cache the chart in the repository,
+then carry the cached chart across with the repository:
+
+```bash
+kustomize build --enable-helm --load-restrictor LoadRestrictionsNone \
+  policies/community/vault/manifests/vault > /dev/null
+```
+
+kustomize caches the chart in `policies/community/vault/manifests/vault/charts/`.
+
 ## Install AutoShift without internet access
 
 The two bootstrap charts install Red Hat Advanced Cluster Management and OpenShift GitOps before

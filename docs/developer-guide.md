@@ -213,22 +213,30 @@ make install-policy-generator POLICY_GENERATOR_VERSION=<tag>
 #### The devcontainer
 
 The devcontainer in `.devcontainer/` carries the whole toolchain: Git, Helm, Go, yq, gitleaks, Vale,
-Zensical, and the OpenShift CLI. Its `postCreateCommand` points `core.hooksPath` at `.githooks` and
-runs `make install-policy-generator`, so the hooks and the plugin are ready on first open. Opening
-the repository in the devcontainer is the shortest path to running every check the build runs.
+Zensical, the OpenShift CLI, kustomize and the PolicyGenerator plugin. Opening the repository in the
+devcontainer is the shortest path to running every check the build runs.
 
-The image builds with the repository root as its context, so it reads the Go version from
-`tools/go.mod` and the Zensical version from `docs/requirements.txt` rather than pinning either a
-second time. Vale itself is in the image, but the rule package is not: run `vale sync` once in the
-workspace.
+After the image builds, nothing in the container downloads anything, so it also works
+disconnected. The image carries kustomize and PolicyGenerator at the `Makefile` versions, the
+validation suite's Go modules, and the Red Hat Vale style package. Its `postCreateCommand` runs
+`.devcontainer/post-create.sh`, which points `core.hooksPath` at `.githooks` and copies the Vale
+package into the workspace. The tools stay in the image rather than in `.tools/`. A container
+therefore never overwrites the binaries a host uses from the same checkout. For using it without
+internet access, see [disconnected deployments](disconnected.md#use-the-development-container-disconnected).
+
+The image builds with the repository root as its context, so it reads the Go version and modules
+from `tools/go.mod` and `tools/go.sum` and the Zensical version from `docs/requirements.txt` rather
+than pinning any of them a second time.
 
 The image builds for amd64 and arm64 from one Containerfile, so it builds natively on an Apple
 silicon Mac. `TARGETARCH`, which the builder sets, selects each tool's download.
 
 The `Devcontainer` workflow builds the image on an amd64 and an arm64 runner, starts it with the
-Dev Container CLI so `postCreateCommand` runs, and runs `make verify` inside it. It runs on every
-pull request that changes the image or a file the image reads, and weekly. A run on main also
-publishes the image to `quay.io/autoshift/devcontainer:main`, one tag for both architectures.
+Dev Container CLI so `postCreateCommand` runs, and runs `make verify` inside it. It then starts the
+disconnected configuration on the same image with no network and runs `make verify` again, so a
+change that adds a download fails. It runs on every pull request that changes the image or a file
+the image reads, and weekly. A run on main also publishes the image to
+`quay.io/autoshift/devcontainer:main`, one tag for both architectures.
 
 Outside the devcontainer, enable the hooks once:
 
