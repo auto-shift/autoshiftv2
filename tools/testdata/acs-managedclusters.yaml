@@ -3,16 +3,13 @@
 # rendered-config ConfigMap and only mints for a cluster whose ManagedCluster carries
 # autoshift.io/acs: 'true' and is owned by this deployment's namespace. Without these the
 # whole Job body renders to an empty string and the policy is never validated.
-apiVersion: cluster.open-cluster-management.io/v1
-kind: ManagedCluster
-metadata:
-  name: lint-cluster
-  labels:
-    autoshift.io/acs: 'true'
-    autoshift.io/owning-namespace: policies-autoshift
-spec:
-  hubAcceptsClient: true
----
+#
+# lint-cluster itself lives in eso-hub-bootstrap.yaml (ACS labels plus ESO client-config
+# fields). Duplicating it here panics the fake client.
+#
+# Each platform cluster needs a unique apiserver URL and clusterClaim. ESO hub-bootstrap
+# enumerates every ManagedCluster with autoshift.io/owning-namespace and refuses to wire
+# APIServer.spec.clientCA if any owned cluster cannot derive an identity.
 apiVersion: cluster.open-cluster-management.io/v1
 kind: ManagedCluster
 metadata:
@@ -22,6 +19,12 @@ metadata:
     autoshift.io/owning-namespace: policies-autoshift
 spec:
   hubAcceptsClient: true
+  managedClusterClientConfigs:
+    - url: 'https://api.test-cluster-aws.test.example.com:6443'
+status:
+  clusterClaims:
+    - name: apiserverurl.openshift.io
+      value: 'https://api.test-cluster-aws.test.example.com:6443'
 ---
 apiVersion: cluster.open-cluster-management.io/v1
 kind: ManagedCluster
@@ -32,6 +35,12 @@ metadata:
     autoshift.io/owning-namespace: policies-autoshift
 spec:
   hubAcceptsClient: true
+  managedClusterClientConfigs:
+    - url: 'https://api.test-cluster-baremetal.test.example.com:6443'
+status:
+  clusterClaims:
+    - name: apiserverurl.openshift.io
+      value: 'https://api.test-cluster-baremetal.test.example.com:6443'
 ---
 apiVersion: cluster.open-cluster-management.io/v1
 kind: ManagedCluster
@@ -42,6 +51,12 @@ metadata:
     autoshift.io/owning-namespace: policies-autoshift
 spec:
   hubAcceptsClient: true
+  managedClusterClientConfigs:
+    - url: 'https://api.test-cluster-vmware.test.example.com:6443'
+status:
+  clusterClaims:
+    - name: apiserverurl.openshift.io
+      value: 'https://api.test-cluster-vmware.test.example.com:6443'
 ---
 apiVersion: cluster.open-cluster-management.io/v1
 kind: ManagedCluster
@@ -52,3 +67,9 @@ metadata:
     autoshift.io/owning-namespace: policies-autoshift
 spec:
   hubAcceptsClient: true
+  managedClusterClientConfigs:
+    - url: 'https://api.test-cluster-vmware-static.test.example.com:6443'
+status:
+  clusterClaims:
+    - name: apiserverurl.openshift.io
+      value: 'https://api.test-cluster-vmware-static.test.example.com:6443'

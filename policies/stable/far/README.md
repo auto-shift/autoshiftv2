@@ -85,6 +85,68 @@ config:
     sharedSecretName: bmc-shared-creds
 ```
 
+#### `secretsMode: eso`
+
+`policy-far-eso-secrets` emits `ExternalSecret` objects from `config.far.secrets` into
+`openshift-workload-availability` via the shared `components/eso-secret` chart. This does **not**
+use `config.eso.secrets`, so per-cluster BMC entries do not replace fleet-wide ExternalSecrets
+(lists replace on merge). Shared / non-unique hops stay on `config.eso.secrets`.
+
+Point `secretStoreRef` at an ESO `additionalReadStores` entry (default name
+`hub-bootstrap-bmc`). That store is created when the child declares it under
+`config.eso.hubBootstrap.additionalReadStores` with `remoteNamespace` set to the parent FAR
+namespace (BMC Secrets stay out of `eso-shared`). See
+[additional read stores](../external-secrets-operator/README.md#additional-parent-read-stores-additionalreadstores).
+
+```yaml
+# Parent hub: BMC Secrets live in the FAR namespace (not eso-shared).
+config:
+  eso:
+    hubBootstrap:
+      additionalReadStores:
+        - name: hub-bootstrap-bmc
+          remoteNamespace: openshift-workload-availability
+    secrets:
+      - name: bmc-shared-creds
+        namespace: openshift-workload-availability
+        storeRef: { name: eso-vault, kind: ClusterSecretStore }
+```
+
+```yaml
+# Managed cluster: FAR pulls via hub-bootstrap-bmc; leave config.eso.secrets unset so clusterset entries remain.
+config:
+  eso:
+    hubBootstrap:
+      additionalReadStores:
+        - name: hub-bootstrap-bmc
+          remoteNamespace: openshift-workload-availability
+  far:
+    secretsMode: eso
+    secretStoreRef:
+      name: hub-bootstrap-bmc
+      kind: ClusterSecretStore
+    secrets:
+      - name: bmc-shared-creds
+      - name: bmc-worker-0-creds
+    templates:
+      - name: far-template-redfish
+        sharedSecretName: bmc-shared-creds
+        nodeSecretNames:
+          worker-0: bmc-worker-0-creds
+        # ...
+```
+
+Omit `data` / `dataFrom` on a `far.secrets` entry to extract the whole remote Secret named `name`.
+
+Readiness is two inform gates before remediation templates:
+
+1. `policy-far-eso-ready` looks up each configured store (`secretStoreRef` / per-entry `storeRef`)
+   and each `far.secrets` ExternalSecret and fails with the live Ready condition
+   (`status` / `reason` / `message`). Stores must be Ready with reason `Valid`; ExternalSecrets
+   must be Ready with reason `SecretSynced`. A Secret that merely exists is not enough.
+2. `policy-far-secrets-ready` then requires those synced Secrets to carry non-empty `--username` and
+   `--password` keys.
+
 Do not put credentials in values files.
 
 ### 2. Define remediation templates
@@ -138,7 +200,9 @@ Use one template entry per agent configuration you need on the cluster. Agent fl
 
 | Field | Purpose |
 |---|---|
-| `secretsMode` | `copy` (default) copies FAR-shaped Secrets (`--username` / `--password`) from a source namespace; `external` expects those same keys already in `openshift-workload-availability` |
+| `secretsMode` | `copy` (default) copies FAR-shaped Secrets (`--username` / `--password`) from a source namespace; `external` expects those same keys already in `openshift-workload-availability`; `eso` has `policy-far-eso-secrets` emit ExternalSecrets from `config.far.secrets` (default store `hub-bootstrap-bmc`) |
+| `secretStoreRef` | Default `secretStoreRef` for `secretsMode: eso` (`name` / `kind`). Per-entry `storeRef` overrides it. Default name is `hub-bootstrap-bmc` (must match an `eso.hubBootstrap.additionalReadStores[].name`) |
+| `secrets` | ExternalSecret entries for `secretsMode: eso`. Always land in `openshift-workload-availability`. Same entry shape as `config.eso.secrets` (`name`, optional `data` / `dataFrom`, `refreshInterval`, `target`) |
 | `agent` | Fence agent binary name (default `fence_redfish`) |
 | `sharedparameters` | Cluster-wide agent flags |
 | `nodeparameters` | Per-node agent flags; nested maps use Kubernetes `Node` names as keys |
@@ -263,7 +327,9 @@ NonCompliant until that remediation finishes.
 
 ## Observability
 
-`policy-far-secrets-ready` is inform-only and must be Compliant before remediation templates apply.
-`policy-far-active-remediations` is inform-only and becomes NonCompliant while any
+Under `secretsMode: eso`, `policy-far-eso-ready` is inform-only and must be Compliant before
+`policy-far-secrets-ready` (store `Valid`, ExternalSecret `SecretSynced`). For every
+`secretsMode`, `policy-far-secrets-ready` is inform-only and must be Compliant before remediation
+templates apply. `policy-far-active-remediations` is inform-only and becomes NonCompliant while any
 `FenceAgentsRemediation` exists in `openshift-workload-availability`, which means Node Health Check
 is remediating a node. It does not block template policies.
