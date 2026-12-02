@@ -1,0 +1,14 @@
+# A per-cluster override, shaped exactly like autoshift/values/clusters/<cluster>.yaml and layered
+# on autoshift/values/clustersets/_example.yaml.
+#
+# A managed cluster running the test team's Argo CD standalone. The team instance and its Route live
+# on this cluster, so the console link must be read from it with a managed-cluster template, not
+# from the hub. The example holds the team in agent mode, so this branch renders only here.
+# self-managed is blank rather than 'false': the policy treats any non-empty value as a hub.
+clusters:
+  team-standalone:
+    labels:
+      self-managed: ''
+      gitops: 'true'
+      gitops-dev: 'true'
+      gitops-dev-team-test: 'standalone'

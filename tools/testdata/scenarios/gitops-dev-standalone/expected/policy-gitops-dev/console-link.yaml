@@ -1,0 +1,13 @@
+apiVersion: console.openshift.io/v1
+kind: ConsoleLink
+metadata:
+  name: openshift-gitops-test
+spec:
+  href: 'https://argocd-dev-server.apps.example.com'
+  text: test Argo CD
+---
+apiVersion: argoproj.io/v1beta1
+kind: ArgoCD
+metadata:
+  name: argocd-dev
+  namespace: openshift-gitops-test
