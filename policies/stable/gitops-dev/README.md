@@ -19,7 +19,7 @@ the cluster's CA bundle, for Git servers signed by a private certificate authori
 creates a `user-ca-bundle` ConfigMap in the team namespace with the
 `config.openshift.io/inject-trusted-cabundle` label, which the Cluster Network Operator fills, and
 lists it under `spec.repo.systemCATrust.configMaps`. The operator adds the bundle to the repo
-server's trust store, including its plugin sidecars, and restarts the repo server when the bundle
+server's truststore, including its plugin sidecars, and restarts the repo server when the bundle
 changes. Setting it back to `false` leaves `systemCATrust` on the `ArgoCD` resource, because the
 policy uses `musthave`; remove it by hand.
 
