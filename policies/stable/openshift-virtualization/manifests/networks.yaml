@@ -14,12 +14,14 @@
 #
 # A Namespace joins a network by carrying the label named by selectorKey (default vlan-<id>), with
 # any value.
-# musthave merges into the live selector, so a changed selectorKey keeps the old expression beside
-# the new one; the README says to re-create the network for that change.
 #
-# The network spec of a ClusterUserDefinedNetwork cannot be changed after creation. A changed
-# physicalNetworkName, mtu or id is rejected by the API and the policy reports NonCompliant. There
-# is no recreateOption: OVN-Kubernetes holds the delete while virtual machines use the network.
+# mustonlyhave on the spec, so a changed selectorKey replaces the old selector expression rather
+# than sitting beside it. The CRD defaults no spec field, so the desired spec is the whole spec.
+# metadataComplianceType musthave keeps labels and annotations that others add.
+#
+# The network spec of a ClusterUserDefinedNetwork cannot be changed after creation. A changed or
+# removed physicalNetworkName, mtu or id is rejected by the API and the policy reports NonCompliant.
+# There is no recreateOption: OVN-Kubernetes holds the delete while virtual machines use the network.
 object-templates-raw: |
   {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $cudn := (dig "networking" "cudn" (dict) $cfg) hub}}
@@ -45,7 +47,8 @@ object-templates-raw: |
   {{hub- fail (printf "virt-networks: %s needs physicalNetworkName, on the entry or on config.networking.cudn" $name) hub}}
   {{hub- end hub}}
   {{hub- $mtu := (index $v "mtu" | default (index $cudn "mtu" | default 0) | toInt) hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
+    metadataComplianceType: musthave
     objectDefinition:
       apiVersion: k8s.ovn.org/v1
       kind: ClusterUserDefinedNetwork

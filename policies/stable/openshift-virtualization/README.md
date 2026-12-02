@@ -109,15 +109,14 @@ Namespace. The selector must not match `default` or an `openshift-*` Namespace.
 ### Change or remove a network
 
 The network spec of a `ClusterUserDefinedNetwork` cannot be changed after it is created. Changing
-`physicalNetworkName`, `mtu` or `id` for an existing entry is rejected by the API, and
+or removing `physicalNetworkName`, `mtu` or `id` for an existing entry is rejected by the API, and
 `policy-virtualization-networks` reports `NonCompliant`. The policy does not re-create the network:
 OVN-Kubernetes holds the delete while virtual machines use it. To change one, stop or move the
 virtual machines on it, delete the `ClusterUserDefinedNetwork`, and let the policy create it again.
 
-Changing `selectorKey` on an existing entry adds the new key to the network's namespace selector
-but does not remove the old one, because the policy merges into the live object. The selector then
-needs both labels, so Namespaces with only the new label do not join. Delete and re-create the
-network, as for a spec change, when you change `selectorKey`.
+Changing `selectorKey` on an existing entry replaces the network's namespace selector, because the
+policy enforces the spec exactly. Namespaces that carry only the old label leave the network, so
+relabel them first.
 
 Removing an entry from `vlans` leaves its `ClusterUserDefinedNetwork` in place. Delete it by hand
 once nothing uses it.

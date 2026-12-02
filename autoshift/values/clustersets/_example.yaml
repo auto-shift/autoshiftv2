@@ -1765,11 +1765,13 @@ hubClusterSets:
         # The network spec cannot change after creation; see the openshift-virtualization README.
         cudn:
           physicalNetworkName: physnet1
+          mtu: 1500
           vlans:
             - id: 100
             - id: 200
               name: storage-200
               selectorKey: 'example.com/storage-net'
+              physicalNetworkName: physnet1
               mtu: 9000
         dns:
           servers:
