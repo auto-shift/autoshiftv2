@@ -42,13 +42,17 @@ and produces the resolved result, and other policies consume that result.
 
 ### The label path
 
-1. Labels are declared under `hubClusterSets`, `managedClusterSets`, or `clusters` in the values
-   files.
-2. The `cluster-labels` Application renders them into ConfigMaps named `cluster-set.{name}` and
-   `managed-cluster.{name}`, each carrying the label `autoshift.io/cluster-labels`.
-3. The `cluster-labels` policy looks those ConfigMaps up at run time and stamps the resolved set onto
-   each `ManagedCluster` with `mustonlyhave`, so an `autoshift.io/*` label that is no longer declared
-   is removed.
+1. Labels are declared at three levels: the top-level `labels:` for the whole deployment,
+   `hubClusterSets.<name>.labels` or `managedClusterSets.<name>.labels` for a clusterset, and
+   `clusters.<name>.labels` for one cluster. The top-level labels cannot set `self-managed` or
+   `cluster-type`, which say what kind of clusterset it is.
+2. The `cluster-labels` Application renders one ConfigMap per level: `{release}-default-labels`,
+   `cluster-set.{name}`, and `managed-cluster.{name}`, each carrying the label
+   `autoshift.io/cluster-labels`.
+3. The `cluster-labels` policy looks those ConfigMaps up at run time, merges them, and stamps the
+   resolved set onto each `ManagedCluster` with `mustonlyhave`, so an `autoshift.io/*` label that is
+   no longer declared is removed. A blank value at a higher level deletes the label, even when a
+   lower level sets it.
 4. Placement predicates match the stamped labels, which decides where each policy lands.
 
 ### The config path
