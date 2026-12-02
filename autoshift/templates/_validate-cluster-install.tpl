@@ -139,8 +139,8 @@ Shared so config.acm.provisioning.osImages and the deprecated disconnected.osIma
     {{- if not (index $catalog "tag") }}
 {{ printf "%s: disconnected.catalogs[%d].tag is required" $path $idx }}
     {{- end -}}
-    {{- if and (hasKey $catalog "priority") (not (regexMatch "^-?[0-9]+$" (toString (index $catalog "priority")))) }}
-{{ printf "%s: disconnected.catalogs[%d].priority must be an integer" $path $idx }}
+    {{- if and (hasKey $catalog "priority") (not (regexMatch "^-?(0|[1-9][0-9]*)$" (toString (index $catalog "priority")))) }}
+{{ printf "%s: disconnected.catalogs[%d].priority must be a decimal integer with no leading zeros" $path $idx }}
     {{- end -}}
   {{- end -}}
   {{- include "autoshift.validate-os-images" (dict "path" (printf "%s: disconnected.osImages" $path) "images" ($disconnected.osImages | default list)) -}}
@@ -356,17 +356,6 @@ Collects all errors and reports them together.
       {{- $acmErrStr := (include "autoshift.validate-os-images" (dict "path" (printf "%s: acm.provisioning.osImages" $path) "images" $acmOsImages)) | trim }}
       {{- if $acmErrStr }}
         {{- range splitList "\n" $acmErrStr }}
-          {{- $errors = append $errors . }}
-        {{- end }}
-      {{- end }}
-    {{- end }}
-
-    {{/* Validate disconnected config via shared template */}}
-    {{- $disconnected := (dig "config" "disconnected" dict $cluster) }}
-    {{- if not (empty $disconnected) }}
-      {{- $dcErrorStr := (include "autoshift.validate-disconnected" (dict "path" $path "config" $disconnected)) | trim }}
-      {{- if $dcErrorStr }}
-        {{- range splitList "\n" $dcErrorStr }}
           {{- $errors = append $errors . }}
         {{- end }}
       {{- end }}
@@ -889,6 +878,13 @@ Collects all errors and reports them together.
     {{- $wpErrorStr := (include "autoshift.validate-workload-partitioning" (dict "path" (printf "cluster %s" $clusterName) "config" $wp)) | trim }}
     {{- if $wpErrorStr }}
       {{- fail (printf "\n\nWorkload partitioning validation failed for '%s':\n  - %s\n" $clusterName (join "\n  - " (splitList "\n" $wpErrorStr))) }}
+    {{- end }}
+  {{- end }}
+  {{- $disconnected := (dig "config" "disconnected" dict $cluster) }}
+  {{- if not (empty $disconnected) }}
+    {{- $dcErrorStr := (include "autoshift.validate-disconnected" (dict "path" (printf "cluster %s" $clusterName) "config" $disconnected)) | trim }}
+    {{- if $dcErrorStr }}
+      {{- fail (printf "\n\nDisconnected validation failed for '%s':\n  - %s\n" $clusterName (join "\n  - " (splitList "\n" $dcErrorStr))) }}
     {{- end }}
   {{- end }}
 
