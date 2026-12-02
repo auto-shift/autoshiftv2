@@ -1057,6 +1057,10 @@ no interactive administrator until you either configure OpenID Connect and list 
 
 ### OpenShift virtualization
 
+`config.networking.cudn` holds `physicalNetworkName`, `mtu` and a `vlans` list of `id`, `name`,
+`selectorKey`, `physicalNetworkName` and `mtu`. See the
+[openshift-virtualization README](../policies/stable/openshift-virtualization/README.md#virtual-machine-networks).
+
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `virt`                            | bool              |                           | If not set OpenShift Virtualization will not be managed |
@@ -1064,6 +1068,7 @@ no interactive administrator until you either configure OpenID Connect and list 
 | `virt-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `virt-source`                     | string            | `redhat-operators`        |       |
 | `virt-source-namespace`           | string            | `openshift-marketplace`   |       |
+| `virt-networks`                   | bool              | `false`                   | Localnet `ClusterUserDefinedNetwork` objects for virtual machines from `config.networking.cudn`. Needs `virt` |
 
 ### Developer OpenShift gitops
 
