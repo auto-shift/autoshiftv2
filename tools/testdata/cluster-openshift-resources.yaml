@@ -176,19 +176,27 @@ spec:
             resourcePool: /DC2/host/cluster/Resources
             server: vcenter.test.example.com
 ---
-# GPU MachineSet — the cluster-autoscaler policy classifies it gpu through the
-# cluster-api/accelerator and node-role.kubernetes.io/gpu node labels, giving the
-# machineSets.gpu branch of that policy and its ready check a MachineSet to match.
-# Not named <infrastructure id>-worker so the node policies, which select worker
-# MachineSets by that prefix, never pick it up. Same hybrid providerSpec as the
-# worker MachineSets above.
+# GPU MachineSet, shared by two policies:
+#   cluster-autoscaler classifies it gpu through the cluster-api/accelerator and
+#   node-role.kubernetes.io/gpu node labels, giving the machineSets.gpu branch of that policy and
+#   its ready check a MachineSet to match.
+#   gpu-nodes sees a MachineSet that a MachineAutoscaler already manages: the controller marks it
+#   with the autoscaling.openshift.io/machineautoscaler annotation, and its replicas (2) differ from
+#   the autoshift.io/gpu-nodes label. That renders the autoscaled path: the MachineSet template
+#   leaves spec.replicas out, and the readiness check expects the MachineSet's own replica count
+#   rather than the label's.
+# One object, because the resolver rejects two of the same name. Not named
+# <infrastructure id>-worker so the node policies, which select worker MachineSets by that prefix,
+# never pick it up. Same hybrid providerSpec as the worker MachineSets above.
 apiVersion: machine.openshift.io/v1beta1
 kind: MachineSet
 metadata:
   name: test-cluster-abc12-gpu-us-east-2a
   namespace: openshift-machine-api
+  annotations:
+    autoscaling.openshift.io/machineautoscaler: openshift-machine-api/test-cluster-abc12-gpu-us-east-2a
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       machine.openshift.io/cluster-api-cluster: test-cluster-abc12
@@ -241,6 +249,9 @@ spec:
             folder: /DC1/vm/test-cluster
             resourcePool: /DC1/host/cluster/Resources
             server: vcenter.test.example.com
+status:
+  replicas: 2
+  readyReplicas: 2
 ---
 # Infra MachineSet — the cluster-autoscaler policy classifies it infra through the
 # machine role, giving the machineSets.infra branch the same coverage. Not named
@@ -280,16 +291,14 @@ spec:
             name: aws-cloud-credentials
           iamInstanceProfile:
             id: test-cluster-abc12-worker-profile
+          # The us-east-2a worker's subnet and security groups, by ID: infra-nodes and
+          # storage-nodes find this MachineSet under the name they create, and fail on one that
+          # differs from the worker in its zone.
           securityGroups:
-            - filters:
-                - name: tag:Name
-                  values:
-                    - test-cluster-abc12-worker-sg
+            - id: sg-0fake0000000000a01
+            - id: sg-0fake0000000000a02
           subnet:
-            filters:
-              - name: tag:Name
-                values:
-                  - test-cluster-abc12-subnet-private-us-east-2a
+            id: subnet-0fake0000000000a01
           tags:
             - name: kubernetes.io/cluster/test-cluster-abc12
               value: owned
@@ -345,16 +354,14 @@ spec:
             name: aws-cloud-credentials
           iamInstanceProfile:
             id: test-cluster-abc12-worker-profile
+          # The us-east-2a worker's subnet and security groups, by ID: infra-nodes and
+          # storage-nodes find this MachineSet under the name they create, and fail on one that
+          # differs from the worker in its zone.
           securityGroups:
-            - filters:
-                - name: tag:Name
-                  values:
-                    - test-cluster-abc12-worker-sg
+            - id: sg-0fake0000000000a01
+            - id: sg-0fake0000000000a02
           subnet:
-            filters:
-              - name: tag:Name
-                values:
-                  - test-cluster-abc12-subnet-private-us-east-2a
+            id: subnet-0fake0000000000a01
           tags:
             - name: kubernetes.io/cluster/test-cluster-abc12
               value: owned
@@ -563,39 +570,3 @@ metadata:
 spec:
   bucketName: stub-bucket
   storageClassName: openshift-storage.noobaa.io
----
-# A GPU MachineSet that a MachineAutoscaler already manages: the controller marks it with the
-# autoscaling.openshift.io/machineautoscaler annotation, and its replicas (2) differ from the
-# autoshift.io/gpu-nodes label. Lets the gpu-nodes policies render their autoscaled path: the
-# MachineSet template leaves spec.replicas out, and the readiness check expects the MachineSet's
-# own replica count rather than the label's.
-apiVersion: machine.openshift.io/v1beta1
-kind: MachineSet
-metadata:
-  name: test-cluster-abc12-gpu-us-east-2a
-  namespace: openshift-machine-api
-  annotations:
-    autoscaling.openshift.io/machineautoscaler: openshift-machine-api/test-cluster-abc12-gpu-us-east-2a
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      machine.openshift.io/cluster-api-cluster: test-cluster-abc12
-      machine.openshift.io/cluster-api-machineset: test-cluster-abc12-gpu-us-east-2a
-  template:
-    metadata:
-      labels:
-        machine.openshift.io/cluster-api-cluster: test-cluster-abc12
-        machine.openshift.io/cluster-api-machineset: test-cluster-abc12-gpu-us-east-2a
-    spec:
-      providerSpec:
-        value:
-          apiVersion: machine.openshift.io/v1beta1
-          kind: AWSMachineProviderConfig
-          instanceType: g6.xlarge
-          placement:
-            availabilityZone: us-east-2a
-            region: us-east-2
-status:
-  replicas: 2
-  readyReplicas: 2
