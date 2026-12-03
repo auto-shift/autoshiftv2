@@ -22,6 +22,10 @@ ARG VALE_VERSION=3.17.1
 
 LABEL description="A container for administrating OpenShift Clusters."
 
+# Builds natively on x86_64 and on arm64 (Apple silicon Macs, arm64 Linux). Docker BuildKit and
+# Podman/Buildah set TARGETARCH (amd64 or arm64); each download below maps it to the vendor's name.
+ARG TARGETARCH
+
 # Install dependencies and yq from EPEL
 RUN dnf -y update &&\
     dnf -y install \
@@ -38,33 +42,37 @@ RUN dnf -y update &&\
     dnf clean all
 
 # Download oc from Red Hat mirrors and helm from official releases
-RUN curl -sL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OCP_VERSION}/openshift-client-linux.tar.gz \
+RUN ARCH="${TARGETARCH:-amd64}" &&\
+    case "${ARCH}" in amd64) OC_SUFFIX="" ;; arm64) OC_SUFFIX="-arm64" ;; *) echo "unsupported TARGETARCH ${ARCH}"; exit 1 ;; esac &&\
+    curl -sfL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OCP_VERSION}/openshift-client-linux${OC_SUFFIX}.tar.gz \
     | tar xvzf - -C /usr/local/bin &&\
     chmod +x /usr/local/bin/oc &&\
     oc completion bash > /etc/bash_completion.d/oc &&\
     chmod +x /usr/local/bin/kubectl &&\
-    curl -sL https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz | tar xz -C /tmp &&\
-    mv /tmp/linux-amd64/helm /usr/local/bin/helm &&\
+    curl -sfL https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz | tar xz -C /tmp &&\
+    mv /tmp/linux-${ARCH}/helm /usr/local/bin/helm &&\
     chmod +x /usr/local/bin/helm &&\
-    rm -rf /tmp/linux-amd64
+    rm -rf /tmp/linux-${ARCH}
 
 # Install Go at the version tools/go.mod declares
 COPY tools/go.mod /tmp/go.mod
 RUN GO_VERSION="$(awk '/^go /{print $2; exit}' /tmp/go.mod)" &&\
     echo "Installing Go ${GO_VERSION} (from tools/go.mod)" &&\
-    curl -sL "https://dl.google.com/go/go${GO_VERSION}.linux-amd64.tar.gz" | tar xz -C /usr/local &&\
+    curl -sfL "https://dl.google.com/go/go${GO_VERSION}.linux-${TARGETARCH:-amd64}.tar.gz" | tar xz -C /usr/local &&\
     rm -f /tmp/go.mod
 
 ENV PATH="/usr/local/go/bin:${PATH}"
 
 # Install gitleaks
-RUN curl -sL https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz \
+RUN case "${TARGETARCH:-amd64}" in amd64) GL_ARCH=x64 ;; arm64) GL_ARCH=arm64 ;; esac &&\
+    curl -sfL https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GL_ARCH}.tar.gz \
     | tar xz -C /usr/local/bin gitleaks &&\
     chmod +x /usr/local/bin/gitleaks
 
 # Install Vale. The rule package is NOT baked in: `vale sync` fetches it into the workspace, so the
 # image does not freeze a style version.
-RUN curl -sfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
+RUN case "${TARGETARCH:-amd64}" in amd64) VALE_ARCH=64-bit ;; arm64) VALE_ARCH=arm64 ;; esac &&\
+    curl -sfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_${VALE_ARCH}.tar.gz" \
     | tar xz -C /usr/local/bin vale &&\
     chmod +x /usr/local/bin/vale
 
