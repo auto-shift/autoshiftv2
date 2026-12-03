@@ -81,6 +81,16 @@ metadata:
 spec:
   host: central-stackrox.apps.example.com
 ---
+# The re-encrypt route Central adds when config.acs.routeReencrypt is true; the ACS console link
+# prefers it.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: central-reencrypt
+  namespace: stackrox
+spec:
+  host: central-reencrypt-stackrox.apps.example.com
+---
 # An application route in a non-system namespace. policy-route-rate-limits annotates routes in
 # namespaces that survive config.manualRemediations.routeRateLimits.excludeRegex, which excludes
 # kube-* and openshift-*; without a route in such a namespace that policy renders nothing.

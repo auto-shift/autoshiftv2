@@ -897,6 +897,7 @@ are no longer read and setting them has no effect.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `egressConnectivity` | string | `Online` | `Online` or `Offline`; use `Offline` when disconnected |
+| `routeReencrypt` | bool | `false` | Adds Central's re-encrypt Route (`central-reencrypt`), which presents the router's certificate so browsers that trust the cluster ingress CA do not warn. The passthrough Route stays for Sensors and `roxctl`. The ACS console link prefers the re-encrypt Route when it exists |
 | `scannerV4` | string | `Enabled` | Scanner V4 state. `SecuredCluster` maps `Enabled` to `AutoSense` |
 | `scanner` | string | `AutoSense` | `SecuredCluster` Scanner v2: `AutoSense` or `Disabled` |
 | `monitoring` | bool | `true` | OpenShift monitoring integration |
