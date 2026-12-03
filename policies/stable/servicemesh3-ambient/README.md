@@ -63,6 +63,38 @@ for the full catalog.
 | PodMonitor | ztunnel | Prometheus scraping for ztunnel L4 metrics |
 | ClusterRoleBinding | cluster | Kiali monitoring RBAC |
 
+### Cluster network ownership
+
+The core policy manages the singleton `Network.operator.openshift.io/cluster` resource and enforces
+`spec.defaultNetwork.ovnKubernetesConfig.gatewayConfig.routingViaHost: true`. This is a cluster-wide
+Red Hat OpenShift Container Platform network setting, not an ambient-mesh setting. On an OVN-Kubernetes
+cluster, it changes pod egress from the default shared gateway mode to local gateway mode: traffic
+from every pod goes through the host networking stack on its node and follows that host's routing
+table. It affects workloads outside the mesh as well.
+
+Before enabling `servicemesh3-ambient`, coordinate with the cluster network owner. Confirm that the
+cluster uses OVN-Kubernetes, that host routes, firewalls, and network address translation support
+the intended egress paths, and that no other policy or administrator owns this field. Local gateway
+mode does not receive Open vSwitch hardware-offload benefits. The Cluster Network Operator can
+apply this field after installation, but convergence can take up to 30 minutes. Validate ordinary
+workload egress, not only mesh traffic, before treating the change as complete.
+
+The policy uses `musthave`. Removing the `servicemesh3-ambient` label stops enforcement but leaves
+`routingViaHost: true` in place. To roll back, first confirm that the ambient mesh no longer needs
+local gateway mode and that the network owner approves the change, then restore the shared gateway
+mode:
+
+```bash
+oc patch network.operator.openshift.io cluster --type=merge \
+  --patch '{"spec":{"defaultNetwork":{"ovnKubernetesConfig":{"gatewayConfig":{"routingViaHost":false}}}}}'
+```
+
+The current core policy owns this prerequisite together with the ambient mesh. A future separate
+prerequisites policy could make that ownership and Placement independent; until then, enabling the
+ambient policy opts the entire cluster into local gateway mode. See the [Red Hat OpenShift Container
+Platform gateway configuration documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/ovn-kubernetes_network_plugin/index)
+for the upstream behavior and verification procedure.
+
 ### Tracing (manifests-tracing/)
 
 | Component | Namespace | Resource |
