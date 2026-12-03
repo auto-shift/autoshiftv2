@@ -222,6 +222,11 @@ The image builds with the repository root as its context, so it reads the Go ver
 second time. Vale itself is in the image, but the rule package is not: run `vale sync` once in the
 workspace.
 
+The image builds natively on x86_64 and on arm64, including Apple silicon Macs with Podman or
+Docker: each download picks the architecture from `TARGETARCH`, so no emulation is involved. With
+Podman on macOS, keep the clone under your home directory, because the Podman machine shares only
+the home directory with the host by default.
+
 Outside the devcontainer, enable the hooks once:
 
 ```bash
