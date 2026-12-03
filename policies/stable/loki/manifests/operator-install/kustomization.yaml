@@ -10,6 +10,7 @@ helmCharts:
       name: loki
       namespace: openshift-operators-redhat
       remediation: ${REMEDIATION}
+      upgradeApproval: '{{hub ternary "None" "Automatic" (eq (index .ManagedClusterLabels "autoshift.io/loki-install-plan-approval" | default "Automatic") "Manual") hub}}'
       subscription:
         name: '{{hub index .ManagedClusterLabels "autoshift.io/loki-subscription-name" | default "loki-operator" hub}}'
         channel: '{{hub index .ManagedClusterLabels "autoshift.io/loki-channel" | default "stable-6.5" hub}}'

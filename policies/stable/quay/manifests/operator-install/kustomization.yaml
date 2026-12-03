@@ -12,6 +12,7 @@ helmCharts:
       name: quay
       namespace: quay-operator
       remediation: ${REMEDIATION}
+      upgradeApproval: '{{hub ternary "None" "Automatic" (eq (index .ManagedClusterLabels "autoshift.io/quay-install-plan-approval" | default "Automatic") "Manual") hub}}'
       subscription:
         name: '{{hub index .ManagedClusterLabels "autoshift.io/quay-subscription-name" | default "quay-operator" hub}}'
         channel: '{{hub index .ManagedClusterLabels "autoshift.io/quay-channel" | default "stable-3.18" hub}}'

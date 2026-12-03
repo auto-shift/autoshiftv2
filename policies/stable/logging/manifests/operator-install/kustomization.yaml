@@ -10,6 +10,7 @@ helmCharts:
       name: logging
       namespace: openshift-logging
       remediation: ${REMEDIATION}
+      upgradeApproval: '{{hub ternary "None" "Automatic" (eq (index .ManagedClusterLabels "autoshift.io/logging-install-plan-approval" | default "Automatic") "Manual") hub}}'
       subscription:
         name: '{{hub index .ManagedClusterLabels "autoshift.io/logging-subscription-name" | default "cluster-logging" hub}}'
         channel: '{{hub index .ManagedClusterLabels "autoshift.io/logging-channel" | default "stable-6.5" hub}}'

@@ -12,6 +12,7 @@ helmCharts:
       targetNamespaces:
         - ansible-automation-platform
       remediation: ${REMEDIATION}
+      upgradeApproval: '{{hub ternary "None" "Automatic" (eq (index .ManagedClusterLabels "autoshift.io/aap-install-plan-approval" | default "Automatic") "Manual") hub}}'
       subscription:
         name: '{{hub index .ManagedClusterLabels "autoshift.io/aap-subscription-name" | default "ansible-automation-platform-operator" hub}}'
         channel: '{{hub index .ManagedClusterLabels "autoshift.io/aap-channel" | default "stable-2.6" hub}}'
