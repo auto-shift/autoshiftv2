@@ -79,10 +79,14 @@ mode does not receive Open vSwitch hardware-offload benefits. The Cluster Networ
 apply this field after installation, but convergence can take up to 30 minutes. Validate ordinary
 workload egress, not only mesh traffic, before treating the change as complete.
 
+When `autoshift.dryRun` is `true`, the core policy is inform-only. It reports the desired
+`routingViaHost` value but does not create or change the `Network` resource.
+
 The policy uses `musthave`. Removing the `servicemesh3-ambient` label stops enforcement but leaves
 `routingViaHost: true` in place. To roll back, first confirm that the ambient mesh no longer needs
-local gateway mode and that the network owner approves the change, then restore the shared gateway
-mode:
+local gateway mode and that the network owner approves the change. Then remove
+`servicemesh3-ambient` from the cluster's values, confirm that the policy no longer targets the
+cluster and is no longer enforcing `routingViaHost`, and only then restore the shared gateway mode:
 
 ```bash
 oc patch network.operator.openshift.io cluster --type=merge \
