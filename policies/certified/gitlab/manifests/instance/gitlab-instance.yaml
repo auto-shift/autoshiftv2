@@ -104,10 +104,19 @@ object-templates-raw: |
             global:
               hosts:
                 domain: {{ $ingressDomain }}
+              # Chart 10.x (Operator 3.5) defaults to the Gateway API and turns Ingress off. OpenShift does
+              # not install the TCPRoute CRD the chart's Gateway API path needs, and without Ingress objects
+              # OpenShift creates no Routes. Keep the Ingress path, edge-terminated by the router, so no
+              # TLS Secret is needed (tls.enabled false: the Routes use the router's certificate).
+              gatewayApi:
+                enabled: false
               ingress:
+                enabled: true
                 annotations:
                   route.openshift.io/termination: edge
                 class: none
+                tls:
+                  enabled: false
               minio:
                 enabled: {{ eq $objStoreMode "bundled" }}
           {{- if ne $objStoreMode "bundled" }}
