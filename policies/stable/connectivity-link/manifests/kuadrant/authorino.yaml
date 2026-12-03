@@ -1,11 +1,24 @@
 # Cluster-wide Authorino. MaaS talks to Authorino to authorise API keys.
 #
-# The spec is a base (cluster-wide, one replica, OIDC server without TLS) with
-# config.connectivity-link.authorino from the cluster's rendered-config merged
-# over it, so replicas, logLevel, logMode, evaluatorCacheSize, tracing, volumes
-# and any other Authorino spec field can be set per clusterset or cluster. Maps
-# merge key by key and config wins. It is the same config.connectivity-link key
-# the version pin reads.
+# The spec is a base (cluster-wide, one replica, logging at the Authorino
+# defaults, OIDC server without TLS) with config.connectivity-link.authorino
+# from the cluster's rendered-config merged over it, so replicas, logLevel,
+# logMode, evaluatorCacheSize, tracing, volumes and any other Authorino spec
+# field can be set per clusterset or cluster. Maps merge key by key and config
+# wins. It is the same config.connectivity-link key the version pin reads.
+#
+# The base states the log fields at the Authorino defaults (logLevel info,
+# logMode production) and always writes them: under musthave, removing a value
+# from config therefore returns that field to its default instead of leaving
+# the last configured value behind. Other fields config sets are not stated in
+# the base, so musthave keeps them on removal; to clear one, set it back to the
+# operator's documented default in config rather than deleting the key.
+#
+# musthave rather than mustonlyhave: the Kuadrant operator patches this same CR
+# server-side with the OpenShift TLS profile (spec.listener.tls and
+# spec.oidcServer.tls minimumVersion and cipherSuites) and with spec.tracing
+# when Kuadrant observability tracing is on. mustonlyhave would strip those
+# fields on every evaluation and fight the operator over them.
 #
 # listener.tls is the one field config cannot set. It follows the certificate
 # rather than being set once, because the three pieces are circular: Authorino
@@ -31,11 +44,16 @@
 # value is the only thing that actually converges. Two enforcing policies must
 # not both own this field; they would fight over it on every evaluation.
 object-templates-raw: |
-  {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
-  {{hub- $cfg := (index (index $cm "data" | default dict) "config" | default "" | fromYaml | default dict) hub}}
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if (empty $raw) hub}}
+  {{hub- fail (printf "ConfigMap %s.rendered-config in %s has no config key; the Authorino is not enforced without it" .ManagedClusterName .PolicyMetadata.namespace) hub}}
+  {{hub- end hub}}
+  {{hub- $cfg := ($raw | fromYaml | default dict) hub}}
   {{hub- $spec := (`
   clusterWide: true
   replicas: 1
+  logLevel: info
+  logMode: production
   oidcServer:
     tls:
       enabled: false` | fromYaml) hub}}

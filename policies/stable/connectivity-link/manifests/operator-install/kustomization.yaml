@@ -41,8 +41,12 @@ helmCharts:
         #     (explicit — the list says what's ALLOWED, not where to START; default "" = let OLM pick).
         #   label mode (no config): versions = [connectivity-link-version label]; startingCSV = that same version.
         # $vers is computed here and reused by `versions` below.
+        # fromConfigMap fails the policy when the rendered-config ConfigMap is missing, rather
+        # than discarding a configured version pin and letting the Automatic subscription
+        # upgrade past it. A config key that exists but carries no connectivity-link section
+        # stays valid: the empty dict falls through to label mode.
         startingCSV: |-
-          {{hub- $cfg := (index (index (index ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" .ManagedClusterName)) | default dict) "data" | default dict) "config" | default "" | fromYaml | default dict) "connectivity-link" | default dict) hub}}
+          {{hub- $cfg := dig "connectivity-link" dict (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" | fromYaml) hub}}
           {{hub- $cfgVers := (dig "versions" (list) $cfg) hub}}
           {{hub- $isCfg := (not (empty $cfgVers)) hub}}
           {{hub- $labelVer := (index .ManagedClusterLabels "autoshift.io/connectivity-link-version" | default "") hub}}
