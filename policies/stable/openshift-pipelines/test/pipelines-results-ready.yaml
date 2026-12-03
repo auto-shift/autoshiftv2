@@ -1,0 +1,9 @@
+# Readiness gate: the Tekton Results log volume is bound. Wrapped by PG into a musthave
+# ConfigurationPolicy; its PG policy entry is remediationAction: inform.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tekton-results-logs
+  namespace: openshift-pipelines
+status:
+  phase: Bound
