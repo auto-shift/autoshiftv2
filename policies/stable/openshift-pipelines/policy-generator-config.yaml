@@ -31,7 +31,32 @@ policyDefaults:
   # generates only the PlacementBinding.
   placement:
     placementPath: placement.yaml
+# Several policies share a Placement, so PolicyGenerator needs an explicit binding name.
+placementBindingDefaults:
+  name: binding-policy-pipelines
 policies:
   - name: policy-pipelines-operator-install
     manifests:
-      - path: manifests
+      - path: manifests/operator-install
+  # Tekton Results log storage (opt-in: label pipelines-results-logs). Step logs are kept only as
+  # container logs, so they are lost when pods or nodes restart; Results archives them.
+  - name: policy-pipelines-results
+    dependencies:
+      - name: policy-pipelines-operator-install
+    placement:
+      placementPath: placement-results.yaml
+    manifests:
+      - path: manifests/results
+  # Readiness: the log volume is bound.
+  - name: policy-pipelines-results-ready-test
+    remediationAction: inform
+    dependencies:
+      - name: policy-pipelines-results
+    placement:
+      placementPath: placement-results.yaml
+    customMessage:
+      noncompliant: >-
+        The Tekton Results log volume tekton-results-logs in openshift-pipelines is not Bound. Check
+        the PersistentVolumeClaim events and config.pipelines.results.logs.storageClassName.
+    manifests:
+      - path: test/pipelines-results-ready.yaml

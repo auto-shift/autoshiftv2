@@ -1726,10 +1726,15 @@ hubClusterSets:
       #   versions:
       #     - 'opentelemetry-product.vX.Y.Z'
       #   startingCSV: 'opentelemetry-product.vX.Y.Z'
-      # pipelines:
-      #   versions:
-      #     - 'openshift-pipelines-operator-rh.vX.Y.Z'
-      #   startingCSV: 'openshift-pipelines-operator-rh.vX.Y.Z'
+      pipelines:
+        # versions:
+        #   - 'openshift-pipelines-operator-rh.vX.Y.Z'
+        # startingCSV: 'openshift-pipelines-operator-rh.vX.Y.Z'
+        # Tekton Results log storage (label pipelines-results-logs: 'true')
+        results:
+          logs:
+            pvcSize: 20Gi                   # File storage volume for archived step logs
+            storageClassName: ''            # '' = cluster default StorageClass
       # servicemesh3operator:
       #   versions:
       #     - 'servicemeshoperator3.vX.Y.Z'
@@ -3016,6 +3021,7 @@ hubClusterSets:
       pipelines-channel: pipelines-1.24
       pipelines-source: redhat-operators
       pipelines-source-namespace: openshift-marketplace
+      pipelines-results-logs: 'false'            # Tekton Results archives step logs (config.pipelines.results.logs)
 
       # =======================================================================
       # Trusted Artifact Signer
