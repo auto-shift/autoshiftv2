@@ -12,7 +12,7 @@ The ACS policy suite handles:
 4. **Init bundle** - Generates and distributes the sensor TLS bundle to managed clusters
 5. **Declarative configuration** - Configures OpenShift SSO auth provider and RBAC via declarative ConfigMaps
 6. **Security policies** - Deploys baseline SecurityPolicy CRDs for runtime and deploy-time checks
-7. **Console link** - Adds an RHACS console link to the OpenShift dashboard
+7. **Console link** - Adds an RHACS console link to the OpenShift dashboard. With `config.acs.routeReencrypt: true`, Central also gets a re-encrypt Route (`central-reencrypt`) that presents the router's certificate, and the link points at it; the passthrough Route stays for Sensors and `roxctl`
 
 ## Enabling ACS
 

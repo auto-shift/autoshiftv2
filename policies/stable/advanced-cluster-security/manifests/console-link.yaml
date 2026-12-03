@@ -5,6 +5,7 @@ metadata:
 spec:
   applicationMenu:
     section: Red Hat Applications
-  href: https://{{ (index ((lookup "route.openshift.io/v1" "Route" "stackrox" "central") | default dict) "spec" | default dict).host }}
+  # Prefer the browser-trusted re-encrypt route (config.acs.routeReencrypt) when it exists.
+  href: https://{{ (index ((lookup "route.openshift.io/v1" "Route" "stackrox" "central-reencrypt") | default ((lookup "route.openshift.io/v1" "Route" "stackrox" "central") | default dict)) "spec" | default dict).host }}
   location: ApplicationMenu
   text: Red Hat Advanced Cluster Security

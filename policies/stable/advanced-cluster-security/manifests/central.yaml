@@ -4,6 +4,7 @@ object-templates-raw: |
   {{hub- $acs := (index $config "acs" | default dict) hub}}
   {{hub- $scannerV4 := (index $acs "scannerV4" | default "Enabled") hub}}
   {{hub- $egress := (index $acs "egressConnectivity" | default "Online") hub}}
+  {{hub- $routeReencrypt := (index $acs "routeReencrypt" | default false) hub}}
   {{hub- $networkPolicies := (index $acs "networkPolicies" | default "") hub}}
   {{hub- $vmScanning := (index $acs "vmScanning" | default false) hub}}
   {{hub- $monitoring := (index $acs "monitoring") hub}}
@@ -38,6 +39,13 @@ object-templates-raw: |
               enabled: false
             route:
               enabled: true
+              # Re-encrypt route (central-reencrypt) next to the passthrough one: it presents the
+              # router's certificate, so browsers that trust the cluster ingress CA do not warn. The
+              # passthrough route stays for Sensors and roxctl.
+              {{hub- if $routeReencrypt hub}}
+              reencrypt:
+                enabled: true
+              {{hub- end hub}}
           # spec.central.persistence is obsolete (unused since 4.6); Central DB storage lives here.
           db:
             persistence:
