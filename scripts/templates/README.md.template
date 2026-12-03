@@ -11,10 +11,16 @@ directory is a Kustomize source: `policy-generator-config.yaml` wraps the bare m
   kustomization.yaml            # entrypoint: generators: [policy-generator-config.yaml]
   policy-generator-config.yaml  # the PolicyGenerator (policy graph, remediation, eval interval)
   placement.yaml                # Placement predicate (autoshift.io/{{COMPONENT_NAME}}) + tolerations
+  placement-remove-operands.yaml   # teardown placements, see Removing the operator
+  placement-operands-gone.yaml
+  placement-remove-operator.yaml
   manifests/
     operator-install/
       kustomization.yaml        # renders the shared components/operator-install chart (Namespace +
                                 #   OperatorPolicy); per-operator ACM lookups are visible here
+    remove-operands/            # teardown, each renders the shared components/operator-uninstall chart
+    operands-gone/
+    remove-operator/
 ```
 The operator-install renders the shared `components/operator-install` chart — edit the visible ACM
 lookups in `manifests/operator-install/kustomization.yaml` to tune the subscription/version. Add
@@ -64,6 +70,23 @@ The ApplicationSet auto-discovers new directories under `policies/stable/*` (and
 # Find available CSV versions
 oc get packagemanifests {{SUBSCRIPTION_NAME}} -o jsonpath='{.status.channels[*].currentCSV}'
 ```
+
+## Removing the operator
+Set `autoshift.io/{{COMPONENT_NAME}}` to `uninstall-operands` to delete every instance of the
+operator's custom resources and keep the operator, or to `uninstall` to delete them and then remove
+the operator. `false` removes nothing. Deleting an operand deletes what it runs, including its data.
+
+| Policy | Runs on | Does |
+|---|---|---|
+| `policy-{{POLICY_COMPONENT}}-remove-operands` | `uninstall`, `uninstall-operands` | Deletes every top-level operand |
+| `policy-{{POLICY_COMPONENT}}-operands-gone` | `uninstall`, `uninstall-operands` | Inform. NonCompliant until every operand is gone |
+| `policy-{{POLICY_COMPONENT}}-remove-operator` | `uninstall` | Removes the operator once `operands-gone` is Compliant |
+
+Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
+[removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
+
+`tools/testdata/{{COMPONENT_NAME}}-operator-uninstall.yaml` gives the validation suite an operand to
+discover. Replace its placeholder kind with one this operator's cluster service version owns.
 
 ## Adding Configuration (operator CRs)
 After the operator installs, add its Custom Resources as **bare manifests** — do NOT hand-write a

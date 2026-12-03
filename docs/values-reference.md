@@ -68,6 +68,30 @@ Values can be set on a per cluster and clusterset level to decide what features 
 
 Most policies are PolicyGenerator directories (no `values.yaml`); their configurable labels and default values are documented in `autoshift/values/clustersets/_example.yaml` — the canonical label catalog. The few policies that remain Helm charts (e.g. `policies/stable/openshift-gitops/`) also carry a `values.yaml` with chart defaults. Either way, values are set through clusterset labels in your `autoshift/values/clustersets/` files and further overridden by per-cluster labels in `autoshift/values/clusters/`.
 
+### Operator on and off labels
+
+An operator policy's `autoshift.io/<component>` label takes four values:
+
+| Value | Result |
+|---|---|
+| `'true'` | Install and configure the operator |
+| `'false'`, or not set | Leave the operator alone. Nothing is removed |
+| `'uninstall-operands'` | Delete every instance of the operator's custom resources and keep the operator |
+| `'uninstall'` | Delete the operands, wait until they are gone, then remove the operator |
+
+The two uninstall values apply to operator policies that carry teardown policies, which
+`generate-operator-policy.sh` scaffolds by default. Deleting an operand deletes what it runs,
+including its data. Set the label to `'false'` once the teardown finishes. How the teardown works and
+what it leaves behind: [removing an operator](policy-behavior.md#removing-an-operator).
+
+```yaml
+# autoshift/values/clusters/my-cluster.yaml
+clusters:
+  my-cluster:
+    labels:
+      quay: 'uninstall'
+```
+
 ## Operator version control
 
 AutoShift v2 provides comprehensive version control for all managed operators through cluster labels. This feature you can pin operators to specific versions while maintaining automatic upgrade capabilities when desired.

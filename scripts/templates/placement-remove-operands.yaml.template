@@ -1,0 +1,21 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: placement-policy-{{POLICY_COMPONENT}}-{{STEP}}
+  namespace: ${POLICY_NAMESPACE}
+spec:
+  # Teardown runs only on an explicit value. 'false' and a missing label leave the operator as it is.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: 'autoshift.io/{{LABEL_PREFIX}}'
+              operator: In
+              values:
+                - 'uninstall'
+                - 'uninstall-operands'
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists

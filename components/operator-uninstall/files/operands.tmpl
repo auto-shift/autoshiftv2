@@ -1,0 +1,77 @@
+# Operand discovery. OLM labels every CRD a CSV owns with operators.coreos.com/<package>.<namespace>,
+# and the label outlives the CSV, so this still finds the kinds after a partial teardown.
+{{- $ns := "__NAMESPACE__" }}
+{{- $pkg := "__PACKAGE__" }}
+{{- $verify := __VERIFY__ }}
+{{- $exclude := __EXCLUDE__ }}
+# OLM cuts <package>.<namespace> to the 63-character label name limit and drops a trailing separator,
+# so cluster-observability-operator in openshift-cluster-observability-operator is labelled
+# cluster-observability-operator.openshift-cluster-observability. Match that or find nothing.
+{{- $selector := printf "operators.coreos.com/%s" (regexReplaceAll "[^a-zA-Z0-9]+$" (printf "%s.%s" $pkg $ns | trunc 63) "") }}
+{{- $crds := (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "" $selector).items | default list }}
+# Fail rather than report Compliant on a wrong package or namespace: an installed CSV that owns CRDs
+# none of which carry the label means the selector is wrong, and an empty policy would let the
+# operator step remove the operator over live operands.
+{{- $owned := list }}
+{{- range $sub := ((lookup "operators.coreos.com/v1alpha1" "Subscription" $ns "").items | default list) }}
+{{- if eq (dig "spec" "name" "" $sub) $pkg }}
+{{- $csvName := dig "status" "installedCSV" "" $sub }}
+{{- if $csvName }}
+{{- $csv := lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" $ns $csvName }}
+{{- $owned = dig "spec" "customresourcedefinitions" "owned" list $csv }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and (not (empty $owned)) (empty $crds) }}
+{{- fail (printf "the installed CSV in %s owns CRDs but none carry the label %s; check the package and namespace" $ns $selector) }}
+{{- end }}
+# Each instance is one of three things:
+#   top-level  no owner, and not stamped managed-by an operator other than Helm. Enforce deletes it.
+#   child      owned by a kind of this same operator. Never deleted directly, since that fights the
+#              controller recreating it; the barrier waits for its parent's controller to remove it.
+#   foreign    anything else: another operator's object built on these kinds (OpenShift
+#              Virtualization ships PersesDashboards owned by its hco-operator Deployment), or an
+#              owner-less child stamped managed-by its operator (the HyperConverged children).
+#              Neither policy touches it, or the barrier would wait forever on objects nobody here
+#              removes. Ownerless operator-managed children are still covered: their top-level parent
+#              holds a finalizer until they are gone.
+{{- $kinds := list }}
+{{- range $crd := $crds }}
+{{- if not (has (printf "%s.%s" $crd.spec.names.plural $crd.spec.group) $exclude) }}
+{{- $version := "" }}
+{{- range $v := $crd.spec.versions }}
+{{- if $v.storage }}
+{{- $version = $v.name }}
+{{- end }}
+{{- end }}
+{{- $kinds = append $kinds (dict "apiVersion" (printf "%s/%s" $crd.spec.group $version) "kind" $crd.spec.names.kind "key" (printf "%s/%s" $crd.spec.group $crd.spec.names.kind)) }}
+{{- end }}
+{{- end }}
+{{- $ownKeys := list }}
+{{- range $k := $kinds }}
+{{- $ownKeys = append $ownKeys $k.key }}
+{{- end }}
+{{- range $k := $kinds }}
+{{- range $obj := ((lookup $k.apiVersion $k.kind "" "").items | default list) }}
+{{- $owners := dig "metadata" "ownerReferences" list $obj }}
+{{- $managedBy := dig "metadata" "labels" "app.kubernetes.io/managed-by" "" $obj }}
+{{- $topLevel := and (empty $owners) (or (empty $managedBy) (eq $managedBy "Helm")) }}
+{{- $child := false }}
+{{- range $o := $owners }}
+{{- if has (printf "%s/%s" (regexReplaceAll "/[^/]*$" $o.apiVersion "") $o.kind) $ownKeys }}
+{{- $child = true }}
+{{- end }}
+{{- end }}
+{{- if or $topLevel (and $verify $child) }}
+- complianceType: mustnothave
+  objectDefinition:
+    apiVersion: {{ $k.apiVersion }}
+    kind: {{ $k.kind }}
+    metadata:
+      name: {{ $obj.metadata.name }}
+      {{- if $obj.metadata.namespace }}
+      namespace: {{ $obj.metadata.namespace }}
+      {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

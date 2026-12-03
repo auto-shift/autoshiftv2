@@ -165,6 +165,68 @@ guidance below as the target rather than a description of the current codebase.
   `policy-quota-guard`, is legitimately empty when there is nothing to report. The rule is to fail
   on missing input, not on empty output.
 
+## Removing an operator
+
+Turning an operator's label to `false` stops managing it and removes nothing. Removal is a
+separate, explicit request, made with two more values of the same `autoshift.io/<component>` label:
+
+| Value | Result |
+|---|---|
+| `true` | Install and configure the operator |
+| `false`, or not set | Leave whatever is on the cluster alone |
+| `uninstall-operands` | Delete every instance of the operator's custom resources. The operator stays installed, unmanaged |
+| `uninstall` | Delete the operands, wait until they are gone, then remove the operator |
+
+Order matters. Most operators put a finalizer on the objects they manage and remove it during
+cleanup. Remove the operator first and those objects stay Terminating forever, along with their
+namespaces. The teardown therefore runs as three policies, rendered from the shared
+`components/operator-uninstall` chart:
+
+| Policy | Remediation | Does |
+|---|---|---|
+| `policy-<component>-remove-operands` | enforce | `mustnothave` on every top-level instance of the operator's kinds |
+| `policy-<component>-operands-gone` | inform | `mustnothave` on every instance, including those other objects own |
+| `policy-<component>-remove-operator` | enforce | `OperatorPolicy` `mustnothave`, dependent on `operands-gone` |
+
+**Why a separate inform policy.** An enforcing `mustnothave` reports Compliant as soon as the delete
+call returns, while the object is still Terminating. A dependency on it would release the operator
+removal too early. The inform copy issues no delete, so it stays NonCompliant until every instance
+is actually gone, and that is the policy the operator removal waits for.
+
+**How the operands are found.** Operator Lifecycle Manager labels every custom resource definition
+that an operator's cluster service version owns with `operators.coreos.com/<package>.<namespace>`,
+and the label stays after the operator is removed. The policies list the definitions by that label
+on the managed cluster and then every instance of each kind, so no operator needs a hand-written
+list. Each instance falls into one of three classes:
+
+- **Top level**: no owner reference, and no `app.kubernetes.io/managed-by` label other than Helm.
+  The enforce policy deletes it, and the inform policy waits for it.
+- **Child**: owned by an object of one of this operator's kinds. The parent's deletion removes it,
+  so only the inform policy waits for it.
+- **Foreign**: owned or managed by something else, such as a dashboard object another operator
+  creates from these kinds. Neither policy touches it.
+
+**What stays.** The custom resource definitions stay. A `mustnothave` against a kind whose
+definition is gone reports NonCompliant forever, and other operators can depend on the definitions.
+Objects that other policies created for the operator, such as Secrets and namespaces, also stay.
+
+**After the teardown.** The teardown policies stay placed, and stay Compliant, until the label
+changes again. Set it to `false` once the operator is gone. Setting it back to `true` installs the
+operator again.
+
+Three cautions:
+
+- **Deleting an operand deletes what it runs.** Removing a `QuayRegistry`, a storage cluster or a
+  database custom resource removes the data behind it. Back it up first.
+- **An operator that recreates its own defaults.** Some operators create default objects when they
+  start, and the enforce policy deletes them again within seconds. If the operator restarts in the
+  moment before it is removed, a recreated object with a finalizer can be left Terminating. Remove
+  the finalizer by hand. An operator that recreates objects continuously holds the barrier
+  NonCompliant; leave those kinds out with the chart's `excludeKinds` value.
+- **Not every operator can take this.** OpenShift GitOps owns the Argo CD Applications that deploy
+  AutoShift itself, and its teardown would delete them. Generate such a policy with
+  `generate-operator-policy.sh --no-uninstall`.
+
 ## Recovering a stuck policy
 
 **A replicated policy keeps stale content.** Replacing the source of a policy does not always

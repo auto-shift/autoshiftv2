@@ -1,0 +1,64 @@
+# Stubs for the operand discovery in components/operator-uninstall, rendered by the quay teardown
+# policies. OLM labels each CRD a CSV owns with operators.coreos.com/<package>.<namespace>; the
+# teardown lists CRDs by that label, then every instance of each kind.
+#
+# Two QuayRegistry instances exercise both branches: one top-level, which the enforce policy
+# deletes, and one owned by a kind of the same operator, which only the inform barrier waits for.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: quayregistries.quay.redhat.com
+  labels:
+    operators.coreos.com/quay-operator.quay-operator: ''
+spec:
+  group: quay.redhat.com
+  names:
+    kind: QuayRegistry
+    plural: quayregistries
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: quay-operator
+  namespace: quay-operator
+spec:
+  channel: stable-3.18
+  name: quay-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+status:
+  installedCSV: quay-operator.v3.18.0
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: quay-operator.v3.18.0
+  namespace: quay-operator
+spec:
+  customresourcedefinitions:
+    owned:
+      - name: quayregistries.quay.redhat.com
+        kind: QuayRegistry
+        version: v1
+---
+apiVersion: quay.redhat.com/v1
+kind: QuayRegistry
+metadata:
+  name: registry
+  namespace: quay-enterprise
+---
+apiVersion: quay.redhat.com/v1
+kind: QuayRegistry
+metadata:
+  name: registry-child
+  namespace: quay-enterprise
+  ownerReferences:
+    - apiVersion: quay.redhat.com/v1
+      kind: QuayRegistry
+      name: registry
+      uid: 00000000-0000-0000-0000-000000000000

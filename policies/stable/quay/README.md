@@ -573,10 +573,31 @@ deploys, restore the database and bucket, then let `policy-quay-deploy` create t
 | `policy-quay-configure` | `quay` | Console link, registry host ConfigMap, and the [alerts](#alerts) |
 | `policy-quay-dashboard` | `quay` + `quay-dashboard` + `coo` | The Perses [dashboard](#dashboard) and the `monitoring` console plugin that serves it |
 | `policy-cnpg-quay-backup` | `quay` + `quay-db-mode: managed` + `quay-db-backups` + `odf` | Scheduled backups to a NooBaa bucket |
+| `policy-quay-remove-operands` | `quay: uninstall` or `uninstall-operands` | Deletes the `QuayRegistry` and any other top-level Quay operand |
+| `policy-quay-operands-gone` | same | Inform. NonCompliant until every Quay operand is gone |
+| `policy-quay-remove-operator` | `quay: uninstall` | Removes the operator once `policy-quay-operands-gone` is Compliant |
 
 `policy-quay-deploy` and `policy-quay-deploy-cnpg` render the same manifests under mutually
 exclusive placements, so exactly one lands on any cluster. The split exists so the database
 readiness dependency applies only where CloudNativePG is actually in use.
+
+## Removing Quay
+
+Setting `quay: 'false'` stops managing Quay and removes nothing. To remove it, set the label to
+`'uninstall'`, or to `'uninstall-operands'` to keep the operator:
+
+```yaml
+quay: 'uninstall'
+```
+
+The teardown deletes the `QuayRegistry`, waits until the operator has cleaned up everything the
+registry ran, and only then removes the operator. Deleting the `QuayRegistry` deletes the registry,
+its managed database and its managed object storage, so take a [backup](#backup-and-restore) first.
+
+What stays: the `quay-enterprise` namespace, the configuration Secret, and any CloudNativePG
+clusters or bucket claims, which belong to other operators. The `QuayRegistry` custom resource
+definition stays too. Set the label to `'false'` once the teardown policies report Compliant. How
+the teardown works: [removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
 
 ## No Jobs
 

@@ -1,0 +1,48 @@
+{{- $part := required "part is required: operands, gone or operator" .Values.part -}}
+{{- $name := required "name is required" .Values.name -}}
+{{- $ns := required "namespace is required" .Values.namespace -}}
+{{- $pkg := required "package is required" .Values.package -}}
+{{- if has $part (list "operands" "gone") }}
+{{- $exclude := printf "(list %s)" (include "operatorUninstall.quoteList" .Values.excludeKinds) }}
+{{- $raw := .Files.Get "files/operands.tmpl" | replace "__NAMESPACE__" $ns | replace "__PACKAGE__" $pkg | replace "__VERIFY__" (ternary "true" "false" (eq $part "gone")) | replace "__EXCLUDE__" $exclude }}
+apiVersion: policy.open-cluster-management.io/v1
+kind: ConfigurationPolicy
+metadata:
+  name: {{ ternary "operands-gone" "remove-operands" (eq $part "gone") }}-{{ $name }}
+spec:
+  remediationAction: {{ ternary "inform" .Values.remediation (eq $part "gone") }}
+  severity: high
+  evaluationInterval:
+    compliant: {{ .Values.evaluationInterval.compliant }}
+    noncompliant: {{ .Values.evaluationInterval.noncompliant }}
+  object-templates-raw: |
+{{ $raw | indent 4 }}
+{{- else if eq $part "operator" }}
+apiVersion: policy.open-cluster-management.io/v1beta1
+kind: OperatorPolicy
+metadata:
+  name: remove-operator-{{ $name }}
+spec:
+  remediationAction: {{ .Values.remediation }}
+  severity: high
+  complianceType: mustnothave
+  # Without an operatorGroup the policy reports it "not present" and removalBehavior never reaches
+  # it. Same default as operator-install: the OperatorGroup already in the namespace, else the
+  # namespace name. DeleteIfUnused keeps it while another operator in the namespace still uses it.
+  operatorGroup:
+    name: '{{ .Values.operatorGroupName | default (printf "{{ with (lookup \"operators.coreos.com/v1\" \"OperatorGroup\" \"%s\" \"\").items }}{{ (index . 0).metadata.name }}{{ else }}%s{{ end }}" $ns $ns) }}'
+    namespace: {{ $ns }}
+  subscription:
+    name: '{{ $pkg }}'
+    namespace: {{ $ns }}
+  upgradeApproval: None
+  # CRDs stay. A mustnothave policy against a kind whose CRD is gone reports NonCompliant forever, so
+  # deleting them would leave the operand policies of this same teardown permanently red.
+  removalBehavior:
+    operatorGroups: DeleteIfUnused
+    subscriptions: Delete
+    clusterServiceVersions: Delete
+    customResourceDefinitions: Keep
+{{- else }}
+{{- fail (printf "unknown part %q: expected operands, gone or operator" $part) }}
+{{- end }}

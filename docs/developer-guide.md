@@ -369,16 +369,31 @@ policies/stable/my-component/
 ├── kustomization.yaml                  # Kustomize entrypoint
 ├── policy-generator-config.yaml        # PolicyGenerator (policy graph, remediation, eval interval)
 ├── placement.yaml                      # Placement predicate + tolerations
+├── placement-remove-operands.yaml      # teardown placements: uninstall, uninstall-operands
+├── placement-operands-gone.yaml
+├── placement-remove-operator.yaml      # uninstall only
 ├── README.md                           # Policy documentation
-├── manifests/                          # bare resources — PG wraps each into a ConfigurationPolicy
-│   ├── namespace.yaml                  #   the operator Namespace (raw)
-│   └── operator.yaml                   #   the OperatorPolicy (first-class; carries ${REMEDIATION})
+├── manifests/
+│   ├── operator-install/               #   renders components/operator-install (Namespace + OperatorPolicy)
+│   ├── remove-operands/                #   teardown, rendered from components/operator-uninstall
+│   ├── operands-gone/
+│   └── remove-operator/
 └── test/                               # inform-only checks, added when you need to gate on state
 ```
+
+The generator also writes `tools/testdata/<component>-operator-uninstall.yaml`, a stub CRD,
+Subscription, cluster service version and instance for the validation suite. Replace its placeholder
+kind with one the operator's cluster service version really owns.
 
 `manifests` is a **directory** path in `policy-generator-config.yaml`, so a new file dropped into
 it is picked up with no edit to that file. Edit `policy-generator-config.yaml` only to change the
 policy graph itself: names, dependencies, placement, or per-policy remediation.
+
+The three teardown policies run only when `autoshift.io/my-component` reads `uninstall` or
+`uninstall-operands`. They delete the operator's custom resource instances, wait until they are
+gone, and then remove the operator: [removing an operator](policy-behavior.md#removing-an-operator).
+Pass `--no-uninstall` for an operator that must never be torn down this way, such as one that owns
+the Argo CD Applications deploying AutoShift.
 
 ### Step 4: add operator configuration
 

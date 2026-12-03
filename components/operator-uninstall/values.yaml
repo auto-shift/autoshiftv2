@@ -1,0 +1,22 @@
+# Shared operator teardown. Unlike operator-install this chart carries ACM spoke templates of its own:
+# teardown is a runtime decision (what exists on the cluster right now), which Helm values cannot
+# express. Caller values are still passed through verbatim, so `package` may be a hub template.
+#
+# part selects what renders, one part per policy:
+#   operands  enforce mustnothave on every top-level operand instance
+#   gone      the same discovery, every instance including children, for an INFORM policy. This is
+#             the barrier: enforce mustnothave reports Compliant when the delete call returns, not
+#             when the object is gone
+#   operator  OperatorPolicy mustnothave. Depend on the `gone` policy, never on `operands`
+part: ""
+name: ""                       # operator short name, used in object names
+namespace: ""                  # operator install namespace
+package: ""                    # OLM package (the OperatorPolicy subscription.name), may be a hub template
+operatorGroupName: ""          # operator part only; defaults to the OperatorGroup in the namespace, else the namespace name
+remediation: enforce
+evaluationInterval:
+  compliant: watch
+  noncompliant: watch
+# Operand kinds to leave alone, as <plural>.<group> (for example scansettings.compliance.openshift.io).
+# Use for kinds the operator recreates on its own, which would otherwise hold the barrier forever.
+excludeKinds: []

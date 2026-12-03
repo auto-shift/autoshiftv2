@@ -42,6 +42,7 @@ ADD_TO_AUTOSHIFT=false
 SHOW_INTEGRATION=false
 VALUES_FILES=""  # Empty means all values files
 SHORT_NAME=""  # Optional abbreviation used in the policy name instead of the component name
+UNINSTALL=true  # Scaffold the teardown policies (autoshift.io/<component>: uninstall | uninstall-operands)
 
 # Longest Policy name the validation suite accepts (tools/internal/resolver/policy_name_test.go).
 # With a 20-character policy namespace it reaches ACM's 62-character limit for the replicated
@@ -68,6 +69,9 @@ usage() {
     echo "                            in place of the component name (e.g., acs, virt, nfd, rhtas). The"
     echo "                            directory and labels keep the component name. Needed when the policy"
     echo "                            name would exceed $MAX_POLICY_NAME_LEN characters"
+    echo "  --no-uninstall            Skip the teardown policies that run on autoshift.io/<component>:"
+    echo "                            uninstall or uninstall-operands. Use for operators that must never be"
+    echo "                            torn down this way, such as OpenShift GitOps"
     echo "  --add-to-autoshift        Add labels to AutoShift values files (default: all files)"
     echo "  --values-files FILES      Comma-separated list of values files to update; bare name (e.g., 'hub,sbx')
                             looks in autoshift/values/clustersets/; or pass a relative path
@@ -114,6 +118,10 @@ while [[ $# -gt 0 ]]; do
         --short-name)
             SHORT_NAME="$2"
             shift 2
+            ;;
+        --no-uninstall)
+            UNINSTALL=false
+            shift
             ;;
         --add-to-autoshift)
             ADD_TO_AUTOSHIFT=true
@@ -355,12 +363,71 @@ generate_policy() {
         log_success "Created manifests/operator-install/kustomization.yaml"
     fi
 
+    if [[ "$UNINSTALL" == "true" ]]; then
+        generate_uninstall
+    else
+        # Drop the teardown entries the config template carries, from its marker comment to the end.
+        local cfg="$POLICY_DIR/policy-generator-config.yaml"
+        awk '/^  # ---- Teardown\./ { exit } { print }' "$cfg" > "$cfg.tmp" && mv "$cfg.tmp" "$cfg"
+        log_step "Skipped the teardown policies (--no-uninstall)"
+    fi
+
     # Generate README.md
     log_step "Generating README.md with configuration guidance"
     substitute_template "$TEMPLATE_DIR/README.md.template" "$POLICY_DIR/README.md"
+    if [[ "$UNINSTALL" != "true" ]]; then
+        # Drop the teardown section and its layout lines.
+        local readme="$POLICY_DIR/README.md"
+        awk '
+            /^## Removing the operator/ { skip=1; next }
+            skip && /^## / { skip=0 }
+            skip { next }
+            /placement-remove-operands|placement-operands-gone|placement-remove-operator/ { next }
+            /^    (remove-operands|operands-gone|remove-operator)\// { next }
+            { print }
+        ' "$readme" > "$readme.tmp" && mv "$readme.tmp" "$readme"
+    fi
     log_success "Created README.md"
 
     echo ""
+}
+
+# Teardown: three policies rendering the shared components/operator-uninstall chart, two
+# placements, and a testdata stub so the operand discovery renders something in the validation suite.
+generate_uninstall() {
+    local part step
+    log_step "Generating teardown policies (remove-operands, operands-gone, remove-operator)"
+    for step in remove-operands:operands operands-gone:gone remove-operator:operator; do
+        part="${step#*:}"
+        step="${step%%:*}"
+        mkdir -p "$POLICY_DIR/manifests/$step"
+        substitute_template "$TEMPLATE_DIR/manifest-operator-uninstall-kustomization.yaml.template" \
+            "$POLICY_DIR/manifests/$step/kustomization.yaml.tmp"
+        sed -e "s/{{PART}}/$part/g" "$POLICY_DIR/manifests/$step/kustomization.yaml.tmp" \
+            > "$POLICY_DIR/manifests/$step/kustomization.yaml"
+        rm -f "$POLICY_DIR/manifests/$step/kustomization.yaml.tmp"
+    done
+    for step in remove-operands operands-gone; do
+        substitute_template "$TEMPLATE_DIR/placement-remove-operands.yaml.template" "$POLICY_DIR/placement-$step.yaml.tmp"
+        sed -e "s/{{STEP}}/$step/g" "$POLICY_DIR/placement-$step.yaml.tmp" > "$POLICY_DIR/placement-$step.yaml"
+        rm -f "$POLICY_DIR/placement-$step.yaml.tmp"
+    done
+    substitute_template "$TEMPLATE_DIR/placement-remove-operator.yaml.template" "$POLICY_DIR/placement-remove-operator.yaml"
+    log_success "Created manifests/{remove-operands,operands-gone,remove-operator}/ and their placements"
+
+    # OLM labels each CSV-owned CRD operators.coreos.com/<package>.<namespace>, cut to 63 characters
+    # with any trailing separator dropped. The stub must carry the same label to be found.
+    local olm_label="${SUBSCRIPTION_NAME}.${NAMESPACE}"
+    olm_label=$(printf '%s' "${olm_label:0:63}" | sed -e 's/[^a-zA-Z0-9]*$//')
+    local stub="$PROJECT_ROOT/tools/testdata/${COMPONENT_NAME}-operator-uninstall.yaml"
+    if [[ -e "$stub" ]]; then
+        log_warning "tools/testdata/${COMPONENT_NAME}-operator-uninstall.yaml already exists, left as is"
+    else
+        substitute_template "$TEMPLATE_DIR/testdata-operator-uninstall.yaml.template" "$stub.tmp"
+        sed -e "s/{{OLM_LABEL}}/$olm_label/g" "$stub.tmp" > "$stub"
+        rm -f "$stub.tmp"
+        log_success "Created tools/testdata/${COMPONENT_NAME}-operator-uninstall.yaml (placeholder CRD: replace with one the CSV owns)"
+    fi
 }
 
 # Show integration instructions
@@ -758,6 +825,9 @@ main() {
         echo -e "2. Validate: ${YELLOW}cd tools && go test -tags integration -count=1 ./internal/resolver/...${NC}"
         echo "3. Add operator CRs as bare manifests under $POLICY_DIR/manifests/ (PG wraps them — no ConfigurationPolicy boilerplate)"
         echo "4. Validate everything: cd tools && go test -tags integration -count=1 ./internal/resolver/..."
+        if [[ "$UNINSTALL" == "true" ]]; then
+            echo "   Replace the placeholder CRD in tools/testdata/${COMPONENT_NAME}-operator-uninstall.yaml with one the operator's CSV owns"
+        fi
         echo "5. Commit and push — ApplicationSet auto-discovers $POLICY_SUBDIR/*"
         echo ""
         echo -e "${BLUE}📖 See $POLICY_DIR/README.md for detailed configuration guidance${NC}"
