@@ -47,7 +47,23 @@ policies:
       - path: manifests/loki-stack-install/loki-stack.yaml
       - path: manifests/loki-stack-install/loki-bucket-secret.yaml
         complianceType: mustonlyhave
-  # 3) ClusterLogForwarder + RBAC. Targets autoshift.io/logging clusters.
+  # 3) LokiStack readiness: Compliant only when the LokiStack reports Ready. The enforcing policy
+  #    checks only the spec, so a degraded stack (e.g. unreachable object storage) is invisible
+  #    without this test.
+  - name: policy-loki-stack-test
+    remediationAction: inform
+    dependencies:
+      - name: policy-loki-stack-install
+    customMessage:
+      noncompliant: >-
+        The LokiStack has not reached Ready. Inspect its status conditions and LokiStack component
+        logs: oc get lokistack -n openshift-logging -o yaml and
+        oc logs -n openshift-logging -l app.kubernetes.io/name=lokistack. Common causes include
+        unreachable object storage, a missing or misconfigured bucket Secret, and insufficient
+        storage class capacity.
+    manifests:
+      - path: test/loki-stack-ready.yaml
+  # 4) ClusterLogForwarder + RBAC. Targets autoshift.io/logging clusters.
   - name: policy-loki-logging-forwarder
     placement:
       placementPath: placement-logging.yaml
@@ -56,7 +72,7 @@ policies:
       - name: policy-loki-stack-install
     manifests:
       - path: manifests/logging-forwarder.yaml
-  # 4) Cluster Observability logging UIPlugin. Targets autoshift.io/coo clusters.
+  # 5) Cluster Observability logging UIPlugin. Targets autoshift.io/coo clusters.
   - name: policy-loki-cluster-observ-logging-ui
     placement:
       placementPath: placement-coo.yaml

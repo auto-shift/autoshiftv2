@@ -1,0 +1,17 @@
+# Readiness gate: the LokiStack must report Ready before the stack is considered healthy. The
+# enforcing policy (policy-loki-stack-install) only checks the spec, so a LokiStack that fails to
+# connect to object storage reports Compliant while the operator marks it Degraded. Wrapped by PG
+# into a musthave ConfigurationPolicy; its PG policy entry is remediationAction: inform
+# (a status can only be observed, never enforced).
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: loki.grafana.com/v1
+      kind: LokiStack
+      metadata:
+        name: '{{hub index .ManagedClusterLabels "autoshift.io/loki-lokistack-name" | default "logging-lokistack" hub}}'
+        namespace: openshift-logging
+      status:
+        conditions:
+          - type: Ready
+            status: 'True'
