@@ -302,6 +302,10 @@ object-templates-raw: |
                       validation_context:
                         trusted_ca:
                           filename: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+  {{hub- end hub}}
+  {{hub- if ne $authType "none" hub}}
+  # The public AuthPolicy depends only on auth.type, never on authorinoTLS: turning the TLS patch
+  # above off must not leave the gateway without authentication.
   # mustonlyhave: switching auth.type under musthave would merge the new method beside the
   # old one, and Authorino accepts a request when any one method succeeds.
   - complianceType: mustonlyhave
