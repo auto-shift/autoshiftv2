@@ -1,5 +1,7 @@
 # The public AuthPolicy must authenticate with oidc from the configured issuer on the jwt path,
-# where the example profile renders a TokenReview.
+# where the example profile renders a TokenReview. The OPA check that feeds the signed
+# x-authorized-tools header reads the token through the configured groupsClaim and
+# usernameClaim, not the defaults, so a regression to groups and preferred_username fails here.
 apiVersion: kuadrant.io/v1
 kind: AuthPolicy
 metadata:
@@ -11,5 +13,18 @@ spec:
       oidc:
         jwt:
           issuerUrl: 'https://keycloak.apps.test-cluster.test.example.com/realms/mcp'
+    authorization:
+      authorized-tools:
+        opa:
+          rego: |
+            allow := true
+            access := {"team-a/b":[{"groups":["mcp-platform-admins"],"tools":["list"],"users":[]}],"team/a-b":[{"groups":["mcp-developers"],"tools":["query"],"users":[]}],"mcp-servers/openshift-mcp":[{"groups":["mcp-platform-admins"],"tools":["pods_list"],"users":[]}]}
+            groups := {g | some g in input.auth.identity["org-groups"]}
+            user := input.auth.identity["email"]
+            tools := {server: names |
+              some server, entries in access
+              names := {t | some e in entries; some g in e.groups; g in groups; some t in e.tools} | {t | some e in entries; user in e.users; some t in e.tools}
+              count(names) > 0
+            }
   when:
     - predicate: '!request.path.startsWith("/.well-known/oauth-protected-resource")'

@@ -1818,13 +1818,13 @@ hubClusterSets:
           # carries them.
           auth:
             type: 'kubernetes'
-            # For auth.type jwt instead: issuerUrl is required, and groupsClaim and usernameClaim
-            # default to groups and preferred_username. Commented out because one example cannot
-            # hold both auth types; the jwt branch renders in the mcp-gateway-jwt scenario under
-            # tools/testdata/scenarios/.
-            # issuerUrl: 'https://keycloak.apps.example.com/realms/mcp'
-            # groupsClaim: 'groups'
-            # usernameClaim: 'preferred_username'
+            # These keys are read only when auth.type is jwt; with kubernetes they are ignored.
+            # issuerUrl is required for jwt, and groupsClaim and usernameClaim default to
+            # groups and preferred_username. The jwt branch renders in the mcp-gateway-jwt
+            # scenario under tools/testdata/scenarios/.
+            issuerUrl: 'https://keycloak.apps.example.com/realms/mcp'
+            groupsClaim: 'groups'
+            usernameClaim: 'preferred_username'
             audiences:
               - 'https://kubernetes.default.svc'
           # Per-tool access from servers[].access. Needs auth.type kubernetes or jwt. Two
