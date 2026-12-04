@@ -85,6 +85,68 @@ config:
     sharedSecretName: bmc-shared-creds
 ```
 
+#### `secretsMode: eso`
+
+`policy-far-eso-secrets` emits `ExternalSecret` objects from `config.far.secrets` into
+`openshift-workload-availability` via the shared `components/eso-secret` chart. This does **not**
+use `config.eso.secrets`, so per-cluster BMC entries do not replace fleet-wide ExternalSecrets
+(lists replace on merge). Shared / non-unique hops stay on `config.eso.secrets`.
+
+Point `secretStoreRef` at an ESO `additionalReadStores` entry (default name
+`hub-bootstrap-bmc`). That store is created when the child declares it under
+`config.eso.hubBootstrap.additionalReadStores` with `remoteNamespace` set to the parent FAR
+namespace (BMC Secrets stay out of `eso-shared`). See
+[additional read stores](../external-secrets-operator/README.md#additional-parent-read-stores-additionalreadstores).
+
+```yaml
+# Parent hub: BMC Secrets live in the FAR namespace (not eso-shared).
+config:
+  eso:
+    hubBootstrap:
+      additionalReadStores:
+        - name: hub-bootstrap-bmc
+          remoteNamespace: openshift-workload-availability
+    secrets:
+      - name: bmc-shared-creds
+        namespace: openshift-workload-availability
+        storeRef: { name: eso-vault, kind: ClusterSecretStore }
+```
+
+```yaml
+# Managed cluster: FAR pulls via hub-bootstrap-bmc; leave config.eso.secrets unset so clusterset entries remain.
+config:
+  eso:
+    hubBootstrap:
+      additionalReadStores:
+        - name: hub-bootstrap-bmc
+          remoteNamespace: openshift-workload-availability
+  far:
+    secretsMode: eso
+    secretStoreRef:
+      name: hub-bootstrap-bmc
+      kind: ClusterSecretStore
+    secrets:
+      - name: bmc-shared-creds
+      - name: bmc-worker-0-creds
+    templates:
+      - name: far-template-redfish
+        sharedSecretName: bmc-shared-creds
+        nodeSecretNames:
+          worker-0: bmc-worker-0-creds
+        # ...
+```
+
+Omit `data` / `dataFrom` on a `far.secrets` entry to extract the whole remote Secret named `name`.
+
+Readiness is two inform gates before remediation templates:
+
+1. `policy-far-eso-ready` looks up each configured store (`secretStoreRef` / per-entry `storeRef`)
+   and each `far.secrets` ExternalSecret and fails with the live Ready condition
+   (`status` / `reason` / `message`). Stores must be Ready with reason `Valid`; ExternalSecrets
+   must be Ready with reason `SecretSynced`. A Secret that merely exists is not enough.
+2. `policy-far-secrets-ready` then requires those synced Secrets to carry non-empty `--username` and
+   `--password` keys.
+
 Do not put credentials in values files.
 
 ### 2. Define remediation templates
@@ -138,13 +200,15 @@ Use one template entry per agent configuration you need on the cluster. Agent fl
 
 | Field | Purpose |
 |---|---|
-| `secretsMode` | `copy` (default) copies FAR-shaped Secrets (`--username` / `--password`) from a source namespace; `external` expects those same keys already in `openshift-workload-availability` |
+| `secretsMode` | `copy` (default) copies FAR-shaped Secrets (`--username` / `--password`) from a source namespace; `external` expects those same keys already in `openshift-workload-availability`; `eso` has `policy-far-eso-secrets` emit ExternalSecrets from `config.far.secrets` (default store `hub-bootstrap-bmc`) |
+| `secretStoreRef` | Default `secretStoreRef` for `secretsMode: eso` (`name` / `kind`). Per-entry `storeRef` overrides it. Default name is `hub-bootstrap-bmc` (must match an `eso.hubBootstrap.additionalReadStores[].name`) |
+| `secrets` | ExternalSecret entries for `secretsMode: eso`. Always land in `openshift-workload-availability`. Same entry shape as `config.eso.secrets` (`name`, optional `data` / `dataFrom`, `refreshInterval`, `target`) |
 | `agent` | Fence agent binary name (default `fence_redfish`) |
 | `sharedparameters` | Cluster-wide agent flags |
 | `nodeparameters` | Per-node agent flags; nested maps use Kubernetes `Node` names as keys |
 | `nodeSecretNames` | Per-node target Secret name in `openshift-workload-availability` |
 | `sourceNodeSecrets` | Per-node source Secret name in `sharedSecretNamespace` (`copy` mode only) |
-| `autoNodeIPsFromBMH` | Optional Redfish helper: fill `nodeparameters.--ip` from BareMetalHost data when `--ip` is unset. When a BMC address includes an explicit port (for example `:9000`), also fill `nodeparameters.--ipport` unless that key is already set |
+| `autoNodeIPsFromBMH` | Optional Redfish helper: fill `nodeparameters.--ip` from BareMetalHost data when `--ip` is unset. When a BMC address includes an explicit port (for example `:9000`), also fill `nodeparameters.--ipport` unless that key is already set. When the address includes a path after the host, also fill `nodeparameters.--systems-uri` unless that key is already set |
 
 #### Per-node credentials
 
@@ -189,8 +253,14 @@ If `spec.bmc.address` includes a host port (common OpenShift examples use `:9000
 helper also sets `nodeparameters.--ipport` for those nodes so `fence_redfish` keeps the
 non-default port. Addresses without an explicit port leave `--ipport` unset (agent
 default 443). An existing `nodeparameters.--ipport` map is left unchanged.
-`FenceAgentsRemediationTemplate` objects use `mustonlyhave` so a later apply that omits
-`--ipport` removes a stale per-node port left from an earlier BMC address.
+When the address includes a path after the host (for example
+`redfish-virtualmedia://10.0.0.11:9000/redfish/v1/Systems/<serial>`), the helper also
+fills `nodeparameters.--systems-uri` from that path unless that key is already set. Addresses
+without a path leave `--systems-uri` unset for that node; keep a shared
+`sharedparameters.--systems-uri` if you still need a cluster-wide default (iDRAC or iLO style
+`/redfish/v1/Systems/1`). `FenceAgentsRemediationTemplate` objects use `mustonlyhave` so a
+later apply that omits `--ipport` or `--systems-uri` removes a stale per-node value left from
+an earlier BMC address.
 
 ```yaml
 templates:
@@ -200,7 +270,9 @@ templates:
     sharedparameters:
       '--action': reboot
       '--ssl-insecure': ''
-      '--systems-uri': '/redfish/v1/Systems/1'
+      # Optional default when some BMH addresses have no path (iDRAC / iLO).
+      # Per-node paths from BMH override this for nodes that have one (Intersight).
+      # '--systems-uri': '/redfish/v1/Systems/1'
 ```
 
 On managed clusters, AutoShift reads BareMetalHosts from the hub in that cluster's namespace
@@ -216,10 +288,10 @@ oc get baremetalhost -n <cluster-name> -o jsonpath='{.items[*].spec.bmc.address}
 ```
 
 If that list is empty, or any BareMetalHost is missing `spec.bmc.address`, set
-`nodeparameters.--ip` instead. Auto-fill only accepts a complete map: a partial hub result
-does not skip the managed-cluster fallback, hub-discovered node names stay in that
+`nodeparameters.--ip` instead. Auto-fill only accepts a complete `--ip` map: a partial hub
+result does not skip the managed-cluster fallback, hub-discovered node names stay in that
 fallback completeness check, and a partial final result fails rather than omitting nodes
-from `--ip`.
+from `--ip`. `--systems-uri` is filled only for nodes whose address includes a path.
 
 ### 4. Activate remediation templates
 
@@ -263,7 +335,9 @@ NonCompliant until that remediation finishes.
 
 ## Observability
 
-`policy-far-secrets-ready` is inform-only and must be Compliant before remediation templates apply.
-`policy-far-active-remediations` is inform-only and becomes NonCompliant while any
+Under `secretsMode: eso`, `policy-far-eso-ready` is inform-only and must be Compliant before
+`policy-far-secrets-ready` (store `Valid`, ExternalSecret `SecretSynced`). For every
+`secretsMode`, `policy-far-secrets-ready` is inform-only and must be Compliant before remediation
+templates apply. `policy-far-active-remediations` is inform-only and becomes NonCompliant while any
 `FenceAgentsRemediation` exists in `openshift-workload-availability`, which means Node Health Check
 is remediating a node. It does not block template policies.

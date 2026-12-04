@@ -18,6 +18,7 @@ to build a policy once you know where it goes, read the [Developer guide](develo
 | Declare a new `autoshift.io/*` label | `autoshift/values/clustersets/_example.yaml`, or a `clusters/_example*.yaml` for a per-cluster label |
 | Change how policies are discovered or what values reach them | `autoshift/templates/autoshift-app-set.yaml` |
 | Change how an operator gets installed, for every policy | `components/operator-install/` |
+| Change how component-owned ExternalSecrets are emitted | `components/eso-secret/` |
 | Change what bootstrap installs before AutoShift exists | `advanced-cluster-management/` or `openshift-gitops/` |
 | Change validation, or add a stub for a hub resource | `tools/internal/resolver/`, `tools/testdata/` |
 | Change a generator or release step | `scripts/`, `Makefile` |
@@ -41,9 +42,11 @@ them or the build fails.
 policy installs from. See `policies/README.md`. Most are PolicyGenerator
 directories; four are still Helm charts.
 
-**`components/`** holds charts shared by many policies, currently the operator install interface.
-It is a pass-through: the Red Hat Advanced Cluster Management specifics, such as hub templates and
-version resolution, belong in the calling policy rather than here.
+**`components/`** holds charts shared by many policies: the operator install interface and the
+`eso-secret` ExternalSecret emitter for component-owned secrets (for example FAR BMC credentials
+under `config.far.secrets`). Fleet hops of shared secrets stay on `config.eso.secrets` in the ESO
+policy. Callers pass dig keys and defaults through `valuesInline`; hub template resolution still
+belongs at policy time.
 
 **`tools/`** is a separate Go module holding the validation suite, so its commands run from inside
 that directory rather than from the repository root.

@@ -1,0 +1,181 @@
+object-templates-raw: |
+  #Indentation Anchor
+  {{hub- $debugCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub- $debug := (dig "eso" "hubBootstrap" "diagnostics" "debugRender" false $debugCfg) hub}}
+  {{hub- $readinessOnly := (dig "eso" "hubBootstrap" "diagnostics" "readinessOnly" false $debugCfg) hub}}
+  {{hub- if $debug hub}}
+  ##### DEBUG RENDER: applies nothing live; captures the full object stream this policy WOULD #####
+  ##### apply (resolved on the target cluster) as text, for inspection. #####
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-self-wire-debug-render
+        namespace: ${POLICY_NAMESPACE}
+        labels:
+          autoshift.io/eso-debug-render: "true"
+      data:
+        rendered.yaml: |
+          ##### DERIVE (hub): the trust mode from THIS cluster's rendered config, then bridge it to runtime #####
+          {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+          {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
+          {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
+          ##### teardown: EXPLICIT opt-in decommission flag — a positive flag, never inferred from config #####
+          ##### absence, so a transient rendered-config read miss can never trigger a teardown. #####
+          {{hub- $teardown := (dig "teardown" false $hubBootstrap) hub}}
+          {{- $mode := `{{hub $mode hub}}` }}
+          {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
+          ##### TEARDOWN (explicit config.eso.hubBootstrap.teardown): unwire the hub apiserver clientCA and #####
+          ##### remove the shared clientCA ConfigMap. Ordered: the APIServer pointer is emptied BEFORE the #####
+          ##### ConfigMap is deleted so the apiserver operator never sees a dangling reference. Emitted by BOTH #####
+          ##### this policy and the external companion (identical objects — idempotent), so teardown converges #####
+          ##### regardless of which mode was active. Unsetting clientCA is the documented disruptive rollout. #####
+          {{- if eq $teardown "1" }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: config.openshift.io/v1
+              kind: APIServer
+              metadata:
+                name: cluster
+              spec:
+                clientCA:
+                  name: ""
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: hub-bootstrap-client-ca
+                namespace: openshift-config
+          {{- end }}
+          ##### RUNTIME (on the hub): only wire the apiserver clientCA when selfSigned mode is active AND at #####
+          ##### least one autoshift-labelled ManagedCluster exists — mirrors the mint policy's $eligible gate #####
+          ##### so the disruptive kube-apiserver rollout only happens when the feature is actually in use. #####
+          {{- $hasEligible := false }}
+          {{- if and (eq $mode "selfSigned") (ne $teardown "1") }}
+            {{- range $mc := ((lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "").items | default list) }}
+              {{- if ne (dig "metadata" "labels" "autoshift.io/owning-namespace" "" $mc) "" }}
+                {{- $hasEligible = true }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+          {{- if $hasEligible }}
+            ##### Read the CA cert minted by the dependency policy and materialize it into the openshift-config #####
+            ##### clientCA ConfigMap, then point APIServer.spec.clientCA at it. fromSecret returns "" only if #####
+            ##### the key is empty (never for a populated CA secret); a MISSING secret errors -> NonCompliant -> #####
+            ##### retry, which is exactly the dependency-gated behaviour we want. #####
+            {{- $caBundle := (fromSecret "cert-manager" "hub-bootstrap-ca" "ca.crt") }}
+            {{- if ne $caBundle "" }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: hub-bootstrap-client-ca
+                namespace: openshift-config
+              data:
+                ca-bundle.crt: |
+                  {{hub- if $debug hub}}
+                  DEBUG would-read: Secret cert-manager/hub-bootstrap-ca key ca.crt (base64-decoded into this field)
+                  {{hub- else hub}}
+                  {{ $caBundle | base64dec | autoindent }}
+                  {{hub- end hub}}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: config.openshift.io/v1
+              kind: APIServer
+              metadata:
+                name: cluster
+              spec:
+                clientCA:
+                  name: hub-bootstrap-client-ca
+            {{- end }}
+          {{- end }}
+  {{hub- else hub}}
+  ##### debugRender OFF: clear any stale preview ConfigMap left by a previous debug run #####
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-self-wire-debug-render
+        namespace: ${POLICY_NAMESPACE}
+  {{hub- if not $readinessOnly hub}}
+  ##### DERIVE (hub): the trust mode from THIS cluster's rendered config, then bridge it to runtime #####
+  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
+  {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
+  ##### teardown: EXPLICIT opt-in decommission flag — a positive flag, never inferred from config #####
+  ##### absence, so a transient rendered-config read miss can never trigger a teardown. #####
+  {{hub- $teardown := (dig "teardown" false $hubBootstrap) hub}}
+  {{- $mode := `{{hub $mode hub}}` }}
+  {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
+  ##### TEARDOWN (explicit config.eso.hubBootstrap.teardown): unwire the hub apiserver clientCA and #####
+  ##### remove the shared clientCA ConfigMap. Ordered: the APIServer pointer is emptied BEFORE the #####
+  ##### ConfigMap is deleted so the apiserver operator never sees a dangling reference. Emitted by BOTH #####
+  ##### this policy and the external companion (identical objects — idempotent), so teardown converges #####
+  ##### regardless of which mode was active. Unsetting clientCA is the documented disruptive rollout. #####
+  {{- if eq $teardown "1" }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: config.openshift.io/v1
+      kind: APIServer
+      metadata:
+        name: cluster
+      spec:
+        clientCA:
+          name: ""
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: hub-bootstrap-client-ca
+        namespace: openshift-config
+  {{- end }}
+  ##### RUNTIME (on the hub): only wire the apiserver clientCA when selfSigned mode is active AND at #####
+  ##### least one autoshift-labelled ManagedCluster exists — mirrors the mint policy's $eligible gate #####
+  ##### so the disruptive kube-apiserver rollout only happens when the feature is actually in use. #####
+  {{- $hasEligible := false }}
+  {{- if and (eq $mode "selfSigned") (ne $teardown "1") }}
+    {{- range $mc := ((lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "").items | default list) }}
+      {{- if ne (dig "metadata" "labels" "autoshift.io/owning-namespace" "" $mc) "" }}
+        {{- $hasEligible = true }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- if $hasEligible }}
+    ##### Read the CA cert minted by the dependency policy and materialize it into the openshift-config #####
+    ##### clientCA ConfigMap, then point APIServer.spec.clientCA at it. fromSecret returns "" only if #####
+    ##### the key is empty (never for a populated CA secret); a MISSING secret errors -> NonCompliant -> #####
+    ##### retry, which is exactly the dependency-gated behaviour we want. #####
+    {{- $caBundle := (fromSecret "cert-manager" "hub-bootstrap-ca" "ca.crt") }}
+    {{- if ne $caBundle "" }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: hub-bootstrap-client-ca
+        namespace: openshift-config
+      data:
+        ca-bundle.crt: |
+          {{hub- if $debug hub}}
+          DEBUG would-read: Secret cert-manager/hub-bootstrap-ca key ca.crt (base64-decoded into this field)
+          {{hub- else hub}}
+          {{ $caBundle | base64dec | autoindent }}
+          {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: config.openshift.io/v1
+      kind: APIServer
+      metadata:
+        name: cluster
+      spec:
+        clientCA:
+          name: hub-bootstrap-client-ca
+    {{- end }}
+  {{- end }}
+  {{hub- end hub}}
+  {{hub- end hub}}

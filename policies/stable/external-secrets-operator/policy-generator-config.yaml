@@ -1,37 +1,318 @@
+# Converted 1:1 from the external-secrets-operator Helm chart: each policy-template under manifests/ is the chart's
+# rendered objectDefinition, with per-deployment values mapped to the CMP's ${...} tokens.
+# Placements live at the directory root, outside manifests/.
 apiVersion: policy.open-cluster-management.io/v1
 kind: PolicyGenerator
 metadata:
   name: external-secrets-operator
-# Per-deployment scalars (${...}) are substituted by the repo-server CMP (envsubst/sed) BEFORE
-# `kustomize build` runs. They live here and in placement.yaml — never in manifests/, whose hub
-# templates contain `$vars` that substitution would clobber.
-#
-# manifests[].path is a DIRECTORY: drop a new manifest into manifests/ and it is picked up
-# automatically — no edit to this file needed. Only edit this file to change the policy graph
-# itself (names, dependencies, per-policy remediation). Keep placement.yaml OUT of manifests/
-# (a Placement inside a wildcarded dir would be wrapped into the Policy as a managed object).
+placementBindingDefaults:
+  name: binding-external-secrets-operator
 policyDefaults:
   namespace: ${POLICY_NAMESPACE}
-  # ${REMEDIATION} = inform when autoshift.dryRun, else enforce.
-  remediationAction: ${REMEDIATION}
-  severity: high
-  # Consolidate the raw Namespace into one generated ConfigurationPolicy; the first-class
-  # OperatorPolicy stays its own policy-template. Net: one Policy, two policy-templates.
-  consolidateManifests: true
+  standards:
+    - NIST SP 800-53
   evaluationInterval:
     compliant: ${EVAL_COMPLIANT}
     noncompliant: ${EVAL_NONCOMPLIANT}
-  standards:
-    - NIST SP 800-53
-  categories:
-    - CM Configuration Management
-  controls:
-    - CM-2 Baseline Configuration
-  # Placement authored by us (placement.yaml at the dir root, full fidelity); PG includes it and
-  # generates only the PlacementBinding.
-  placement:
-    placementPath: placement.yaml
+  severity: high
 policies:
-  - name: policy-external-secrets-operator-install
+  - name: policy-eso-boot-clientca-ext
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-17 Public Key Infrastructure Certificates
+    description: External trust modes - materialize the external CA bundle into the apiserver clientCA ConfigMap and create reader RBAC for the spoke-derived cert CNs (no minting).
+    dependencies:
+      - name: policy-eso-boot-readiness-hub
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
     manifests:
-      - path: manifests
+      - path: manifests/eso-boot-clientca-ext/1-eso-boot-clientca-ext.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-boot-clientca-ext/2-eso-boot-clientca-ext-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-boot-clientca-self-wire
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-17 Public Key Infrastructure Certificates
+    description: selfSigned mode - wire the minted bootstrap CA into APIServer.spec.clientCA (additive; one kube-apiserver rollout on first set).
+    dependencies:
+      - name: policy-eso-boot-clientca-self
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    manifests:
+      - path: manifests/eso-boot-clientca-self-wire/eso-boot-clientca-self-wire.yaml
+    remediationAction: ${REMEDIATION}
+  - name: policy-eso-boot-clientca-self
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-17 Public Key Infrastructure Certificates
+    description: selfSigned mode - mint the bootstrap CA and a per-ManagedCluster client cert (CN prefix.cluster.baseDomain) plus reader RBAC in the policy namespace.
+    dependencies:
+      - name: policy-eso-boot-readiness-hub
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    manifests:
+      - path: manifests/eso-boot-clientca-self/1-eso-boot-clientca-self.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-boot-clientca-self/2-eso-boot-clientca-self-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-boot-prereqs
+    categories:
+      - AC Access Control
+    controls:
+      - AC-3 Access Enforcement
+    description: Hub-side RBAC for AutoShift internals - grant the hub-template ServiceAccount the reads the ESO boot policies need (config-driven bootPrereqs.rbac grant list).
+    manifests:
+      - path: manifests/eso-boot-prereqs/eso-boot-prereqs.yaml
+    remediationAction: ${REMEDIATION}
+  - name: policy-eso-boot-readiness-hub
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-12 Cryptographic Key Establishment and Management
+    description: Readiness gate for the hub-side boot policies - assert cert-manager, issuer, and serving-cert health per trust mode before the active boot policies may run.
+    dependencies:
+      - name: policy-eso-boot-prereqs
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    hubTemplateOptions:
+      serviceAccountName: autoshift-policy-service-account
+    manifests:
+      - path: manifests/eso-boot-readiness-hub/1-eso-boot-readiness-hub-report.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-boot-readiness-hub/2-eso-boot-readiness-hub-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-boot-readiness-spoke
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-12 Cryptographic Key Establishment and Management
+    description: Readiness gate for the spoke-side boot policies - assert per-mode PKI preconditions on the target cluster before the bootstrap store is built.
+    hubTemplateOptions:
+      serviceAccountName: autoshift-policy-service-account
+    manifests:
+      - path: manifests/eso-boot-readiness-spoke/1-eso-boot-readiness-spoke-report.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-boot-readiness-spoke/2-eso-boot-readiness-spoke-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-boot-serving-ca
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-17 Public Key Infrastructure Certificates
+    description: Discover the hub apiserver serving CA at runtime (custom named cert or operator-managed bundle) and stash it in every tenancy namespace on this hub (Helm policy ns + each ManagedCluster owning-namespace) for delivery to spokes.
+    dependencies:
+      - name: policy-eso-boot-readiness-hub
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    manifests:
+      - path: manifests/eso-boot-serving-ca/eso-boot-serving-ca.yaml
+    remediationAction: ${REMEDIATION}
+  - name: policy-eso-boot-store
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-12 Cryptographic Key Establishment and Management
+    description: Build the hub-bootstrap ClusterSecretStore on the cluster - copy its client cert and the hub serving CA and point the store at the hub apiserver over mTLS.
+    dependencies:
+      - name: policy-eso-install
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+      - name: policy-eso-boot-readiness-spoke
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    hubTemplateOptions:
+      serviceAccountName: autoshift-policy-service-account
+    manifests:
+      - path: manifests/eso-boot-store/1-eso-boot-store.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-boot-store/2-eso-boot-store-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-cert-auth-rbac
+    consolidateManifests: false
+    categories:
+      - AC Access Control
+    controls:
+      - AC-3 Access Enforcement
+    description: Create the RBAC that grants a kubernetes-provider store client-cert CN its Secret access (certAuthRBAC), scoped to match the store.
+    manifests:
+      - path: manifests/eso-cert-auth-rbac/1-eso-cert-auth-rbac.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-cert-auth-rbac/2-eso-cert-auth-rbac-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-cluster-push-secrets
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-12 Cryptographic Key Establishment and Management
+    description: Create the PushSecrets declared in config.eso.pushSecrets on each placed cluster; sweep entries that are removed from the list per their baked prune labels.
+    dependencies:
+      - name: policy-eso-install
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+      - name: policy-eso-boot-store
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    manifests:
+      - path: manifests/eso-cluster-push-secrets/1-eso-cluster-push-secrets.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-cluster-push-secrets/2-eso-cluster-push-secrets-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-cluster-secrets
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-12 Cryptographic Key Establishment and Management
+    description: Create the ExternalSecrets declared in config.eso.secrets on each placed cluster; sweep entries that are removed from the list per their baked prune labels.
+    dependencies:
+      - name: policy-eso-install
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    manifests:
+      - path: manifests/eso-cluster-secrets/1-eso-cluster-secrets.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-cluster-secrets/2-eso-cluster-secrets-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-hub-secrets
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-12 Cryptographic Key Establishment and Management
+    description: Hub-side hop 1 of the two-hop credential transport - sweep each owned cluster rendered config and materialize external-origin store credentials as ExternalSecrets in sharedNamespace (eso-shared by default); verify native seeds (missing = pending, not error).
+    dependencies:
+      - name: policy-eso-install
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    manifests:
+      - path: manifests/eso-hub-secrets/1-eso-hub-secrets.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-hub-secrets/2-eso-hub-secrets-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+  - name: policy-eso-install
+    consolidateManifests: false
+    remediationAction: ${REMEDIATION}
+    categories:
+      - CM Configuration Management
+    controls:
+      - CM-2 Baseline Configuration
+    description: Install the External Secrets Operator (namespace, OperatorGroup, subscription) and the ExternalSecretsConfig CR that deploys the controller pods.
+    manifests:
+      - path: manifests/eso-install
+      - path: manifests/eso-install/3-eso-config.yaml
+        remediationAction: ${REMEDIATION}
+  - name: policy-eso-secret-reader
+    categories:
+      - AC Access Control
+    controls:
+      - AC-3 Access Enforcement
+    description: Create the read-only secret-reader ServiceAccount and RBAC that AutoShift components use to consume ESO-provisioned Secrets.
+    manifests:
+      - path: manifests/eso-secret-reader/eso-secret-reader.yaml
+    remediationAction: ${REMEDIATION}
+  - name: policy-eso-secret-stores
+    consolidateManifests: false
+    categories:
+      - CM Configuration Management
+    controls:
+      - CM-2 Baseline Configuration
+    description: Create the SecretStore/ClusterSecretStore objects declared in config.eso.secretStores plus the spoke-side auth ExternalSecrets and delivered-CA ConfigMaps; sweep removed stores per their baked prune labels.
+    dependencies:
+      - name: policy-eso-install
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+    manifests:
+      - path: manifests/eso-secret-stores/1-eso-secret-stores.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-secret-stores/2-eso-secret-stores-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
+policySets:
+  - name: policyset-eso-install
+    description: External Secrets Operator installation - operator subscription and the ExternalSecretsConfig CR that deploys the controller pods
+    policies:
+      - policy-eso-install
+    placement:
+      placementPath: placement-eso-install.yaml
+  - name: policyset-eso-secret-stores
+    description: User-declared secret stores and secrets - store objects, their auth-credential transport, cert-auth RBAC, ExternalSecrets in config.eso.secrets, and PushSecrets in config.eso.pushSecrets
+    policies:
+      - policy-eso-secret-stores
+      - policy-eso-cert-auth-rbac
+      - policy-eso-cluster-secrets
+      - policy-eso-cluster-push-secrets
+    placement:
+      placementPath: placement-eso-secret-stores.yaml
+  - name: policyset-eso-secret-reader
+    description: Read-only secret-reader ServiceAccount and RBAC that AutoShift components use to consume ESO-provisioned Secrets
+    policies:
+      - policy-eso-secret-reader
+    placement:
+      placementPath: placement-eso-secret-reader.yaml
+  - name: policyset-eso-boot-spoke
+    description: Spoke half of the cluster-to-cluster hub bootstrap - per-mode readiness gate plus the hub-bootstrap ClusterSecretStore build (client cert + serving CA copy)
+    policies:
+      - policy-eso-boot-readiness-spoke
+      - policy-eso-boot-store
+    placement:
+      placementPath: placement-eso-boot-spoke.yaml
+  - name: policyset-eso-boot-hub
+    description: Hub half of the cluster-to-cluster hub bootstrap - hub-template RBAC prereqs, readiness gate, client CA mint/wire (per trust mode), and serving-CA discovery
+    policies:
+      - policy-eso-boot-prereqs
+      - policy-eso-boot-readiness-hub
+      - policy-eso-boot-serving-ca
+      - policy-eso-boot-clientca-self
+      - policy-eso-boot-clientca-self-wire
+      - policy-eso-boot-clientca-ext
+    placement:
+      placementPath: placement-eso-boot-hub.yaml
+  - name: policyset-eso-hub-secrets
+    description: Hop 1 of the two-hop credential transport - materialize external-origin store credentials on the hub and verify native seeds for the owned clusters
+    policies:
+      - policy-eso-hub-secrets
+    placement:
+      placementPath: placement-eso-hub-secrets.yaml

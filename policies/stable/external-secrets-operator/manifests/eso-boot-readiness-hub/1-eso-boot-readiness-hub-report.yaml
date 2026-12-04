@@ -1,0 +1,75 @@
+object-templates-raw: |
+  #Indentation Anchor
+  ##### DERIVE (on the hub): this cluster's bootstrap mode from rendered config #####
+  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
+  {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
+  ##### autoshiftProvisioned (default true): true => the autoshift cert-manager policy must be #####
+  ##### Compliant for THIS cluster (per-cluster status, derived on the hub); false => cert-manager is #####
+  ##### out-of-band, so only the CSV-installed check runs below. selfSigned needs cert-manager either way. #####
+  {{hub- $autoshiftProvisioned := (dig "externalCertAuthority" "autoshiftProvisioned" true $hubBootstrap) hub}}
+  {{hub- $cmPolCompliant := "" hub}}
+  {{hub- if and (eq $mode "selfSigned") $autoshiftProvisioned hub}}
+    {{hub- $cmPol := (lookup "policy.open-cluster-management.io/v1" "Policy" "${POLICY_NAMESPACE}" "policy-cert-manager-operator-install") hub}}
+    {{hub- range $st := (dig "status" "status" (list) $cmPol) hub}}
+      {{hub- if eq (dig "clustername" "" $st) $.ManagedClusterName hub}}{{hub- $cmPolCompliant = (dig "compliant" "" $st) hub}}{{hub- end hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  ##### BRIDGE to the runtime (hub) side #####
+  {{- $mode := `{{hub $mode hub}}` }}
+  {{- $autoshiftProvisioned := `{{hub $autoshiftProvisioned hub}}` }}
+  {{- $cmPolCompliant := `{{hub $cmPolCompliant hub}}` }}
+  ##### ACT (on the hub): only selfSigned mints here, so only selfSigned needs cert-manager. #####
+  ##### external modes wire trust without minting -> nothing to wait on -> Compliant. #####
+  {{- $errors := list }}
+  {{- if eq $mode "selfSigned" }}
+    ##### cert-manager operator CSV must be phase=Succeeded. Name carries a version suffix #####
+    ##### (cert-manager-operator.vX.Y.Z) so match by prefix; zero matches is ALSO not-ready. #####
+    {{- $csvReady := false }}
+    {{- range $csv := ((lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "cert-manager-operator" "").items | default list) }}
+      {{- if and (hasPrefix "cert-manager-operator" $csv.metadata.name) (eq (dig "status" "phase" "" $csv) "Succeeded") }}
+        {{- $csvReady = true }}
+      {{- end }}
+    {{- end }}
+    {{- if not $csvReady }}
+      {{- $errors = append $errors (printf "[spoke] cert-manager-operator CSV in namespace %q is not phase=Succeeded — the hub mints the selfSigned CA + client certs with cert-manager" "cert-manager-operator") }}
+    {{- end }}
+    ##### autoshiftProvisioned=true: additionally require the autoshift cert-manager policy Compliant for THIS #####
+    ##### cluster. false => skip (cert-manager is provisioned out-of-band; the CSV check above is enough). #####
+    {{- if and (eq $autoshiftProvisioned "true") (ne $cmPolCompliant "Compliant") }}
+      {{- $errors = append $errors (printf "[spoke] autoshift cert-manager policy %q is not Compliant for this cluster (status=%q) — set config.eso.hubBootstrap.externalCertAuthority.autoshiftProvisioned=false if cert-manager is provisioned out-of-band, or ensure the policy exists and the hub-template SA can read Policies" "policy-cert-manager-operator-install" $cmPolCompliant) }}
+    {{- end }}
+  {{- end }}
+  ##### SURFACE results as DATA (no fail): the status-report block below writes the status #####
+  ##### ConfigMap (full list) when anything was collected and mustnothave-clears it when $errors #####
+  ##### is empty. The companion inform gate CP turns that ConfigMap's presence into compliance. #####
+  {{- if $errors }}
+  ##### PRECONDITION REPORT (replaces fail): full detail in a ConfigMap. ACM emits its own compliance #####
+  ##### Events, so this carries the DETAIL only; the inform gate CP turns its presence into NonCompliant. #####
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-readiness-hub-status
+        namespace: open-cluster-management-agent-addon
+        labels:
+          autoshift.io/eso-boot-status: "true"
+          autoshift.io/eso-boot-policy: eso-boot-readiness-hub
+      data:
+        policy: eso-boot-readiness-hub
+        errorCount: {{ $errors | len | quote }}
+        errors: |
+          {{- range $e := $errors }}
+          - {{ $e }}
+          {{- end }}
+  {{- else }}
+  ##### No precondition errors: clear any stale status ConfigMap so the signal self-heals. #####
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-readiness-hub-status
+        namespace: open-cluster-management-agent-addon
+  {{- end }}

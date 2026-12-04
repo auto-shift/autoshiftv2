@@ -1,0 +1,1177 @@
+object-templates-raw: |
+  #Indentation Anchor
+  {{hub- $debugCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub- $debug := (dig "eso" "hubBootstrap" "diagnostics" "debugRender" false $debugCfg) hub}}
+  {{hub- $readinessOnly := (dig "eso" "hubBootstrap" "diagnostics" "readinessOnly" false $debugCfg) hub}}
+  {{hub- if $debug hub}}
+  ##### DEBUG RENDER: applies nothing live; captures the full object stream this policy WOULD #####
+  ##### apply (resolved on the target cluster) as text, for inspection. #####
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-ext-debug-render
+        namespace: ${POLICY_NAMESPACE}
+        labels:
+          autoshift.io/eso-debug-render: "true"
+      data:
+        rendered.yaml: |
+          ##### DERIVE (hub): load THIS cluster's rendered config + its hubBootstrap mode/cert/external-CA settings #####
+          {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+          {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
+          {{hub- $writebackNs := "eso-writeback" hub}}
+          {{hub- if hasKey $hubBootstrap "writebackNamespace" hub}}{{hub- $writebackNs = (printf "%v" (index $hubBootstrap "writebackNamespace")) hub}}{{hub- end hub}}
+          {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
+          ##### teardown: EXPLICIT opt-in decommission flag — a positive flag, never inferred from config #####
+          ##### absence, so a transient rendered-config read miss can never trigger a teardown. #####
+          {{hub- $teardown := (dig "teardown" false $hubBootstrap) hub}}
+          {{hub- $clientIdentity := (dig "clientIdentity" (dict) $hubBootstrap) hub}}
+          {{hub- $certCNPrefix := (index $clientIdentity "certCNPrefix" | default "eso-client") hub}}
+          {{hub- $certBaseDomain := (index $clientIdentity "baseDomain" | default "") hub}}
+          {{hub- $extCA := (dig "externalCertAuthority" "caTrustBundle" (dict) $hubBootstrap) hub}}
+          {{hub- $extCANamespace := (index $extCA "namespace" | default "openshift-config") hub}}
+          {{hub- $extCAName := (index $extCA "name" | default "") hub}}
+          {{hub- $extCAKey := (index $extCA "key" | default "ca-bundle.crt") hub}}
+          ##### BRIDGE the derived settings to the runtime side #####
+          {{- $mode := `{{hub $mode hub}}` }}
+          {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
+          {{- $writebackNs := `{{hub $writebackNs hub}}` }}
+          ##### Collect precondition problems into $errors (no `fail`, which buries the reason under the whole #####
+          ##### policy string); surfaced via the status ConfigMap + inform gate below. #####
+          ##### $pending holds per-cluster "not ready yet" skips (missing apiserver URL / clusterClaim). Those #####
+          ##### clusters are omitted from $eligible without blocking CA/RBAC for ready clusters. #####
+          {{- $errors := list }}
+          {{- $pending := list }}
+          ##### Reject an unknown mode (a typo'd mode would otherwise silently no-op this policy AND the selfSigned #####
+          ##### companion, leaving the hub apiserver with no clientCA wired for any cluster). Skipped on teardown: #####
+          ##### the sweeps below are mode-independent then, and a mode typo must not block decommissioning. #####
+          {{- if and (ne $teardown "1") (ne $mode "selfSigned") (ne $mode "externalCA") (ne $mode "externalCAReuseServingCert") }}
+            {{- $errors = append $errors (printf "[spoke] invalid config.eso.hubBootstrap.mode %q (or values hubBootstrap.mode) — must be one of: selfSigned, externalCA, externalCAReuseServingCert" $mode) }}
+          {{- end }}
+          {{- $certCNPrefix := `{{hub $certCNPrefix hub}}` }}
+          {{- $certBaseDomain := `{{hub $certBaseDomain hub}}` }}
+          {{- $extCANamespace := `{{hub $extCANamespace hub}}` }}
+          {{- $extCAName := `{{hub $extCAName hub}}` }}
+          {{- $extCAKey := `{{hub $extCAKey hub}}` }}
+          ##### RUNTIME (on the hub itself): build the eligible set ONLY in the two external modes. #####
+          ##### selfSigned is owned by policy ...-boot-clientca-self, so leave $eligible empty here. #####
+          ##### Identity per cluster = derived CN (externalCA) OR the registered apiserver host (reuse mode). #####
+          {{- $eligible := list }}
+          {{- $nsIdentities := dict }}
+          ##### Per-cluster reader scope: "<ownerNs>|<identity>|<slug>" -> the hub Secret names THAT cluster #####
+          ##### declares. Drives one scoped Role per cluster, as in the selfSigned policy. #####
+          {{- $nsScopes := dict }}
+          {{- $farScopes := dict }}
+          {{- $pushScopes := dict }}
+          {{- $expectRBAC := dict }}
+          {{- $seenIds := dict }}
+          ##### On teardown, skip enumeration entirely: $eligible/$nsIdentities stay empty, so the wiring never #####
+          ##### fires and the RBAC sweep below treats ALL labelled objects as stale. #####
+          {{- if and (or (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (ne $teardown "1") }}
+            {{- range $mc := ((lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "").items | default list) }}
+              {{- $mcName := $mc.metadata.name }}
+              {{- $tenancyNs := (dig "metadata" "labels" "autoshift.io/owning-namespace" "" $mc) }}
+              {{- if ne $tenancyNs "" }}
+                ##### Per cluster: hard config problems go into $errors (block CA/RBAC for everyone). Not-ready #####
+                ##### clusters (no apiserver URL / clusterClaim yet) go into $pending and are skipped only for #####
+                ##### that cluster so a failed or in-progress install cannot stall every other owned cluster. #####
+                ##### Each derivation step is guarded on $clusterOk so a crash-prone index never runs after a failure. #####
+                {{- $identity := "" }}
+                {{- $clusterOk := true }}
+                {{- if eq $mode "externalCA" }}
+                  ##### externalCA: CN = <prefix>.<clusterTrunc>.<baseDomain>, identical to the selfSigned derivation #####
+                  {{- if eq $certBaseDomain "" }}
+                    {{- $errors = append $errors "[spoke] config.eso.hubBootstrap.clientIdentity.baseDomain (or values hubBootstrap.clientIdentity.baseDomain) is required in externalCA mode (the spoke derives the SAME CN, so the hub RBAC must match)" }}
+                    {{- $clusterOk = false }}
+                  {{- end }}
+                  ##### CN budget is externalCA-only: the reuse mode discovers its identity from the apiserver #####
+                  ##### host and mints no cert, so there is no CN to size/truncate there. #####
+                  {{- $cnBudget := (sub 61 (add (len $certCNPrefix) (len $certBaseDomain))) }}
+                  {{- if and $clusterOk (lt $cnBudget 1) }}
+                    {{- $errors = append $errors (printf "[spoke] hub-bootstrap CN budget exhausted: prefix %q + baseDomain %q leave no room for the cluster name (combined length must be <= 61); shorten the prefix or baseDomain" $certCNPrefix $certBaseDomain) }}
+                    {{- $clusterOk = false }}
+                  {{- end }}
+                  ##### $clusterSeg = the cluster's DNS identity: the FULL apiserver host minus the leading "api." #####
+                  ##### label (apiserverurl.openshift.io clusterClaim, api.<cluster>.<domain> -> <cluster>.<domain>). #####
+                  ##### NOT $mcName — self-managed hubs are ALL named "local-cluster", which would collide into one #####
+                  ##### ambiguous CN under the shared external CA. And NOT just the first host label — two clusters #####
+                  ##### installed under the same DNS cluster name in different zones (api.ocp.a.com / api.ocp.b.com) #####
+                  ##### collide on the label alone; the rest of the host is what disambiguates them. The clusterClaim #####
+                  ##### value is synced onto the hub's ManagedCluster.status.clusterClaims. The spoke store policy #####
+                  ##### derives the SAME way, so its minted CN matches this RBAC subject. #####
+                  {{- $apiUrl := "" }}
+                  {{- if $clusterOk }}
+                    {{- range $claim := (dig "status" "clusterClaims" (list) $mc) }}
+                      {{- if eq (dig "name" "" $claim) "apiserverurl.openshift.io" }}{{- $apiUrl = (dig "value" "" $claim) }}{{- end }}
+                    {{- end }}
+                    {{- if eq $apiUrl "" }}
+                      {{- $pending = append $pending (printf "[spoke] ManagedCluster %q has no apiserverurl.openshift.io clusterClaim yet — skipped until the cluster registers (externalCA client cert CN)" $mcName) }}
+                      {{- $clusterOk = false }}
+                    {{- end }}
+                  {{- end }}
+                  {{- if $clusterOk }}
+                    {{- $hostLabels := (splitList "." (index (splitList ":" (replace "https://" "" $apiUrl)) 0)) }}
+                    {{- if lt (len $hostLabels) 2 }}
+                      {{- $pending = append $pending (printf "[spoke] ManagedCluster %q apiserver URL %q is not of the form https://api.<cluster>.<base> — skipped until a usable URL is registered" $mcName $apiUrl) }}
+                      {{- $clusterOk = false }}
+                    {{- else }}
+                      {{- $clusterSeg := (join "." (slice $hostLabels 1)) }}
+                      ##### If the derived name already ends in ".<baseDomain>" (the usual case: baseDomain set to the #####
+                      ##### clusters' real DNS base), strip that suffix from the CN's cluster segment — the CN printf #####
+                      ##### below re-appends baseDomain, so without the strip it would appear twice. No trimSuffix in #####
+                      ##### ACM templates, so cut by length with substr. #####
+                      {{- if hasSuffix (printf ".%s" $certBaseDomain) $clusterSeg }}{{- $clusterSeg = (substr 0 (toInt (sub (len $clusterSeg) (add (len $certBaseDomain) 1))) $clusterSeg) }}{{- end }}
+                      ##### substr needs int args; ACM math yields int64, so convert with toInt (sprig slice rejects strings). #####
+                      ##### After a mid-label cut, trim trailing "."/"-" so the CN never carries an empty/invalid DNS label. #####
+                      {{- if gt (len $clusterSeg) $cnBudget }}{{- $clusterSeg = (trimAll ".-" (substr 0 (toInt $cnBudget) $clusterSeg)) }}{{- end }}
+                      {{- $identity = (printf "%s.%s.%s" $certCNPrefix $clusterSeg $certBaseDomain) }}
+                    {{- end }}
+                  {{- end }}
+                {{- else if eq $mode "externalCAReuseServingCert" }}
+                  ##### externalCAReuseServingCert: identity = host of the cluster's registered apiserver URL. #####
+                  ##### No urlParse in ACM templates, so split scheme//host:port/path with splitList + index. #####
+                  {{- $clientConfigs := (dig "spec" "managedClusterClientConfigs" (list) $mc) }}
+                  {{- if not $clientConfigs }}
+                    {{- $pending = append $pending (printf "[spoke] ManagedCluster %q has no spec.managedClusterClientConfigs[].url yet — skipped until the cluster registers (externalCAReuseServingCert identity)" $mcName) }}
+                    {{- $clusterOk = false }}
+                  {{- end }}
+                  {{- if $clusterOk }}
+                    {{- $url := (dig "url" "" (index $clientConfigs 0)) }}
+                    {{- if eq $url "" }}
+                      {{- $pending = append $pending (printf "[spoke] ManagedCluster %q managedClusterClientConfigs[0].url is empty — skipped until the cluster registers" $mcName) }}
+                      {{- $clusterOk = false }}
+                    {{- else }}
+                      {{- $afterScheme := $url }}
+                      {{- if contains "//" $url }}{{- $afterScheme = (index (splitList "//" $url) 1) }}{{- end }}
+                      {{- $hostport := (index (splitList "/" $afterScheme) 0) }}
+                      {{- $identity = (index (splitList ":" $hostport) 0) }}
+                      {{- if eq $identity "" }}
+                        {{- $pending = append $pending (printf "[spoke] could not derive apiserver host from ManagedCluster %q url %q — skipped until a usable URL is registered" $mcName $url) }}
+                        {{- $clusterOk = false }}
+                      {{- end }}
+                    {{- end }}
+                  {{- end }}
+                {{- end }}
+                {{- if and $clusterOk (hasKey $seenIds $identity) }}
+                  {{- $errors = append $errors (printf "[spoke] hub-bootstrap-external identity collision: clusters %q and %q both map to identity %q; rename a cluster or (externalCA) lengthen the CN budget" (index $seenIds $identity) $mcName $identity) }}
+                  {{- $clusterOk = false }}
+                {{- end }}
+                ##### register + enqueue only a fully-valid cluster. Pending/not-ready clusters are skipped here #####
+                ##### without adding to $errors. Hard errors still block CA/RBAC via `not $errors` below. #####
+                {{- if $clusterOk }}
+                  {{- $seenIds = set $seenIds $identity $mcName }}
+                  {{- $eligible = append $eligible (dict "name" $mcName "id" $identity) }}
+                  ##### group identities by owning namespace for the per-namespace reader Role + RoleBinding below #####
+                  {{- $nsList := (index $nsIdentities $tenancyNs | default list) }}
+                  {{- $nsList = append $nsList $identity }}
+                  {{- $_ := set $nsIdentities $tenancyNs $nsList }}
+                  ##### Scope = the hub Secrets this cluster's own stores name (its rendered-config, its namespace). #####
+                  {{- $scopeCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" $tenancyNs (printf "%s.rendered-config" $mcName)) | default dict) | fromYaml | default dict) }}
+                  {{- $scopeNames := list }}
+                  {{- range $si := (dig "eso" "secretStores" (list) $scopeCfg) }}
+                    {{- $si = ($si | default dict) }}
+                    {{- $st := dict }}
+                    {{- if hasKey $si "clusterSecretStore" }}{{- $st = (index $si "clusterSecretStore" | default dict) }}{{- else if hasKey $si "secretStore" }}{{- $st = (index $si "secretStore" | default dict) }}{{- end }}
+                    {{- range $c, $src := (dig "authSecretConfig" "sources" (dict) $st) }}
+                      {{- $hsn := (index ($src | default dict) "hubSecretName" | default "") }}
+                      {{- if and (ne $hsn "") (not (has $hsn $scopeNames)) }}{{- $scopeNames = append $scopeNames $hsn }}{{- end }}
+                    {{- end }}
+                  {{- end }}
+                  {{- range $se := (dig "eso" "secrets" (list) $scopeCfg) }}
+                    {{- $se = ($se | default dict) }}
+                    ##### data[].remoteRef.key and dataFrom[].extract.key are the Secret NAMES this #####
+                    ##### cluster asks for. Collected regardless of which store the entry targets: the #####
+                    ##### grant only ever means "may read a Secret of this name in the policy namespace", #####
+                    ##### which is the declared intent either way. #####
+                    {{- range $d := (index $se "data" | default list) }}
+                      {{- $k := (dig "remoteRef" "key" "" ($d | default dict)) }}
+                      {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
+                    {{- end }}
+                    {{- range $d := (index $se "dataFrom" | default list) }}
+                      {{- $k := (dig "extract" "key" "" ($d | default dict)) }}
+                      {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
+                    {{- end }}
+                    {{- if and (eq (len (index $se "data" | default list)) 0) (eq (len (index $se "dataFrom" | default list)) 0) }}
+                      {{- $nm := (index $se "name" | default "") }}
+                      {{- if and (ne $nm "") (not (has $nm $scopeNames)) }}{{- $scopeNames = append $scopeNames $nm }}{{- end }}
+                    {{- end }}
+                  {{- end }}
+                  {{- range $se := (dig "eso" "externalSecrets" (list) $scopeCfg) }}
+                    {{- $se = ($se | default dict) }}
+                    {{- range $d := (index $se "data" | default list) }}
+                      {{- $k := (dig "remoteRef" "key" "" ($d | default dict)) }}
+                      {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
+                    {{- end }}
+                    {{- range $d := (index $se "dataFrom" | default list) }}
+                      {{- $k := (dig "extract" "key" "" ($d | default dict)) }}
+                      {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
+                    {{- end }}
+                    {{- if and (eq (len (index $se "data" | default list)) 0) (eq (len (index $se "dataFrom" | default list)) 0) }}
+                      {{- $nm := (index $se "name" | default "") }}
+                      {{- if and (ne $nm "") (not (has $nm $scopeNames)) }}{{- $scopeNames = append $scopeNames $nm }}{{- end }}
+                    {{- end }}
+                  {{- end }}
+                  {{- $clusterShared := (dig "eso" "hubBootstrap" "sharedNamespace" "eso-shared" $scopeCfg) }}
+                  {{- if eq $clusterShared "" }}{{- $clusterShared = $tenancyNs }}{{- end }}
+                  {{- $pushNames := list }}
+                  {{- range $se := (dig "eso" "pushSecrets" (list) $scopeCfg) }}
+                    {{- $se = ($se | default dict) }}
+                    {{- $rn := (index $se "remoteKey" | default "") }}
+                    {{- if eq $rn "" }}{{- $rn = (index $se "name" | default "") }}{{- end }}
+                    {{- if and (ne $rn "") (not (has $rn $pushNames)) }}{{- $pushNames = append $pushNames $rn }}{{- end }}
+                    {{- range $d := (index $se "data" | default list) }}
+                      {{- $rk := (dig "match" "remoteRef" "remoteKey" "" ($d | default dict)) }}
+                      {{- if and (ne $rk "") (not (has $rk $pushNames)) }}{{- $pushNames = append $pushNames $rk }}{{- end }}
+                    {{- end }}
+                  {{- end }}
+                  {{- $_ := set $pushScopes (printf "%s|%s|%s" $tenancyNs $identity ($identity | sha256sum | trunc 10)) $pushNames }}
+                  {{- $_ := set $nsScopes (printf "%s|%s|%s|%s" $tenancyNs $identity ($identity | sha256sum | trunc 10) $clusterShared) $scopeNames }}
+                  {{- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $scopeCfg) }}
+                  {{- $es = ($es | default dict) }}
+                  {{- $extraNs := (index $es "remoteNamespace" | default "") }}
+                  {{- if ne $extraNs "" }}
+                  {{- $_ := set $farScopes (printf "%s|%s|%s" $tenancyNs $identity $extraNs) true }}
+                  {{- end }}
+                  {{- end }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+            ##### Wire the CA + per-namespace RBAC only when at least one eligible cluster exists. Nested #####
+            ##### INSIDE the mode guard above so cert/CA wiring can NEVER fire outside the external modes, #####
+            ##### no matter how $eligible is later initialized — here it is purely a non-empty check. #####
+            {{- if $eligible }}
+              ##### WIRE THE EXTERNAL CA INTO THE HUB APISERVER clientCA (additive; operator signers stay trusted). #####
+              ##### The bundle checks append to $errors; the wiring objects below emit ONLY when $errors stays empty. #####
+              {{- if eq $extCAName "" }}
+                {{- $errors = append $errors "[spoke] config.eso.hubBootstrap.externalCertAuthority.caTrustBundle.name (or values hubBootstrap.externalCertAuthority.caTrustBundle.name) is required in externalCA / externalCAReuseServingCert mode" }}
+              {{- end }}
+              {{- $extBundle := "" }}
+              {{- if not $errors }}
+                {{- $extBundle = (fromConfigMap $extCANamespace $extCAName $extCAKey) }}
+                {{- if eq $extBundle "" }}
+                  {{- $errors = append $errors (printf "[spoke] external CA bundle ConfigMap %s/%s key %q not found or empty — provide the shared external CA the hub apiserver should trust" $extCANamespace $extCAName $extCAKey) }}
+                {{- end }}
+              {{- end }}
+              {{- if not $errors }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: hub-bootstrap-client-ca
+                namespace: openshift-config
+              data:
+                ca-bundle.crt: |
+                  {{ $extBundle | autoindent }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: config.openshift.io/v1
+              kind: APIServer
+              metadata:
+                name: cluster
+              spec:
+                clientCA:
+                  name: hub-bootstrap-client-ca
+              ##### PER OWNING NAMESPACE: one shared reader Role + ONE RoleBinding whose subjects are every #####
+              ##### owned cluster's identity. No Certificate is minted here — the spoke presents its own / its #####
+              ##### serving cert; the hub only trusts that identity (CA bundle above) and grants it Secret read. #####
+              ##### RBAC lands in each cluster's OWN owning namespace (where its deployment's store reads Secrets). #####
+              ##### The RoleBinding is mustonlyhave: its subjects are pinned to EXACTLY the current owners, so a #####
+              ##### cluster that moves to another tenancy namespace is dropped from this binding (no stale access). #####
+              ##### Both objects carry an autoshift.io/secret-reader-* label; the cleanup sweep below lists them #####
+              ##### and deletes any whose namespace is no longer a key in $nsIdentities. The hub-global clientCA / #####
+              ##### APIServer wiring is deliberately NOT labelled (different lifecycle; not in a tenancy namespace). #####
+              ##### ONE Role + RoleBinding PER CLUSTER, scoped by resourceNames to the hub Secrets that cluster #####
+              ##### declares — see the selfSigned policy for why a shared namespace-wide Role is unsafe. #####
+              {{- $expectRBAC := dict }}
+              {{- $sharedFanout := dict }}
+              {{- $rollbackNs := dict }}
+              {{- range $scopeKey, $scopeNames := $nsScopes }}
+              {{- $parts := (splitList "|" $scopeKey) }}
+              {{- $ownerNs := (index $parts 0) }}
+              {{- $id := (index $parts 1) }}
+              {{- $seg := (index $parts 2) }}
+              {{- $sharedNs := (index $parts 3) }}
+              {{- if eq $sharedNs "" }}{{- $sharedNs = $ownerNs }}{{- end }}
+              {{- if ne $sharedNs $ownerNs }}
+              {{- $roleName := (printf "%s-%s" "hub-bootstrap-reader" $seg) }}
+              {{- $_ := set $expectRBAC (printf "%s/%s" $ownerNs $roleName) true }}
+              {{- $fan := (index $sharedFanout $sharedNs | default list) }}
+              {{- if not (has $id $fan) }}{{- $fan = append $fan $id }}{{- end }}
+              {{- $_ := set $sharedFanout $sharedNs $fan }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: Role
+              metadata:
+                name: {{ $roleName }}
+                namespace: {{ $ownerNs }}
+                labels:
+                  autoshift.io/secret-reader-role: hub-bootstrap
+              rules:
+                {{- if $scopeNames }}
+                - apiGroups: [""]
+                  resources: ["secrets"]
+                  resourceNames: {{ $scopeNames | toRawJson }}
+                  verbs: ["get"]
+                {{- else }}
+                []
+                {{- end }}
+          - complianceType: mustonlyhave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: RoleBinding
+              metadata:
+                name: {{ $roleName }}
+                namespace: {{ $ownerNs }}
+                labels:
+                  autoshift.io/secret-reader-rolebinding: hub-bootstrap
+              roleRef:
+                apiGroup: rbac.authorization.k8s.io
+                kind: Role
+                name: {{ $roleName }}
+              subjects:
+                - kind: User
+                  name: {{ $id }}
+                  apiGroup: rbac.authorization.k8s.io
+              {{- else }}
+              {{- $rbCNs := (index $rollbackNs $ownerNs | default list) }}
+              {{- if not (has $id $rbCNs) }}{{- $rbCNs = append $rbCNs $id }}{{- end }}
+              {{- $_ := set $rollbackNs $ownerNs $rbCNs }}
+              {{- end }}
+              {{- end }}
+              {{- range $farKey, $_ := $farScopes }}
+              {{- $farParts := (splitList "|" $farKey) }}
+              {{- $farCN := (index $farParts 1) }}
+              {{- $farNsKey := (index $farParts 2) }}
+              {{- $farFan := (index $sharedFanout $farNsKey | default list) }}
+              {{- if not (has $farCN $farFan) }}{{- $farFan = append $farFan $farCN }}{{- end }}
+              {{- $_ := set $sharedFanout $farNsKey $farFan }}
+              {{- end }}
+              {{- range $sns, $cns := $sharedFanout }}
+              {{- $_ := set $expectRBAC (printf "%s/%s" $sns "hub-bootstrap-reader") true }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: Role
+              metadata:
+                name: hub-bootstrap-reader
+                namespace: {{ $sns }}
+                labels:
+                  autoshift.io/secret-reader-role: hub-bootstrap
+              rules:
+                - apiGroups: [""]
+                  resources: ["secrets"]
+                  verbs: ["get", "list", "watch"]
+          - complianceType: mustonlyhave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: RoleBinding
+              metadata:
+                name: hub-bootstrap-reader
+                namespace: {{ $sns }}
+                labels:
+                  autoshift.io/secret-reader-rolebinding: hub-bootstrap
+              roleRef:
+                apiGroup: rbac.authorization.k8s.io
+                kind: Role
+                name: hub-bootstrap-reader
+              subjects:
+                {{- range $id := $cns }}
+                - kind: User
+                  name: {{ $id }}
+                  apiGroup: rbac.authorization.k8s.io
+                {{- end }}
+              {{- end }}
+              {{- range $ownerNs, $cns := $rollbackNs }}
+              {{- $_ := set $expectRBAC (printf "%s/%s" $ownerNs "hub-bootstrap-reader") true }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: Role
+              metadata:
+                name: hub-bootstrap-reader
+                namespace: {{ $ownerNs }}
+                labels:
+                  autoshift.io/secret-reader-role: hub-bootstrap
+              rules:
+                - apiGroups: [""]
+                  resources: ["secrets"]
+                  verbs: ["get", "list", "watch"]
+          - complianceType: mustonlyhave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: RoleBinding
+              metadata:
+                name: hub-bootstrap-reader
+                namespace: {{ $ownerNs }}
+                labels:
+                  autoshift.io/secret-reader-rolebinding: hub-bootstrap
+              roleRef:
+                apiGroup: rbac.authorization.k8s.io
+                kind: Role
+                name: hub-bootstrap-reader
+              subjects:
+                {{- range $id := $cns }}
+                - kind: User
+                  name: {{ $id }}
+                  apiGroup: rbac.authorization.k8s.io
+                {{- end }}
+              {{- end }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+          {{- if ne $writebackNs "" }}
+          {{- range $pushKey, $pushNames := $pushScopes }}
+            {{- if gt (len $pushNames) 0 }}
+            {{- $pp := (splitList "|" $pushKey) }}
+            {{- $pIdent := (index $pp 1) }}
+            {{- $pSeg := (index $pp 2) }}
+            {{- $wbRole := (printf "%s-%s" "hub-bootstrap-writeback" $pSeg) }}
+            {{- $_ := set $expectRBAC (printf "%s/%s" $writebackNs $wbRole) true }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: Role
+              metadata:
+                name: {{ $wbRole }}
+                namespace: {{ $writebackNs }}
+                labels:
+                  autoshift.io/secret-reader-role: hub-bootstrap
+              rules:
+                - apiGroups: [""]
+                  resources: ["secrets"]
+                  verbs: ["create"]
+                - apiGroups: [""]
+                  resources: ["secrets"]
+                  resourceNames: {{ $pushNames | toRawJson }}
+                  verbs: ["get", "update", "patch"]
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: RoleBinding
+              metadata:
+                name: {{ $wbRole }}
+                namespace: {{ $writebackNs }}
+                labels:
+                  autoshift.io/secret-reader-rolebinding: hub-bootstrap
+              roleRef:
+                apiGroup: rbac.authorization.k8s.io
+                kind: Role
+                name: {{ $wbRole }}
+              subjects:
+                - kind: User
+                  name: {{ $pIdent }}
+                  apiGroup: rbac.authorization.k8s.io
+            {{- end }}
+          {{- end }}
+          {{- end }}
+          ##### TEARDOWN (explicit config.eso.hubBootstrap.teardown): unwire the hub apiserver clientCA and #####
+          ##### remove the shared clientCA ConfigMap. Ordered: the APIServer pointer is emptied BEFORE the #####
+          ##### ConfigMap is deleted so the apiserver operator never sees a dangling reference. Emitted by BOTH #####
+          ##### this policy and the selfSigned wire companion (identical objects — idempotent), so teardown #####
+          ##### converges regardless of which mode was active. Unsetting clientCA is the documented disruptive #####
+          ##### kube-apiserver rollout. #####
+          {{- if eq $teardown "1" }}
+          - complianceType: musthave
+            objectDefinition:
+              apiVersion: config.openshift.io/v1
+              kind: APIServer
+              metadata:
+                name: cluster
+              spec:
+                clientCA:
+                  name: ""
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: hub-bootstrap-client-ca
+                namespace: openshift-config
+          {{- end }}
+          ##### CLEANUP (orphaned reader RBAC): a reader RoleBinding or Role this policy labelled whose namespace #####
+          ##### no longer owns a cluster (not a key in $nsIdentities THIS evaluation) is stale — emit a mustNotHave #####
+          ##### so ACM deletes it. Each kind is swept independently by its OWN label, so a half-deleted pair (Role #####
+          ##### without binding or vice versa) still converges. Gated on the SAME modes as the enumerate loop above: #####
+          ##### the inactive companion policy has an EMPTY $nsIdentities, so without this gate it would delete #####
+          ##### every labelled object — including the active policy's. Runs when at least one cluster is #####
+          ##### eligible, or when nothing is pending (empty fleet / full decommission). NOT when $errors is #####
+          ##### non-empty (hard derivation error can drop a live cluster from $nsIdentities). NOT when every #####
+          ##### owned cluster is only pending (would wipe all labelled RBAC with an empty $expectRBAC). #####
+          ##### On teardown, mode-independent: everything labelled is stale. #####
+          {{- if and (or (eq $teardown "1") (and (or (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) (or $eligible (not $pending)))) }}
+            {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
+              {{- $rbLabels := (dig "metadata" "labels" (dict) $rb) }}
+              {{- if hasKey $rbLabels "autoshift.io/secret-reader-rolebinding" }}
+                {{- $rbNs := (dig "metadata" "namespace" "" $rb) }}
+                {{- if not (hasKey $expectRBAC (printf "%s/%s" $rbNs (dig "metadata" "name" "" $rb))) }}
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: RoleBinding
+              metadata:
+                name: {{ (dig "metadata" "name" "" $rb) }}
+                namespace: {{ $rbNs }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+            {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "").items | default list) }}
+              {{- $roleLabels := (dig "metadata" "labels" (dict) $role) }}
+              {{- if hasKey $roleLabels "autoshift.io/secret-reader-role" }}
+                {{- $roleNs := (dig "metadata" "namespace" "" $role) }}
+                {{- if not (hasKey $expectRBAC (printf "%s/%s" $roleNs (dig "metadata" "name" "" $role))) }}
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: Role
+              metadata:
+                name: {{ (dig "metadata" "name" "" $role) }}
+                namespace: {{ $roleNs }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+          ##### SURFACE precondition results as DATA (no fail): the helper writes the eso-boot-clientca-ext-status #####
+          ##### ConfigMap (full list) when $errors is non-empty and mustnothave-clears it when empty. The companion #####
+          ##### inform gate CP turns that ConfigMap's presence into this Policy's compliance for dependents. #####
+          {{- if $errors }}
+          ##### PRECONDITION REPORT (replaces fail): full detail in a ConfigMap. ACM emits its own compliance #####
+          ##### Events, so this carries the DETAIL only; the inform gate CP turns its presence into NonCompliant. #####
+          - complianceType: mustonlyhave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: eso-boot-clientca-ext-status
+                namespace: open-cluster-management-agent-addon
+                labels:
+                  autoshift.io/eso-boot-status: "true"
+                  autoshift.io/eso-boot-policy: eso-boot-clientca-ext
+              data:
+                policy: eso-boot-clientca-ext
+                errorCount: {{ $errors | len | quote }}
+                errors: |
+                  {{- range $e := $errors }}
+                  - {{ $e }}
+                  {{- end }}
+          {{- else }}
+          ##### No precondition errors: clear any stale status ConfigMap so the signal self-heals. #####
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: eso-boot-clientca-ext-status
+                namespace: open-cluster-management-agent-addon
+          {{- end }}
+          ##### Pending (not-ready) clusters are informational only — a separate CM so the inform gate #####
+          ##### (eso-boot-clientca-ext-status) stays clear and dependents are not blocked. #####
+          {{- if $pending }}
+          - complianceType: mustonlyhave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: eso-boot-clientca-ext-pending
+                namespace: open-cluster-management-agent-addon
+                labels:
+                  autoshift.io/eso-boot-pending: "true"
+                  autoshift.io/eso-boot-policy: eso-boot-clientca-ext
+              data:
+                policy: eso-boot-clientca-ext
+                pendingCount: {{ $pending | len | quote }}
+                pending: |
+                  {{- range $p := $pending }}
+                  - {{ $p }}
+                  {{- end }}
+          {{- else }}
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: eso-boot-clientca-ext-pending
+                namespace: open-cluster-management-agent-addon
+          {{- end }}
+  {{hub- else hub}}
+  ##### debugRender OFF: clear any stale preview ConfigMap left by a previous debug run #####
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-ext-debug-render
+        namespace: ${POLICY_NAMESPACE}
+  {{hub- if not $readinessOnly hub}}
+  ##### DERIVE (hub): load THIS cluster's rendered config + its hubBootstrap mode/cert/external-CA settings #####
+  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
+  {{hub- $writebackNs := "eso-writeback" hub}}
+  {{hub- if hasKey $hubBootstrap "writebackNamespace" hub}}{{hub- $writebackNs = (printf "%v" (index $hubBootstrap "writebackNamespace")) hub}}{{hub- end hub}}
+  {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
+  ##### teardown: EXPLICIT opt-in decommission flag — a positive flag, never inferred from config #####
+  ##### absence, so a transient rendered-config read miss can never trigger a teardown. #####
+  {{hub- $teardown := (dig "teardown" false $hubBootstrap) hub}}
+  {{hub- $clientIdentity := (dig "clientIdentity" (dict) $hubBootstrap) hub}}
+  {{hub- $certCNPrefix := (index $clientIdentity "certCNPrefix" | default "eso-client") hub}}
+  {{hub- $certBaseDomain := (index $clientIdentity "baseDomain" | default "") hub}}
+  {{hub- $extCA := (dig "externalCertAuthority" "caTrustBundle" (dict) $hubBootstrap) hub}}
+  {{hub- $extCANamespace := (index $extCA "namespace" | default "openshift-config") hub}}
+  {{hub- $extCAName := (index $extCA "name" | default "") hub}}
+  {{hub- $extCAKey := (index $extCA "key" | default "ca-bundle.crt") hub}}
+  ##### BRIDGE the derived settings to the runtime side #####
+  {{- $mode := `{{hub $mode hub}}` }}
+  {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
+          {{- $writebackNs := `{{hub $writebackNs hub}}` }}
+  ##### Collect precondition problems into $errors (no `fail`, which buries the reason under the whole #####
+  ##### policy string); surfaced via the status ConfigMap + inform gate below. #####
+  ##### $pending holds per-cluster "not ready yet" skips (missing apiserver URL / clusterClaim). Those #####
+  ##### clusters are omitted from $eligible without blocking CA/RBAC for ready clusters. #####
+  {{- $errors := list }}
+  {{- $pending := list }}
+  ##### Reject an unknown mode (a typo'd mode would otherwise silently no-op this policy AND the selfSigned #####
+  ##### companion, leaving the hub apiserver with no clientCA wired for any cluster). Skipped on teardown: #####
+  ##### the sweeps below are mode-independent then, and a mode typo must not block decommissioning. #####
+  {{- if and (ne $teardown "1") (ne $mode "selfSigned") (ne $mode "externalCA") (ne $mode "externalCAReuseServingCert") }}
+    {{- $errors = append $errors (printf "[spoke] invalid config.eso.hubBootstrap.mode %q (or values hubBootstrap.mode) — must be one of: selfSigned, externalCA, externalCAReuseServingCert" $mode) }}
+  {{- end }}
+  {{- $certCNPrefix := `{{hub $certCNPrefix hub}}` }}
+  {{- $certBaseDomain := `{{hub $certBaseDomain hub}}` }}
+  {{- $extCANamespace := `{{hub $extCANamespace hub}}` }}
+  {{- $extCAName := `{{hub $extCAName hub}}` }}
+  {{- $extCAKey := `{{hub $extCAKey hub}}` }}
+  ##### RUNTIME (on the hub itself): build the eligible set ONLY in the two external modes. #####
+  ##### selfSigned is owned by policy ...-boot-clientca-self, so leave $eligible empty here. #####
+  ##### Identity per cluster = derived CN (externalCA) OR the registered apiserver host (reuse mode). #####
+  {{- $eligible := list }}
+  {{- $nsIdentities := dict }}
+  {{- $nsScopes := dict }}
+  {{- $farScopes := dict }}
+  {{- $pushScopes := dict }}
+  {{- $expectRBAC := dict }}
+  {{- $seenIds := dict }}
+  ##### On teardown, skip enumeration entirely: $eligible/$nsIdentities stay empty, so the wiring never #####
+  ##### fires and the RBAC sweep below treats ALL labelled objects as stale. #####
+  {{- if and (or (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (ne $teardown "1") }}
+    {{- range $mc := ((lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "").items | default list) }}
+      {{- $mcName := $mc.metadata.name }}
+      {{- $tenancyNs := (dig "metadata" "labels" "autoshift.io/owning-namespace" "" $mc) }}
+      {{- if ne $tenancyNs "" }}
+        ##### Per cluster: hard config problems go into $errors (block CA/RBAC for everyone). Not-ready #####
+        ##### clusters (no apiserver URL / clusterClaim yet) go into $pending and are skipped only for #####
+        ##### that cluster so a failed or in-progress install cannot stall every other owned cluster. #####
+        ##### Each derivation step is guarded on $clusterOk so a crash-prone index never runs after a failure. #####
+        {{- $identity := "" }}
+        {{- $clusterOk := true }}
+        {{- if eq $mode "externalCA" }}
+          ##### externalCA: CN = <prefix>.<clusterTrunc>.<baseDomain>, identical to the selfSigned derivation #####
+          {{- if eq $certBaseDomain "" }}
+            {{- $errors = append $errors "[spoke] config.eso.hubBootstrap.clientIdentity.baseDomain (or values hubBootstrap.clientIdentity.baseDomain) is required in externalCA mode (the spoke derives the SAME CN, so the hub RBAC must match)" }}
+            {{- $clusterOk = false }}
+          {{- end }}
+          ##### CN budget is externalCA-only: the reuse mode discovers its identity from the apiserver #####
+          ##### host and mints no cert, so there is no CN to size/truncate there. #####
+          {{- $cnBudget := (sub 61 (add (len $certCNPrefix) (len $certBaseDomain))) }}
+          {{- if and $clusterOk (lt $cnBudget 1) }}
+            {{- $errors = append $errors (printf "[spoke] hub-bootstrap CN budget exhausted: prefix %q + baseDomain %q leave no room for the cluster name (combined length must be <= 61); shorten the prefix or baseDomain" $certCNPrefix $certBaseDomain) }}
+            {{- $clusterOk = false }}
+          {{- end }}
+          ##### $clusterSeg = the cluster's DNS identity: the FULL apiserver host minus the leading "api." #####
+          ##### label (apiserverurl.openshift.io clusterClaim, api.<cluster>.<domain> -> <cluster>.<domain>). #####
+          ##### NOT $mcName — self-managed hubs are ALL named "local-cluster", which would collide into one #####
+          ##### ambiguous CN under the shared external CA. And NOT just the first host label — two clusters #####
+          ##### installed under the same DNS cluster name in different zones (api.ocp.a.com / api.ocp.b.com) #####
+          ##### collide on the label alone; the rest of the host is what disambiguates them. The clusterClaim #####
+          ##### value is synced onto the hub's ManagedCluster.status.clusterClaims. The spoke store policy #####
+          ##### derives the SAME way, so its minted CN matches this RBAC subject. #####
+          {{- $apiUrl := "" }}
+          {{- if $clusterOk }}
+            {{- range $claim := (dig "status" "clusterClaims" (list) $mc) }}
+              {{- if eq (dig "name" "" $claim) "apiserverurl.openshift.io" }}{{- $apiUrl = (dig "value" "" $claim) }}{{- end }}
+            {{- end }}
+            {{- if eq $apiUrl "" }}
+              {{- $pending = append $pending (printf "[spoke] ManagedCluster %q has no apiserverurl.openshift.io clusterClaim yet — skipped until the cluster registers (externalCA client cert CN)" $mcName) }}
+              {{- $clusterOk = false }}
+            {{- end }}
+          {{- end }}
+          {{- if $clusterOk }}
+            {{- $hostLabels := (splitList "." (index (splitList ":" (replace "https://" "" $apiUrl)) 0)) }}
+            {{- if lt (len $hostLabels) 2 }}
+              {{- $pending = append $pending (printf "[spoke] ManagedCluster %q apiserver URL %q is not of the form https://api.<cluster>.<base> — skipped until a usable URL is registered" $mcName $apiUrl) }}
+              {{- $clusterOk = false }}
+            {{- else }}
+              {{- $clusterSeg := (join "." (slice $hostLabels 1)) }}
+              ##### If the derived name already ends in ".<baseDomain>" (the usual case: baseDomain set to the #####
+              ##### clusters' real DNS base), strip that suffix from the CN's cluster segment — the CN printf #####
+              ##### below re-appends baseDomain, so without the strip it would appear twice. No trimSuffix in #####
+              ##### ACM templates, so cut by length with substr. #####
+              {{- if hasSuffix (printf ".%s" $certBaseDomain) $clusterSeg }}{{- $clusterSeg = (substr 0 (toInt (sub (len $clusterSeg) (add (len $certBaseDomain) 1))) $clusterSeg) }}{{- end }}
+              ##### substr needs int args; ACM math yields int64, so convert with toInt (sprig slice rejects strings). #####
+              ##### After a mid-label cut, trim trailing "."/"-" so the CN never carries an empty/invalid DNS label. #####
+              {{- if gt (len $clusterSeg) $cnBudget }}{{- $clusterSeg = (trimAll ".-" (substr 0 (toInt $cnBudget) $clusterSeg)) }}{{- end }}
+              {{- $identity = (printf "%s.%s.%s" $certCNPrefix $clusterSeg $certBaseDomain) }}
+            {{- end }}
+          {{- end }}
+        {{- else if eq $mode "externalCAReuseServingCert" }}
+          ##### externalCAReuseServingCert: identity = host of the cluster's registered apiserver URL. #####
+          ##### No urlParse in ACM templates, so split scheme//host:port/path with splitList + index. #####
+          {{- $clientConfigs := (dig "spec" "managedClusterClientConfigs" (list) $mc) }}
+          {{- if not $clientConfigs }}
+            {{- $pending = append $pending (printf "[spoke] ManagedCluster %q has no spec.managedClusterClientConfigs[].url yet — skipped until the cluster registers (externalCAReuseServingCert identity)" $mcName) }}
+            {{- $clusterOk = false }}
+          {{- end }}
+          {{- if $clusterOk }}
+            {{- $url := (dig "url" "" (index $clientConfigs 0)) }}
+            {{- if eq $url "" }}
+              {{- $pending = append $pending (printf "[spoke] ManagedCluster %q managedClusterClientConfigs[0].url is empty — skipped until the cluster registers" $mcName) }}
+              {{- $clusterOk = false }}
+            {{- else }}
+              {{- $afterScheme := $url }}
+              {{- if contains "//" $url }}{{- $afterScheme = (index (splitList "//" $url) 1) }}{{- end }}
+              {{- $hostport := (index (splitList "/" $afterScheme) 0) }}
+              {{- $identity = (index (splitList ":" $hostport) 0) }}
+              {{- if eq $identity "" }}
+                {{- $pending = append $pending (printf "[spoke] could not derive apiserver host from ManagedCluster %q url %q — skipped until a usable URL is registered" $mcName $url) }}
+                {{- $clusterOk = false }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+        {{- if and $clusterOk (hasKey $seenIds $identity) }}
+          {{- $errors = append $errors (printf "[spoke] hub-bootstrap-external identity collision: clusters %q and %q both map to identity %q; rename a cluster or (externalCA) lengthen the CN budget" (index $seenIds $identity) $mcName $identity) }}
+          {{- $clusterOk = false }}
+        {{- end }}
+        ##### register + enqueue only a fully-valid cluster. Pending/not-ready clusters are skipped here #####
+        ##### without adding to $errors. Hard errors still block CA/RBAC via `not $errors` below. #####
+        {{- if $clusterOk }}
+          {{- $seenIds = set $seenIds $identity $mcName }}
+          {{- $eligible = append $eligible (dict "name" $mcName "id" $identity) }}
+          ##### group identities by owning namespace for the per-namespace reader Role + RoleBinding below #####
+          {{- $nsList := (index $nsIdentities $tenancyNs | default list) }}
+          {{- $nsList = append $nsList $identity }}
+          {{- $_ := set $nsIdentities $tenancyNs $nsList }}
+          {{- $scopeCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" $tenancyNs (printf "%s.rendered-config" $mcName)) | default dict) | fromYaml | default dict) }}
+          {{- $scopeNames := list }}
+          {{- range $si := (dig "eso" "secretStores" (list) $scopeCfg) }}
+            {{- $si = ($si | default dict) }}
+            {{- $st := dict }}
+            {{- if hasKey $si "clusterSecretStore" }}{{- $st = (index $si "clusterSecretStore" | default dict) }}{{- else if hasKey $si "secretStore" }}{{- $st = (index $si "secretStore" | default dict) }}{{- end }}
+            {{- range $c, $src := (dig "authSecretConfig" "sources" (dict) $st) }}
+              {{- $hsn := (index ($src | default dict) "hubSecretName" | default "") }}
+              {{- if and (ne $hsn "") (not (has $hsn $scopeNames)) }}{{- $scopeNames = append $scopeNames $hsn }}{{- end }}
+            {{- end }}
+          {{- end }}
+          {{- range $se := (dig "eso" "secrets" (list) $scopeCfg) }}
+            {{- $se = ($se | default dict) }}
+            {{- range $d := (index $se "data" | default list) }}
+              {{- $k := (dig "remoteRef" "key" "" ($d | default dict)) }}
+              {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
+            {{- end }}
+            {{- range $d := (index $se "dataFrom" | default list) }}
+              {{- $k := (dig "extract" "key" "" ($d | default dict)) }}
+              {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
+            {{- end }}
+            {{- if and (eq (len (index $se "data" | default list)) 0) (eq (len (index $se "dataFrom" | default list)) 0) }}
+              {{- $nm := (index $se "name" | default "") }}
+              {{- if and (ne $nm "") (not (has $nm $scopeNames)) }}{{- $scopeNames = append $scopeNames $nm }}{{- end }}
+            {{- end }}
+          {{- end }}
+          {{- range $se := (dig "eso" "externalSecrets" (list) $scopeCfg) }}
+            {{- $se = ($se | default dict) }}
+            {{- range $d := (index $se "data" | default list) }}
+              {{- $k := (dig "remoteRef" "key" "" ($d | default dict)) }}
+              {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
+            {{- end }}
+            {{- range $d := (index $se "dataFrom" | default list) }}
+              {{- $k := (dig "extract" "key" "" ($d | default dict)) }}
+              {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
+            {{- end }}
+            {{- if and (eq (len (index $se "data" | default list)) 0) (eq (len (index $se "dataFrom" | default list)) 0) }}
+              {{- $nm := (index $se "name" | default "") }}
+              {{- if and (ne $nm "") (not (has $nm $scopeNames)) }}{{- $scopeNames = append $scopeNames $nm }}{{- end }}
+            {{- end }}
+          {{- end }}
+          {{- $clusterShared := (dig "eso" "hubBootstrap" "sharedNamespace" "eso-shared" $scopeCfg) }}
+          {{- if eq $clusterShared "" }}{{- $clusterShared = $tenancyNs }}{{- end }}
+          {{- $pushNames := list }}
+                  {{- range $se := (dig "eso" "pushSecrets" (list) $scopeCfg) }}
+                    {{- $se = ($se | default dict) }}
+                    {{- $rn := (index $se "remoteKey" | default "") }}
+                    {{- if eq $rn "" }}{{- $rn = (index $se "name" | default "") }}{{- end }}
+                    {{- if and (ne $rn "") (not (has $rn $pushNames)) }}{{- $pushNames = append $pushNames $rn }}{{- end }}
+                    {{- range $d := (index $se "data" | default list) }}
+                      {{- $rk := (dig "match" "remoteRef" "remoteKey" "" ($d | default dict)) }}
+                      {{- if and (ne $rk "") (not (has $rk $pushNames)) }}{{- $pushNames = append $pushNames $rk }}{{- end }}
+                    {{- end }}
+                  {{- end }}
+                  {{- $_ := set $pushScopes (printf "%s|%s|%s" $tenancyNs $identity ($identity | sha256sum | trunc 10)) $pushNames }}
+                  {{- $_ := set $nsScopes (printf "%s|%s|%s|%s" $tenancyNs $identity ($identity | sha256sum | trunc 10) $clusterShared) $scopeNames }}
+                  {{- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $scopeCfg) }}
+                  {{- $es = ($es | default dict) }}
+                  {{- $extraNs := (index $es "remoteNamespace" | default "") }}
+                  {{- if ne $extraNs "" }}
+                  {{- $_ := set $farScopes (printf "%s|%s|%s" $tenancyNs $identity $extraNs) true }}
+                  {{- end }}
+                  {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    ##### Wire the CA + per-namespace RBAC only when at least one eligible cluster exists. Nested #####
+    ##### INSIDE the mode guard above so cert/CA wiring can NEVER fire outside the external modes, #####
+    ##### no matter how $eligible is later initialized — here it is purely a non-empty check. #####
+    {{- if $eligible }}
+      ##### WIRE THE EXTERNAL CA INTO THE HUB APISERVER clientCA (additive; operator signers stay trusted). #####
+      ##### The bundle checks append to $errors; the wiring objects below emit ONLY when $errors stays empty. #####
+      {{- if eq $extCAName "" }}
+        {{- $errors = append $errors "[spoke] config.eso.hubBootstrap.externalCertAuthority.caTrustBundle.name (or values hubBootstrap.externalCertAuthority.caTrustBundle.name) is required in externalCA / externalCAReuseServingCert mode" }}
+      {{- end }}
+      {{- $extBundle := "" }}
+      {{- if not $errors }}
+        {{- $extBundle = (fromConfigMap $extCANamespace $extCAName $extCAKey) }}
+        {{- if eq $extBundle "" }}
+          {{- $errors = append $errors (printf "[spoke] external CA bundle ConfigMap %s/%s key %q not found or empty — provide the shared external CA the hub apiserver should trust" $extCANamespace $extCAName $extCAKey) }}
+        {{- end }}
+      {{- end }}
+      {{- if not $errors }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: hub-bootstrap-client-ca
+        namespace: openshift-config
+      data:
+        ca-bundle.crt: |
+          {{ $extBundle | autoindent }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: config.openshift.io/v1
+      kind: APIServer
+      metadata:
+        name: cluster
+      spec:
+        clientCA:
+          name: hub-bootstrap-client-ca
+      ##### PER OWNING NAMESPACE: one shared reader Role + ONE RoleBinding whose subjects are every #####
+      ##### owned cluster's identity. No Certificate is minted here — the spoke presents its own / its #####
+      ##### serving cert; the hub only trusts that identity (CA bundle above) and grants it Secret read. #####
+      ##### RBAC lands in each cluster's OWN owning namespace (where its deployment's store reads Secrets). #####
+      ##### The RoleBinding is mustonlyhave: its subjects are pinned to EXACTLY the current owners, so a #####
+      ##### cluster that moves to another tenancy namespace is dropped from this binding (no stale access). #####
+      ##### Both objects carry an autoshift.io/secret-reader-* label; the cleanup sweep below lists them #####
+      ##### and deletes any whose namespace is no longer a key in $nsIdentities. The hub-global clientCA / #####
+      ##### APIServer wiring is deliberately NOT labelled (different lifecycle; not in a tenancy namespace). #####
+      {{- $sharedFanout := dict }}
+      {{- $rollbackNs := dict }}
+      {{- range $scopeKey, $scopeNames := $nsScopes }}
+      {{- $parts := (splitList "|" $scopeKey) }}
+      {{- $ownerNs := (index $parts 0) }}
+      {{- $id := (index $parts 1) }}
+      {{- $seg := (index $parts 2) }}
+      {{- $sharedNs := (index $parts 3) }}
+      {{- if eq $sharedNs "" }}{{- $sharedNs = $ownerNs }}{{- end }}
+      {{- if ne $sharedNs $ownerNs }}
+      {{- $roleName := (printf "%s-%s" "hub-bootstrap-reader" $seg) }}
+      {{- $_ := set $expectRBAC (printf "%s/%s" $ownerNs $roleName) true }}
+      {{- $fan := (index $sharedFanout $sharedNs | default list) }}
+      {{- if not (has $id $fan) }}{{- $fan = append $fan $id }}{{- end }}
+      {{- $_ := set $sharedFanout $sharedNs $fan }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: {{ $roleName }}
+        namespace: {{ $ownerNs }}
+        labels:
+          autoshift.io/secret-reader-role: hub-bootstrap
+      rules:
+        {{- if $scopeNames }}
+        - apiGroups: [""]
+          resources: ["secrets"]
+          resourceNames: {{ $scopeNames | toRawJson }}
+          verbs: ["get"]
+        {{- else }}
+        []
+        {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: {{ $roleName }}
+        namespace: {{ $ownerNs }}
+        labels:
+          autoshift.io/secret-reader-rolebinding: hub-bootstrap
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: {{ $roleName }}
+      subjects:
+        - kind: User
+          name: {{ $id }}
+          apiGroup: rbac.authorization.k8s.io
+      {{- else }}
+      {{- $rbCNs := (index $rollbackNs $ownerNs | default list) }}
+      {{- if not (has $id $rbCNs) }}{{- $rbCNs = append $rbCNs $id }}{{- end }}
+      {{- $_ := set $rollbackNs $ownerNs $rbCNs }}
+      {{- end }}
+      {{- end }}
+      {{- range $farKey, $_ := $farScopes }}
+      {{- $farParts := (splitList "|" $farKey) }}
+      {{- $farCN := (index $farParts 1) }}
+      {{- $farNsKey := (index $farParts 2) }}
+      {{- $farFan := (index $sharedFanout $farNsKey | default list) }}
+      {{- if not (has $farCN $farFan) }}{{- $farFan = append $farFan $farCN }}{{- end }}
+      {{- $_ := set $sharedFanout $farNsKey $farFan }}
+      {{- end }}
+      {{- range $sns, $cns := $sharedFanout }}
+      {{- $_ := set $expectRBAC (printf "%s/%s" $sns "hub-bootstrap-reader") true }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: hub-bootstrap-reader
+        namespace: {{ $sns }}
+        labels:
+          autoshift.io/secret-reader-role: hub-bootstrap
+      rules:
+        - apiGroups: [""]
+          resources: ["secrets"]
+          verbs: ["get", "list", "watch"]
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: hub-bootstrap-reader
+        namespace: {{ $sns }}
+        labels:
+          autoshift.io/secret-reader-rolebinding: hub-bootstrap
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: hub-bootstrap-reader
+      subjects:
+        {{- range $id := $cns }}
+        - kind: User
+          name: {{ $id }}
+          apiGroup: rbac.authorization.k8s.io
+        {{- end }}
+      {{- end }}
+      {{- range $ownerNs, $cns := $rollbackNs }}
+      {{- $_ := set $expectRBAC (printf "%s/%s" $ownerNs "hub-bootstrap-reader") true }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: hub-bootstrap-reader
+        namespace: {{ $ownerNs }}
+        labels:
+          autoshift.io/secret-reader-role: hub-bootstrap
+      rules:
+        - apiGroups: [""]
+          resources: ["secrets"]
+          verbs: ["get", "list", "watch"]
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: hub-bootstrap-reader
+        namespace: {{ $ownerNs }}
+        labels:
+          autoshift.io/secret-reader-rolebinding: hub-bootstrap
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: hub-bootstrap-reader
+      subjects:
+        {{- range $id := $cns }}
+        - kind: User
+          name: {{ $id }}
+          apiGroup: rbac.authorization.k8s.io
+        {{- end }}
+      {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- if ne $writebackNs "" }}
+  {{- range $pushKey, $pushNames := $pushScopes }}
+    {{- if gt (len $pushNames) 0 }}
+    {{- $pp := (splitList "|" $pushKey) }}
+    {{- $pIdent := (index $pp 1) }}
+    {{- $pSeg := (index $pp 2) }}
+    {{- $wbRole := (printf "%s-%s" "hub-bootstrap-writeback" $pSeg) }}
+    {{- $_ := set $expectRBAC (printf "%s/%s" $writebackNs $wbRole) true }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: {{ $wbRole }}
+        namespace: {{ $writebackNs }}
+        labels:
+          autoshift.io/secret-reader-role: hub-bootstrap
+      rules:
+        - apiGroups: [""]
+          resources: ["secrets"]
+          verbs: ["create"]
+        - apiGroups: [""]
+          resources: ["secrets"]
+          resourceNames: {{ $pushNames | toRawJson }}
+          verbs: ["get", "update", "patch"]
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: {{ $wbRole }}
+        namespace: {{ $writebackNs }}
+        labels:
+          autoshift.io/secret-reader-rolebinding: hub-bootstrap
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: {{ $wbRole }}
+      subjects:
+        - kind: User
+          name: {{ $pIdent }}
+          apiGroup: rbac.authorization.k8s.io
+    {{- end }}
+  {{- end }}
+  {{- end }}
+  ##### TEARDOWN (explicit config.eso.hubBootstrap.teardown): unwire the hub apiserver clientCA and #####
+  ##### remove the shared clientCA ConfigMap. Ordered: the APIServer pointer is emptied BEFORE the #####
+  ##### ConfigMap is deleted so the apiserver operator never sees a dangling reference. Emitted by BOTH #####
+  ##### this policy and the selfSigned wire companion (identical objects — idempotent), so teardown #####
+  ##### converges regardless of which mode was active. Unsetting clientCA is the documented disruptive #####
+  ##### kube-apiserver rollout. #####
+  {{- if eq $teardown "1" }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: config.openshift.io/v1
+      kind: APIServer
+      metadata:
+        name: cluster
+      spec:
+        clientCA:
+          name: ""
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: hub-bootstrap-client-ca
+        namespace: openshift-config
+  {{- end }}
+  ##### CLEANUP (orphaned reader RBAC): a reader RoleBinding or Role this policy labelled whose namespace #####
+  ##### no longer owns a cluster (not a key in $nsIdentities THIS evaluation) is stale — emit a mustNotHave #####
+  ##### so ACM deletes it. Each kind is swept independently by its OWN label, so a half-deleted pair (Role #####
+  ##### without binding or vice versa) still converges. Gated on the SAME modes as the enumerate loop above: #####
+  ##### the inactive companion policy has an EMPTY $nsIdentities, so without this gate it would delete #####
+  ##### every labelled object — including the active policy's. Runs when at least one cluster is #####
+  ##### eligible, or when nothing is pending (empty fleet / full decommission). NOT when $errors is #####
+  ##### non-empty (hard derivation error can drop a live cluster from $nsIdentities). NOT when every #####
+  ##### owned cluster is only pending (would wipe all labelled RBAC with an empty $expectRBAC). #####
+  ##### On teardown, mode-independent: everything labelled is stale. #####
+  {{- if and (or (eq $teardown "1") (and (or (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) (or $eligible (not $pending)))) }}
+    {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
+      {{- $rbLabels := (dig "metadata" "labels" (dict) $rb) }}
+      {{- if hasKey $rbLabels "autoshift.io/secret-reader-rolebinding" }}
+        {{- $rbNs := (dig "metadata" "namespace" "" $rb) }}
+        {{- if not (hasKey $expectRBAC (printf "%s/%s" $rbNs (dig "metadata" "name" "" $rb))) }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: {{ (dig "metadata" "name" "" $rb) }}
+        namespace: {{ $rbNs }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "").items | default list) }}
+      {{- $roleLabels := (dig "metadata" "labels" (dict) $role) }}
+      {{- if hasKey $roleLabels "autoshift.io/secret-reader-role" }}
+        {{- $roleNs := (dig "metadata" "namespace" "" $role) }}
+        {{- if not (hasKey $expectRBAC (printf "%s/%s" $roleNs (dig "metadata" "name" "" $role))) }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: {{ (dig "metadata" "name" "" $role) }}
+        namespace: {{ $roleNs }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  ##### SURFACE precondition results as DATA (no fail): the helper writes the eso-boot-clientca-ext-status #####
+  ##### ConfigMap (full list) when $errors is non-empty and mustnothave-clears it when empty. The companion #####
+  ##### inform gate CP turns that ConfigMap's presence into this Policy's compliance for dependents. #####
+  {{- if $errors }}
+  ##### PRECONDITION REPORT (replaces fail): full detail in a ConfigMap. ACM emits its own compliance #####
+  ##### Events, so this carries the DETAIL only; the inform gate CP turns its presence into NonCompliant. #####
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-ext-status
+        namespace: open-cluster-management-agent-addon
+        labels:
+          autoshift.io/eso-boot-status: "true"
+          autoshift.io/eso-boot-policy: eso-boot-clientca-ext
+      data:
+        policy: eso-boot-clientca-ext
+        errorCount: {{ $errors | len | quote }}
+        errors: |
+          {{- range $e := $errors }}
+          - {{ $e }}
+          {{- end }}
+  {{- else }}
+  ##### No precondition errors: clear any stale status ConfigMap so the signal self-heals. #####
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-ext-status
+        namespace: open-cluster-management-agent-addon
+  {{- end }}
+  ##### Pending (not-ready) clusters are informational only — a separate CM so the inform gate #####
+  ##### (eso-boot-clientca-ext-status) stays clear and dependents are not blocked. #####
+  {{- if $pending }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-ext-pending
+        namespace: open-cluster-management-agent-addon
+        labels:
+          autoshift.io/eso-boot-pending: "true"
+          autoshift.io/eso-boot-policy: eso-boot-clientca-ext
+      data:
+        policy: eso-boot-clientca-ext
+        pendingCount: {{ $pending | len | quote }}
+        pending: |
+          {{- range $p := $pending }}
+          - {{ $p }}
+          {{- end }}
+  {{- else }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-ext-pending
+        namespace: open-cluster-management-agent-addon
+  {{- end }}
+  {{hub- end hub}}
+  {{hub- end hub}}
