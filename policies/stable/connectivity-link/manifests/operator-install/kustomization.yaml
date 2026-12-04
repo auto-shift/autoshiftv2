@@ -43,10 +43,24 @@ helmCharts:
         # $vers is computed here and reused by `versions` below.
         # fromConfigMap fails the policy when the rendered-config ConfigMap is missing, rather
         # than discarding a configured version pin and letting the Automatic subscription
-        # upgrade past it. A config key that exists but carries no connectivity-link section
-        # stays valid: the empty dict falls through to label mode.
+        # upgrade past it. It runs before the lookup below: where the resolver caches calls, a
+        # lookup first would record the miss and fromConfigMap would then return "" instead of
+        # failing. A ConfigMap that exists without the config key fails too: fromConfigMap
+        # returns "" for a missing key (docs/policy-behavior.md), so the default below alone
+        # would silently fall back to label mode and drop the pin. The lookup + hasKey check
+        # fails instead, naming the ConfigMap and namespace. A config key that exists but is
+        # empty, or carries no connectivity-link section, stays valid: the empty dict falls
+        # through to label mode.
         startingCSV: |-
-          {{hub- $cfg := dig "connectivity-link" dict (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" | fromYaml) hub}}
+          {{hub- $name := (printf "%s.rendered-config" .ManagedClusterName) hub}}
+          {{hub- $raw := (fromConfigMap "${POLICY_NAMESPACE}" $name "config") hub}}
+          {{hub- $cm := (lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" $name) hub}}
+          {{hub- if $cm hub}}
+          {{hub- if not (hasKey (dig "data" dict $cm) "config") hub}}
+          {{hub- fail (printf "ConfigMap %s in %s has no config key, so the version pin is unknown" $name "${POLICY_NAMESPACE}") hub}}
+          {{hub- end hub}}
+          {{hub- end hub}}
+          {{hub- $cfg := dig "connectivity-link" dict ($raw | default "{}" | fromYaml) hub}}
           {{hub- $cfgVers := (dig "versions" (list) $cfg) hub}}
           {{hub- $isCfg := (not (empty $cfgVers)) hub}}
           {{hub- $labelVer := (index .ManagedClusterLabels "autoshift.io/connectivity-link-version" | default "") hub}}
