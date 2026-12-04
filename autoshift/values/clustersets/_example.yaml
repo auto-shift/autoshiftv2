@@ -1818,8 +1818,6 @@ hubClusterSets:
           # carries them.
           auth:
             type: 'kubernetes'
-            audiences:
-              - 'https://kubernetes.default.svc'
             # For auth.type jwt instead: issuerUrl is required, and groupsClaim and usernameClaim
             # default to groups and preferred_username. Commented out because one example cannot
             # hold both auth types; the jwt branch renders in the mcp-gateway-jwt scenario under
@@ -1827,6 +1825,8 @@ hubClusterSets:
             # issuerUrl: 'https://keycloak.apps.example.com/realms/mcp'
             # groupsClaim: 'groups'
             # usernameClaim: 'preferred_username'
+            audiences:
+              - 'https://kubernetes.default.svc'
           # Per-tool access from servers[].access. Needs auth.type kubernetes or jwt. Two
           # Secrets are created out of band from one ECDSA P-256 key pair, never from values:
           # <keySecretName> in the gateway namespace holds the public key under "key", and
