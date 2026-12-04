@@ -187,6 +187,14 @@ Service, and creates no route or registration. List the server under `config.mcp
 with its Service name and port; this policy adds an `HTTPRoute` with the hostname
 `<namespace>-<name>.mcp.local` and an `MCPServerRegistration`.
 
+The hostname escapes every hyphen in the namespace and in the name to a doubled hyphen, then joins
+the pair with the single hyphen that stands for the separator. A plain join would give
+`team-a/b` and `team/a-b` the same host, `team-a-b.mcp.local`; the escaping renders them as
+`team--a-b.mcp.local` and `team-a--b.mcp.local`, so no two servers share one, and the encoding
+reads back to the namespace and name. A server whose namespace and name contain no hyphen keeps
+the plain join as its host. A pair whose escaped label exceeds the 63 characters a DNS label
+allows, or a server listed twice in `servers`, fails the policy instead of rendering.
+
 To register a server by hand instead, add its namespace to `extraRouteNamespaces` so its route can
 attach. With tool authorization on, a server that is not in `servers` has no access entries, so
 its tools are neither listed nor callable.
@@ -208,7 +216,9 @@ client's tool call.
 The public `AuthPolicy` excludes `/.well-known/oauth-protected-resource`, which clients read
 before they have a token. Both `AuthPolicy` objects use `mustonlyhave`: under `musthave`, a changed
 `auth.type` would leave the old method beside the new one, and a request passes when any method
-succeeds.
+succeeds. The `MCPGatewayExtension` is `mustonlyhave` for the same reason: switching from `jwt`
+removes `oauthProtectedResource` from the live object instead of leaving the previous issuer
+advertised beside TokenReview authentication.
 
 ### TLS to Authorino
 

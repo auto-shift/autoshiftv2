@@ -214,7 +214,11 @@ object-templates-raw: |
             kind: Gateway
             name: {{hub $name hub}}
   # The only MCPGatewayExtension in its namespace: the controller rejects a second one.
-  - complianceType: musthave
+  # mustonlyhave, so a block whose condition turned off leaves the live object: under musthave,
+  # switching auth.type from jwt to kubernetes would keep oauthProtectedResource advertising the
+  # previous issuer beside TokenReview authentication, and turning toolAuthorization off would
+  # keep trustedHeadersKey pointing at a key pair the policy no longer asserts.
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: mcp.kuadrant.io/v1
       kind: MCPGatewayExtension
@@ -412,10 +416,22 @@ object-templates-raw: |
                   - predicate: |
                       'x-mcp-servername' in request.headers && 'x-mcp-toolname' in request.headers && request.headers['x-mcp-servername'] in {{hub $accessMap hub}} && {{hub $accessMap hub}}[request.headers['x-mcp-servername']].exists(e, request.headers['x-mcp-toolname'] in e.tools && (e.groups.exists(g, g in {{hub $celGroups hub}}) || {{hub $celUser hub}} in e.users))
   {{hub- end hub}}
+  # Each server route gets one host under *.mcp.local, built from the namespace and name. The
+  # pair cannot be joined plainly: team-a/b and team/a-b would both render team-a-b.mcp.local,
+  # two routes with one host, one listener and one path. Every hyphen in either part is doubled
+  # first, then the pair is joined with the single hyphen that stands for the "/", so the
+  # encoding is reversible and no two distinct pairs share a host. A server whose namespace and
+  # name hold no hyphen keeps the plain join as its host.
+  {{hub- $seenHosts := (list) hub}}
   {{hub- range $s := $servers hub}}
   {{hub- $sName := (dig "name" "" $s) hub}}
   {{hub- $sNs := (dig "namespace" "" $s) hub}}
   {{hub- $route := (printf "%s-mcp" $sName) hub}}
+  {{hub- $sLabel := (printf "%s-%s" (replace "-" "--" $sNs) (replace "-" "--" $sName)) hub}}
+  {{hub- if gt (len $sLabel) 63 hub}}{{hub fail (printf "mcp-gateway: server %s/%s: the escaped hostname label %s.mcp.local is longer than the 63 characters a DNS label allows" $sNs $sName $sLabel) hub}}{{hub- end hub}}
+  {{hub- $sHost := (printf "%s.mcp.local" $sLabel) hub}}
+  {{hub- if has $sHost $seenHosts hub}}{{hub fail (printf "mcp-gateway: server %s/%s appears more than once in config.mcpGateway.servers, so HTTPRoute %s would be rendered twice" $sNs $sName $route) hub}}{{hub- end hub}}
+  {{hub- $seenHosts = (append $seenHosts $sHost) hub}}
   # mustonlyhave: parentRefs and backendRefs are object lists. Under musthave, changing the
   # port would add a second backendRef beside the first and split traffic between them.
   # Every field the API server would default is written out, so the comparison is stable.
@@ -436,7 +452,7 @@ object-templates-raw: |
             namespace: {{hub $gwNs hub}}
             sectionName: mcp-internal
         hostnames:
-          - {{hub $sNs hub}}-{{hub $sName hub}}.mcp.local
+          - {{hub $sHost hub}}
         rules:
           - matches:
               - path:

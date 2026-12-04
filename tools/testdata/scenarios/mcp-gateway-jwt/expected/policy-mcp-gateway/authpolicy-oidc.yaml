@@ -1,0 +1,13 @@
+# The public AuthPolicy must authenticate with oidc from the configured issuer on the jwt path,
+# where the example profile renders a TokenReview.
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-gateway-mcp
+  namespace: openshift-ingress
+spec:
+  rules:
+    authentication:
+      oidc:
+        jwt:
+          issuerUrl: 'https://keycloak.apps.test-cluster.test.example.com/realms/mcp'
