@@ -39,7 +39,10 @@ object-templates-raw: |
           {{- $writebackNs := `{{hub $writebackNs hub}}` }}
           ##### Collect precondition problems into $errors (no `fail`, which buries the reason under the whole #####
           ##### policy string); surfaced via the status ConfigMap + inform gate below. #####
+          ##### $pending holds per-cluster "not ready yet" skips (missing apiserver URL / clusterClaim). Those #####
+          ##### clusters are omitted from $eligible without blocking CA/RBAC for ready clusters. #####
           {{- $errors := list }}
+          {{- $pending := list }}
           ##### Reject an unknown mode (a typo'd mode would otherwise silently no-op this policy AND the selfSigned #####
           ##### companion, leaving the hub apiserver with no clientCA wired for any cluster). Skipped on teardown: #####
           ##### the sweeps below are mode-independent then, and a mode typo must not block decommissioning. #####
@@ -70,9 +73,9 @@ object-templates-raw: |
               {{- $mcName := $mc.metadata.name }}
               {{- $tenancyNs := (dig "metadata" "labels" "autoshift.io/owning-namespace" "" $mc) }}
               {{- if ne $tenancyNs "" }}
-                ##### Per cluster: collect any problem into $errors WITHOUT aborting (so every bad cluster is reported #####
-                ##### at once) and only register a cluster that derives cleanly. $clusterOk tracks whether THIS cluster #####
-                ##### is usable; ANY error blocks the whole action below (all-or-nothing, as the previous `fail` did). #####
+                ##### Per cluster: hard config problems go into $errors (block CA/RBAC for everyone). Not-ready #####
+                ##### clusters (no apiserver URL / clusterClaim yet) go into $pending and are skipped only for #####
+                ##### that cluster so a failed or in-progress install cannot stall every other owned cluster. #####
                 ##### Each derivation step is guarded on $clusterOk so a crash-prone index never runs after a failure. #####
                 {{- $identity := "" }}
                 {{- $clusterOk := true }}
@@ -103,14 +106,14 @@ object-templates-raw: |
                       {{- if eq (dig "name" "" $claim) "apiserverurl.openshift.io" }}{{- $apiUrl = (dig "value" "" $claim) }}{{- end }}
                     {{- end }}
                     {{- if eq $apiUrl "" }}
-                      {{- $errors = append $errors (printf "[spoke] ManagedCluster %q has no apiserverurl.openshift.io clusterClaim — cannot derive its real cluster name for the externalCA client cert CN" $mcName) }}
+                      {{- $pending = append $pending (printf "[spoke] ManagedCluster %q has no apiserverurl.openshift.io clusterClaim yet — skipped until the cluster registers (externalCA client cert CN)" $mcName) }}
                       {{- $clusterOk = false }}
                     {{- end }}
                   {{- end }}
                   {{- if $clusterOk }}
                     {{- $hostLabels := (splitList "." (index (splitList ":" (replace "https://" "" $apiUrl)) 0)) }}
                     {{- if lt (len $hostLabels) 2 }}
-                      {{- $errors = append $errors (printf "[spoke] ManagedCluster %q apiserver URL %q is not of the form https://api.<cluster>.<base> — cannot derive the real cluster name" $mcName $apiUrl) }}
+                      {{- $pending = append $pending (printf "[spoke] ManagedCluster %q apiserver URL %q is not of the form https://api.<cluster>.<base> — skipped until a usable URL is registered" $mcName $apiUrl) }}
                       {{- $clusterOk = false }}
                     {{- else }}
                       {{- $clusterSeg := (join "." (slice $hostLabels 1)) }}
@@ -130,13 +133,13 @@ object-templates-raw: |
                   ##### No urlParse in ACM templates, so split scheme//host:port/path with splitList + index. #####
                   {{- $clientConfigs := (dig "spec" "managedClusterClientConfigs" (list) $mc) }}
                   {{- if not $clientConfigs }}
-                    {{- $errors = append $errors (printf "[spoke] ManagedCluster %q has no spec.managedClusterClientConfigs[].url — cannot derive the client identity for externalCAReuseServingCert mode" $mcName) }}
+                    {{- $pending = append $pending (printf "[spoke] ManagedCluster %q has no spec.managedClusterClientConfigs[].url yet — skipped until the cluster registers (externalCAReuseServingCert identity)" $mcName) }}
                     {{- $clusterOk = false }}
                   {{- end }}
                   {{- if $clusterOk }}
                     {{- $url := (dig "url" "" (index $clientConfigs 0)) }}
                     {{- if eq $url "" }}
-                      {{- $errors = append $errors (printf "[spoke] ManagedCluster %q managedClusterClientConfigs[0].url is empty" $mcName) }}
+                      {{- $pending = append $pending (printf "[spoke] ManagedCluster %q managedClusterClientConfigs[0].url is empty — skipped until the cluster registers" $mcName) }}
                       {{- $clusterOk = false }}
                     {{- else }}
                       {{- $afterScheme := $url }}
@@ -144,7 +147,7 @@ object-templates-raw: |
                       {{- $hostport := (index (splitList "/" $afterScheme) 0) }}
                       {{- $identity = (index (splitList ":" $hostport) 0) }}
                       {{- if eq $identity "" }}
-                        {{- $errors = append $errors (printf "[spoke] could not derive apiserver host from ManagedCluster %q url %q" $mcName $url) }}
+                        {{- $pending = append $pending (printf "[spoke] could not derive apiserver host from ManagedCluster %q url %q — skipped until a usable URL is registered" $mcName $url) }}
                         {{- $clusterOk = false }}
                       {{- end }}
                     {{- end }}
@@ -154,8 +157,8 @@ object-templates-raw: |
                   {{- $errors = append $errors (printf "[spoke] hub-bootstrap-external identity collision: clusters %q and %q both map to identity %q; rename a cluster or (externalCA) lengthen the CN budget" (index $seenIds $identity) $mcName $identity) }}
                   {{- $clusterOk = false }}
                 {{- end }}
-                ##### register + enqueue only a fully-valid cluster; an errored cluster is skipped and the action is #####
-                ##### blocked wholesale by `not $errors` below regardless. #####
+                ##### register + enqueue only a fully-valid cluster. Pending/not-ready clusters are skipped here #####
+                ##### without adding to $errors. Hard errors still block CA/RBAC via `not $errors` below. #####
                 {{- if $clusterOk }}
                   {{- $seenIds = set $seenIds $identity $mcName }}
                   {{- $eligible = append $eligible (dict "name" $mcName "id" $identity) }}
@@ -493,11 +496,12 @@ object-templates-raw: |
           ##### so ACM deletes it. Each kind is swept independently by its OWN label, so a half-deleted pair (Role #####
           ##### without binding or vice versa) still converges. Gated on the SAME modes as the enumerate loop above: #####
           ##### the inactive companion policy has an EMPTY $nsIdentities, so without this gate it would delete #####
-          ##### every labelled object — including the active policy's. Runs even when $eligible is empty (last #####
-          ##### cluster left), but NOT when $errors is non-empty: a derivation error can drop a live cluster from #####
-          ##### $nsIdentities, and deleting its RBAC on a transient error would revoke access — skip cleanup until #####
-          ##### the error clears. On teardown, mode-independent: everything labelled is stale. #####
-          {{- if and (or (eq $teardown "1") (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) }}
+          ##### every labelled object — including the active policy's. Runs when at least one cluster is #####
+          ##### eligible, or when nothing is pending (empty fleet / full decommission). NOT when $errors is #####
+          ##### non-empty (hard derivation error can drop a live cluster from $nsIdentities). NOT when every #####
+          ##### owned cluster is only pending (would wipe all labelled RBAC with an empty $expectRBAC). #####
+          ##### On teardown, mode-independent: everything labelled is stale. #####
+          {{- if and (or (eq $teardown "1") (and (or (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) (or $eligible (not $pending)))) }}
             {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
               {{- $rbLabels := (dig "metadata" "labels" (dict) $rb) }}
               {{- if hasKey $rbLabels "autoshift.io/secret-reader-rolebinding" }}
@@ -562,6 +566,35 @@ object-templates-raw: |
                 name: eso-boot-clientca-ext-status
                 namespace: open-cluster-management-agent-addon
           {{- end }}
+          ##### Pending (not-ready) clusters are informational only — a separate CM so the inform gate #####
+          ##### (eso-boot-clientca-ext-status) stays clear and dependents are not blocked. #####
+          {{- if $pending }}
+          - complianceType: mustonlyhave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: eso-boot-clientca-ext-pending
+                namespace: open-cluster-management-agent-addon
+                labels:
+                  autoshift.io/eso-boot-pending: "true"
+                  autoshift.io/eso-boot-policy: eso-boot-clientca-ext
+              data:
+                policy: eso-boot-clientca-ext
+                pendingCount: {{ $pending | len | quote }}
+                pending: |
+                  {{- range $p := $pending }}
+                  - {{ $p }}
+                  {{- end }}
+          {{- else }}
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: eso-boot-clientca-ext-pending
+                namespace: open-cluster-management-agent-addon
+          {{- end }}
   {{hub- else hub}}
   ##### debugRender OFF: clear any stale preview ConfigMap left by a previous debug run #####
   - complianceType: mustnothave
@@ -594,7 +627,10 @@ object-templates-raw: |
           {{- $writebackNs := `{{hub $writebackNs hub}}` }}
   ##### Collect precondition problems into $errors (no `fail`, which buries the reason under the whole #####
   ##### policy string); surfaced via the status ConfigMap + inform gate below. #####
+  ##### $pending holds per-cluster "not ready yet" skips (missing apiserver URL / clusterClaim). Those #####
+  ##### clusters are omitted from $eligible without blocking CA/RBAC for ready clusters. #####
   {{- $errors := list }}
+  {{- $pending := list }}
   ##### Reject an unknown mode (a typo'd mode would otherwise silently no-op this policy AND the selfSigned #####
   ##### companion, leaving the hub apiserver with no clientCA wired for any cluster). Skipped on teardown: #####
   ##### the sweeps below are mode-independent then, and a mode typo must not block decommissioning. #####
@@ -623,9 +659,9 @@ object-templates-raw: |
       {{- $mcName := $mc.metadata.name }}
       {{- $tenancyNs := (dig "metadata" "labels" "autoshift.io/owning-namespace" "" $mc) }}
       {{- if ne $tenancyNs "" }}
-        ##### Per cluster: collect any problem into $errors WITHOUT aborting (so every bad cluster is reported #####
-        ##### at once) and only register a cluster that derives cleanly. $clusterOk tracks whether THIS cluster #####
-        ##### is usable; ANY error blocks the whole action below (all-or-nothing, as the previous `fail` did). #####
+        ##### Per cluster: hard config problems go into $errors (block CA/RBAC for everyone). Not-ready #####
+        ##### clusters (no apiserver URL / clusterClaim yet) go into $pending and are skipped only for #####
+        ##### that cluster so a failed or in-progress install cannot stall every other owned cluster. #####
         ##### Each derivation step is guarded on $clusterOk so a crash-prone index never runs after a failure. #####
         {{- $identity := "" }}
         {{- $clusterOk := true }}
@@ -656,14 +692,14 @@ object-templates-raw: |
               {{- if eq (dig "name" "" $claim) "apiserverurl.openshift.io" }}{{- $apiUrl = (dig "value" "" $claim) }}{{- end }}
             {{- end }}
             {{- if eq $apiUrl "" }}
-              {{- $errors = append $errors (printf "[spoke] ManagedCluster %q has no apiserverurl.openshift.io clusterClaim — cannot derive its real cluster name for the externalCA client cert CN" $mcName) }}
+              {{- $pending = append $pending (printf "[spoke] ManagedCluster %q has no apiserverurl.openshift.io clusterClaim yet — skipped until the cluster registers (externalCA client cert CN)" $mcName) }}
               {{- $clusterOk = false }}
             {{- end }}
           {{- end }}
           {{- if $clusterOk }}
             {{- $hostLabels := (splitList "." (index (splitList ":" (replace "https://" "" $apiUrl)) 0)) }}
             {{- if lt (len $hostLabels) 2 }}
-              {{- $errors = append $errors (printf "[spoke] ManagedCluster %q apiserver URL %q is not of the form https://api.<cluster>.<base> — cannot derive the real cluster name" $mcName $apiUrl) }}
+              {{- $pending = append $pending (printf "[spoke] ManagedCluster %q apiserver URL %q is not of the form https://api.<cluster>.<base> — skipped until a usable URL is registered" $mcName $apiUrl) }}
               {{- $clusterOk = false }}
             {{- else }}
               {{- $clusterSeg := (join "." (slice $hostLabels 1)) }}
@@ -683,13 +719,13 @@ object-templates-raw: |
           ##### No urlParse in ACM templates, so split scheme//host:port/path with splitList + index. #####
           {{- $clientConfigs := (dig "spec" "managedClusterClientConfigs" (list) $mc) }}
           {{- if not $clientConfigs }}
-            {{- $errors = append $errors (printf "[spoke] ManagedCluster %q has no spec.managedClusterClientConfigs[].url — cannot derive the client identity for externalCAReuseServingCert mode" $mcName) }}
+            {{- $pending = append $pending (printf "[spoke] ManagedCluster %q has no spec.managedClusterClientConfigs[].url yet — skipped until the cluster registers (externalCAReuseServingCert identity)" $mcName) }}
             {{- $clusterOk = false }}
           {{- end }}
           {{- if $clusterOk }}
             {{- $url := (dig "url" "" (index $clientConfigs 0)) }}
             {{- if eq $url "" }}
-              {{- $errors = append $errors (printf "[spoke] ManagedCluster %q managedClusterClientConfigs[0].url is empty" $mcName) }}
+              {{- $pending = append $pending (printf "[spoke] ManagedCluster %q managedClusterClientConfigs[0].url is empty — skipped until the cluster registers" $mcName) }}
               {{- $clusterOk = false }}
             {{- else }}
               {{- $afterScheme := $url }}
@@ -697,7 +733,7 @@ object-templates-raw: |
               {{- $hostport := (index (splitList "/" $afterScheme) 0) }}
               {{- $identity = (index (splitList ":" $hostport) 0) }}
               {{- if eq $identity "" }}
-                {{- $errors = append $errors (printf "[spoke] could not derive apiserver host from ManagedCluster %q url %q" $mcName $url) }}
+                {{- $pending = append $pending (printf "[spoke] could not derive apiserver host from ManagedCluster %q url %q — skipped until a usable URL is registered" $mcName $url) }}
                 {{- $clusterOk = false }}
               {{- end }}
             {{- end }}
@@ -707,8 +743,8 @@ object-templates-raw: |
           {{- $errors = append $errors (printf "[spoke] hub-bootstrap-external identity collision: clusters %q and %q both map to identity %q; rename a cluster or (externalCA) lengthen the CN budget" (index $seenIds $identity) $mcName $identity) }}
           {{- $clusterOk = false }}
         {{- end }}
-        ##### register + enqueue only a fully-valid cluster; an errored cluster is skipped and the action is #####
-        ##### blocked wholesale by `not $errors` below regardless. #####
+        ##### register + enqueue only a fully-valid cluster. Pending/not-ready clusters are skipped here #####
+        ##### without adding to $errors. Hard errors still block CA/RBAC via `not $errors` below. #####
         {{- if $clusterOk }}
           {{- $seenIds = set $seenIds $identity $mcName }}
           {{- $eligible = append $eligible (dict "name" $mcName "id" $identity) }}
@@ -1038,11 +1074,12 @@ object-templates-raw: |
   ##### so ACM deletes it. Each kind is swept independently by its OWN label, so a half-deleted pair (Role #####
   ##### without binding or vice versa) still converges. Gated on the SAME modes as the enumerate loop above: #####
   ##### the inactive companion policy has an EMPTY $nsIdentities, so without this gate it would delete #####
-  ##### every labelled object — including the active policy's. Runs even when $eligible is empty (last #####
-  ##### cluster left), but NOT when $errors is non-empty: a derivation error can drop a live cluster from #####
-  ##### $nsIdentities, and deleting its RBAC on a transient error would revoke access — skip cleanup until #####
-  ##### the error clears. On teardown, mode-independent: everything labelled is stale. #####
-  {{- if and (or (eq $teardown "1") (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) }}
+  ##### every labelled object — including the active policy's. Runs when at least one cluster is #####
+  ##### eligible, or when nothing is pending (empty fleet / full decommission). NOT when $errors is #####
+  ##### non-empty (hard derivation error can drop a live cluster from $nsIdentities). NOT when every #####
+  ##### owned cluster is only pending (would wipe all labelled RBAC with an empty $expectRBAC). #####
+  ##### On teardown, mode-independent: everything labelled is stale. #####
+  {{- if and (or (eq $teardown "1") (and (or (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) (or $eligible (not $pending)))) }}
     {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
       {{- $rbLabels := (dig "metadata" "labels" (dict) $rb) }}
       {{- if hasKey $rbLabels "autoshift.io/secret-reader-rolebinding" }}
@@ -1105,6 +1142,35 @@ object-templates-raw: |
       kind: ConfigMap
       metadata:
         name: eso-boot-clientca-ext-status
+        namespace: open-cluster-management-agent-addon
+  {{- end }}
+  ##### Pending (not-ready) clusters are informational only — a separate CM so the inform gate #####
+  ##### (eso-boot-clientca-ext-status) stays clear and dependents are not blocked. #####
+  {{- if $pending }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-ext-pending
+        namespace: open-cluster-management-agent-addon
+        labels:
+          autoshift.io/eso-boot-pending: "true"
+          autoshift.io/eso-boot-policy: eso-boot-clientca-ext
+      data:
+        policy: eso-boot-clientca-ext
+        pendingCount: {{ $pending | len | quote }}
+        pending: |
+          {{- range $p := $pending }}
+          - {{ $p }}
+          {{- end }}
+  {{- else }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-clientca-ext-pending
         namespace: open-cluster-management-agent-addon
   {{- end }}
   {{hub- end hub}}

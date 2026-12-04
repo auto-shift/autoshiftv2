@@ -476,6 +476,50 @@ func TestHubBootstrap_ExternalCAReuseServingCert(t *testing.T) {
 	}
 }
 
+// A ManagedCluster that is owned but not yet registered (no managedClusterClientConfigs URL)
+// must be soft-skipped: reader RBAC for ready clusters still emits, and the inform gate status
+// ConfigMap is not raised for that pending cluster alone.
+func TestHubBootstrap_ExternalCAReuseServingCert_PendingClusterDoesNotBlockOthers(t *testing.T) {
+	raw := renderESOChart(t)
+	selected := selectPolicies(t, raw, map[string]bool{
+		trustExternalName: true,
+	})
+	seed := seedFor(t, map[string]interface{}{
+		"mode":      "externalCAReuseServingCert",
+		"hubServer": "https://api.hub.example.com:6443",
+		"externalCertAuthority": map[string]interface{}{
+			"caTrustBundle": map[string]interface{}{
+				"namespace": "openshift-config", "name": "external-shared-ca", "key": "ca-bundle.crt",
+			},
+		},
+	})
+	// Failed / in-progress install: owned by this deployment but no apiserver URL yet.
+	seed = append(seed, unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "cluster.open-cluster-management.io/v1",
+		"kind":       "ManagedCluster",
+		"metadata": map[string]interface{}{
+			"name":   "failed-install",
+			"labels": map[string]interface{}{"autoshift.io/owning-namespace": "policies-autoshift"},
+		},
+		"spec": map[string]interface{}{"hubAcceptsClient": true},
+	}})
+	out := resolveBoth(t, selected, seed)
+
+	if !strings.Contains(out, "name: hub-bootstrap-reader") {
+		t.Fatalf("pending cluster must not block reader RBAC for ready clusters; missing hub-bootstrap-reader in:\n%s", out)
+	}
+	if !strings.Contains(out, "eso-boot-clientca-ext-pending") {
+		t.Fatalf("expected eso-boot-clientca-ext-pending ConfigMap for the unregistered cluster; got:\n%s", out)
+	}
+	if !strings.Contains(out, "failed-install") || !strings.Contains(out, "skipped until the cluster registers") {
+		t.Errorf("pending ConfigMap should name failed-install as skipped until register")
+	}
+	// Hard-fail status CM is only for real config errors; pending-only must not raise it as errors.
+	if strings.Contains(out, "cannot derive the client identity for externalCAReuseServingCert mode") {
+		t.Errorf("unregistered cluster must be pending, not a hard $errors fail that blocks the policy")
+	}
+}
+
 // A cluster name longer than the CN budget must be truncated to the SAME segment on both sides:
 // the hub trust policy names the minted client secret <prefix>-client-<seg>, and the spoke copy
 // policy must derive the identical name to find and copy that secret. We seed the hub-minted secret

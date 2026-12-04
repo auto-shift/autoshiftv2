@@ -219,6 +219,13 @@ Walk the ladder **top-down**; first broken rung is the cause.
 oc get managedcluster $CLUSTER -o jsonpath='{.metadata.labels.autoshift\.io/owning-namespace}'
 # expect: $POLICY_NS         (empty/different -> cluster-labels policy hasn't labeled it; NO cert will ever mint)
 
+# If policy-eso-boot-clientca-ext is Compliant but THIS cluster has no reader RoleBinding yet:
+# a failed / in-progress install with no managedClusterClientConfigs[].url (reuseServingCert) or
+# no apiserverurl.openshift.io ClusterClaim (externalCA) is skipped, not a hard fail. Check:
+oc get cm eso-boot-clientca-ext-pending -n open-cluster-management-agent-addon -o yaml
+# Soft-skipped clusters appear under data.pending and join RBAC once the URL/claim exists.
+# Hard fails still use eso-boot-clientca-ext-status (NonCompliant gate).
+
 # rung 2 [hub] — client cert minted + Ready? (I4)
 oc get certificate $PREFIX-client-$CLUSTER -n $POLICY_NS -o jsonpath='{.status.conditions[?(@.type=="Ready")]}'
 # expect: status True        (missing -> R2 gates / clientca policy status CM; False -> R7)
