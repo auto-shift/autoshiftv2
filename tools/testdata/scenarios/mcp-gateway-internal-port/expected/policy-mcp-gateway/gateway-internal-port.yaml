@@ -1,0 +1,13 @@
+# Both listeners must follow internalPort to 8443, including the mcp-internal listener the
+# server routes attach to.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: mcp-gateway
+  namespace: openshift-ingress
+spec:
+  listeners:
+    - name: mcp
+      port: 8443
+    - name: mcp-internal
+      port: 8443

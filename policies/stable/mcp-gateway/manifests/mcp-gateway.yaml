@@ -15,8 +15,10 @@
 #                         HTTPRoute for /mcp on the public listener
 #   AuthPolicy <name>-mcp authentication on the public listener. With tool authorization, also
 #                         a signed x-authorized-tools header the broker filters tools/list by
-#   AuthPolicy            with tool authorization only: authentication and a per-tool check on
+#   AuthPolicy            with tool authorization: authentication and a per-tool check on
 #     <name>-tools        the internal listener, where tools/call is routed
+#   AuthPolicy            without tool authorization: authentication alone on the internal
+#     <name>-internal     listener, so its routes are never anonymous
 #   per server            an HTTPRoute on the internal listener and an MCPServerRegistration
 #   per virtual server    an MCPVirtualServer, a named subset of tools a client selects
 #
@@ -49,6 +51,15 @@ object-templates-raw: |
   {{hub- if not (or (eq $authType "none") (eq $authType "kubernetes") (eq $authType "jwt")) hub}}{{hub fail "mcp-gateway: config.mcpGateway.gateway.auth.type is required: none, kubernetes or jwt" hub}}{{hub- end hub}}
   {{hub- $issuer := (dig "auth" "issuerUrl" "" $gw) hub}}
   {{hub- if and (eq $authType "jwt") (not $issuer) hub}}{{hub fail "mcp-gateway: auth.type jwt needs auth.issuerUrl" hub}}{{hub- end hub}}
+  # The authentication rules every AuthPolicy on this gateway shares, so the public and internal
+  # listeners cannot authenticate differently. kubernetes: OpenShift user tokens and
+  # ServiceAccount tokens, through a TokenReview. jwt: oidc against the issuer.
+  {{hub- $authnRules := "" hub}}
+  {{hub- if eq $authType "kubernetes" hub}}
+  {{hub- $authnRules = (printf "kubernetes:\n  kubernetesTokenReview:\n    audiences: %s" (dig "auth" "audiences" (list "https://kubernetes.default.svc") $gw | toJson)) hub}}
+  {{hub- else if eq $authType "jwt" hub}}
+  {{hub- $authnRules = (printf "oidc:\n  jwt:\n    issuerUrl: %s" ($issuer | toJson)) hub}}
+  {{hub- end hub}}
   {{hub- $toolAuthz := (eq (printf "%v" (dig "toolAuthorization" "enabled" false $gw)) "true") hub}}
   {{hub- if and $toolAuthz (eq $authType "none") hub}}{{hub fail "mcp-gateway: toolAuthorization needs an identity, so auth.type cannot be none" hub}}{{hub- end hub}}
   {{hub- $keySecret := (dig "toolAuthorization" "keySecretName" "mcp-trusted-headers" $gw) hub}}
@@ -242,7 +253,7 @@ object-templates-raw: |
         {{hub- if eq $authType "jwt" hub}}
         oauthProtectedResource:
           authorizationServers:
-            - {{hub $issuer hub}}
+            - {{hub $issuer | toJson hub}}
         {{hub- end hub}}
         {{hub- if $toolAuthz hub}}
         # The public half of the key pair that signs x-authorized-tools. Created out of band,
@@ -329,16 +340,7 @@ object-templates-raw: |
         {{hub- end hub}}
         rules:
           authentication:
-            {{hub- if eq $authType "kubernetes" hub}}
-            # OpenShift user tokens and ServiceAccount tokens, through a TokenReview.
-            kubernetes:
-              kubernetesTokenReview:
-                audiences: {{hub (dig "auth" "audiences" (list "https://kubernetes.default.svc") $gw) | toJson hub}}
-            {{hub- else hub}}
-            oidc:
-              jwt:
-                issuerUrl: {{hub $issuer hub}}
-            {{hub- end hub}}
+            {{hub $authnRules | autoindent hub}}
           {{hub- if $toolAuthz hub}}
           # Which tools this identity may see, per server, from the access entries in config.
           # Every authenticated request is allowed here; the result only feeds the header below.
@@ -386,6 +388,32 @@ object-templates-raw: |
             {{hub- end hub}}
           {{hub- end hub}}
   {{hub- end hub}}
+  {{hub- if and (ne $authType "none") (not $toolAuthz) hub}}
+  # The server routes attach to the internal listener unconditionally, so with tool
+  # authorization off it would carry the server backends with no AuthPolicy at all: whoever can
+  # open a connection to the Gateway Service can reach a server by sending it a *.mcp.local
+  # Host header. This policy is the <name>-mcp authentication alone, on mcp-internal, with no
+  # when exemption and no tool check, so neither listener is ever anonymous on an authenticated
+  # gateway, however the two listeners share their port. With tool authorization on, the
+  # <name>-tools policy below authenticates and authorizes this listener instead, and only one
+  # AuthPolicy may target a listener section.
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: kuadrant.io/v1
+      kind: AuthPolicy
+      metadata:
+        name: {{hub $name hub}}-internal
+        namespace: {{hub $gwNs hub}}
+      spec:
+        targetRef:
+          group: gateway.networking.k8s.io
+          kind: Gateway
+          name: {{hub $name hub}}
+          sectionName: mcp-internal
+        rules:
+          authentication:
+            {{hub $authnRules | autoindent hub}}
+  {{hub- end hub}}
   {{hub- if $toolAuthz hub}}
   # tools/call is routed through the internal listener with the client's credentials and two
   # headers the router sets: x-mcp-servername (<namespace>/<registration name>) and
@@ -407,15 +435,7 @@ object-templates-raw: |
           sectionName: mcp-internal
         rules:
           authentication:
-            {{hub- if eq $authType "kubernetes" hub}}
-            kubernetes:
-              kubernetesTokenReview:
-                audiences: {{hub (dig "auth" "audiences" (list "https://kubernetes.default.svc") $gw) | toJson hub}}
-            {{hub- else hub}}
-            oidc:
-              jwt:
-                issuerUrl: {{hub $issuer hub}}
-            {{hub- end hub}}
+            {{hub $authnRules | autoindent hub}}
           authorization:
             tool-access:
               patternMatching:

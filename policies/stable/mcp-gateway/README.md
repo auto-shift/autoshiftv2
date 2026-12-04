@@ -152,7 +152,11 @@ One `Gateway`, `openshift-ingress/<name>`, with two plain-HTTP listeners on `int
 - `mcp`, with no hostname, is the authenticated endpoint. The MCP Gateway controller creates the
   HTTPRoute for `/mcp` on it, and the `<name>-mcp` `AuthPolicy` protects it.
 - `mcp-internal` carries the `*.mcp.local` hostnames that server routes attach to. The broker
-  reaches the servers through it, so `privateHost` points at it explicitly.
+  reaches the servers through it, so `privateHost` points at it explicitly. With tool
+  authorization the `<name>-tools` `AuthPolicy` authenticates and authorizes this listener;
+  without it the `<name>-internal` `AuthPolicy` authenticates it alone. Either way the listener
+  is authenticated whenever `auth.type` is not `none`, independent of which port the two
+  listeners share.
 
 Both listeners share one port because the MCP Gateway controller matches a server's route to the
 `MCPGatewayExtension` by the port of the listener the route attaches to. With the public listener
@@ -214,11 +218,18 @@ client's tool call.
 - `none` creates no `AuthPolicy`.
 
 With `auth.type: jwt`, the public `AuthPolicy` excludes `/.well-known/oauth-protected-resource`, which clients read
-before they have a token. With `kubernetes` nothing advertises OAuth discovery, so no path is excluded. Both `AuthPolicy` objects use `mustonlyhave`: under `musthave`, a changed
+before they have a token. With `kubernetes` nothing advertises OAuth discovery, so no path is excluded. Every
+`AuthPolicy` this policy renders authenticates with the same rules and uses `mustonlyhave`: under `musthave`, a changed
 `auth.type` would leave the old method beside the new one, and a request passes when any method
 succeeds. The `MCPGatewayExtension` is `mustonlyhave` for the same reason: switching from `jwt`
 removes `oauthProtectedResource` from the live object instead of leaving the previous issuer
 advertised beside TokenReview authentication.
+
+The internal listener carries the same authentication whenever `auth.type` is not `none`: with
+`toolAuthorization.enabled` the `<name>-tools` `AuthPolicy` authenticates and authorizes it;
+without, the `<name>-internal` `AuthPolicy` authenticates it alone. Either way the server routes
+are never anonymous, whatever port the two listeners share, so a deployment that moves
+`gateway.internalPort` cannot leave the internal listener unauthenticated.
 
 ### TLS to Authorino
 
@@ -257,7 +268,9 @@ Two enforcement points, both rendered from the same access entries:
    `x-mcp-servername` (`<namespace>/<registration name>`) and `x-mcp-toolname` (the tool name
    without its prefix). The `<name>-tools` `AuthPolicy` on that listener authenticates the caller
    again and allows the call only when an access entry for that server lists the tool and names the
-   caller or one of the caller's groups. Anything else on that listener is denied.
+   caller or one of the caller's groups. Anything else on that listener is denied. With tool
+   authorization off, `<name>-internal` still authenticates that listener; only the per-tool
+   check is absent.
 
 Tools are named in `access` as the server names them, without the prefix. The broker filters by
 exact name and has no wildcard, so every tool is listed.

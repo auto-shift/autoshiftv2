@@ -74,6 +74,21 @@ object-templates-raw: |
           - type: Enforced
             status: 'True'
   {{hub- end hub}}
+  {{hub- if and (ne $authType "none") (not $toolAuthz) hub}}
+  # The authentication-only policy on the internal listener, rendered when tool authorization
+  # is off and <name>-tools is not.
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: kuadrant.io/v1
+      kind: AuthPolicy
+      metadata:
+        name: {{hub $name hub}}-internal
+        namespace: {{hub $gwNs hub}}
+      status:
+        conditions:
+          - type: Enforced
+            status: 'True'
+  {{hub- end hub}}
   {{hub- if $toolAuthz hub}}
   - complianceType: musthave
     objectDefinition:
