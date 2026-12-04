@@ -98,14 +98,18 @@ the Envoy-to-Authorino connection is trusted through the cluster's internal CA b
 
 The `Authorino` and `Kuadrant` specs are read from `config.connectivity-link`, the same key the
 version pin uses, and merged over the policy's base. Maps merge key by key, the configured value
-wins, and a field removed from config returns to the base.
+wins. A field removed from config returns to its base value when the base states it (clusterWide,
+replicas, the Authorino log fields, oidcServer TLS), because the base is written on every
+evaluation. A field the base does not state stays at its live value: `musthave` never removes a
+field, so to clear one, set it in config to the operator's documented default rather than deleting
+the key.
 
 ```yaml
 hubClusterSets:
   hub:
     config:
       connectivity-link:
-        authorino:            # base: clusterWide true, replicas 1, oidcServer TLS off
+        authorino:            # base: clusterWide true, replicas 1, logLevel info, logMode production, oidcServer TLS off
           replicas: 2
           logLevel: debug
         kuadrant:             # base: observability.enable true

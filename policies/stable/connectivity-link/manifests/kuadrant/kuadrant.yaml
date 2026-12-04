@@ -2,12 +2,21 @@
 # config.connectivity-link.kuadrant from the cluster's rendered-config merged
 # over it, so any Kuadrant spec field can be set per clusterset or cluster.
 #
+# fromConfigMap fails the policy when the rendered-config ConfigMap or its
+# config key is missing, rather than enforcing the base alone: a missing config
+# would silently turn observability back on and discard the operator memory
+# settings MaaS depends on. A config key that exists but carries no
+# connectivity-link section stays valid and renders the base.
+#
 # Observability on: the operator then creates the Limitador and Authorino
 # PodMonitor/ServiceMonitor resources that user workload monitoring scrapes.
 # MaaS usage metrics depend on these existing.
 object-templates-raw: |
-  {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
-  {{hub- $cfg := (index (index $cm "data" | default dict) "config" | default "" | fromYaml | default dict) hub}}
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if (empty $raw) hub}}
+  {{hub- fail (printf "ConfigMap %s.rendered-config in %s has no config key; the Kuadrant is not enforced without it" .ManagedClusterName .PolicyMetadata.namespace) hub}}
+  {{hub- end hub}}
+  {{hub- $cfg := ($raw | fromYaml | default dict) hub}}
   {{hub- $spec := (`
   observability:
     enable: true` | fromYaml) hub}}
