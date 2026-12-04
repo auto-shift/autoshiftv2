@@ -11,3 +11,5 @@ spec:
       oidc:
         jwt:
           issuerUrl: 'https://keycloak.apps.test-cluster.test.example.com/realms/mcp'
+  when:
+    - predicate: '!request.path.startsWith("/.well-known/oauth-protected-resource")'

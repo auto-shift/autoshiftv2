@@ -213,8 +213,8 @@ client's tool call.
   request with a `WWW-Authenticate` header that points at it.
 - `none` creates no `AuthPolicy`.
 
-The public `AuthPolicy` excludes `/.well-known/oauth-protected-resource`, which clients read
-before they have a token. Both `AuthPolicy` objects use `mustonlyhave`: under `musthave`, a changed
+With `auth.type: jwt`, the public `AuthPolicy` excludes `/.well-known/oauth-protected-resource`, which clients read
+before they have a token. With `kubernetes` nothing advertises OAuth discovery, so no path is excluded. Both `AuthPolicy` objects use `mustonlyhave`: under `musthave`, a changed
 `auth.type` would leave the old method beside the new one, and a request passes when any method
 succeeds. The `MCPGatewayExtension` is `mustonlyhave` for the same reason: switching from `jwt`
 removes `oauthProtectedResource` from the live object instead of leaving the previous issuer

@@ -321,9 +321,12 @@ object-templates-raw: |
           kind: Gateway
           name: {{hub $name hub}}
           sectionName: mcp
-        # MCP clients discover the authorization server here before they have a token.
+        {{hub- if eq $authType "jwt" hub}}
+        # MCP clients discover the authorization server here before they have a token. Only the
+        # jwt gateway advertises OAuth discovery, so only it exempts this path from authentication.
         when:
           - predicate: '!request.path.startsWith("/.well-known/oauth-protected-resource")'
+        {{hub- end hub}}
         rules:
           authentication:
             {{hub- if eq $authType "kubernetes" hub}}
