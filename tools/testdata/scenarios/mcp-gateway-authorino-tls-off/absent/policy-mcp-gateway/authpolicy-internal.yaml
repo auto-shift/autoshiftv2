@@ -1,0 +1,8 @@
+# With tool authorization on, the internal listener is covered by the <name>-tools policy,
+# which authenticates and authorizes it. The authentication-only <name>-internal policy must
+# not render beside it, because two AuthPolicies on one listener section would conflict.
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-gateway-internal
+  namespace: openshift-ingress

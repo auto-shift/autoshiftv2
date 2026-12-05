@@ -1,0 +1,13 @@
+# A clusterset serving the shared MCP gateway where Authorino serves plain gRPC, so
+# gateway.authorinoTLS is false: the value the example cannot hold beside its default of true.
+# It guards that turning the gateway-to-Authorino TLS patch off removes only that EnvoyFilter and
+# never the public AuthPolicy: with no AuthPolicy the gateway would accept unauthenticated calls.
+# expected/ holds the AuthPolicy that must still render; absent/ holds the TLS EnvoyFilter.
+managedClusterSets:
+  example:
+    labels:
+      mcp-gateway: 'true'
+    config:
+      mcpGateway:
+        gateway:
+          authorinoTLS: false
