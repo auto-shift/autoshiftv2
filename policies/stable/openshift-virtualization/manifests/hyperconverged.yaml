@@ -5,6 +5,15 @@
 #   dataImportCronTemplates  Boot source import templates, passed through. Omitted when unset.
 #   cbt                      Changed Block Tracking selectors, used when the virt-cbt label is
 #                            'true'. Default: virtual machines labeled changedBlockTracking: 'true'.
+#   defaultRuntimeClass      RuntimeClass for every virt-launcher pod, e.g. the Node Tuning
+#                            Operator's performance-<PerformanceProfile name>, so CRI-O applies the
+#                            cpu-load-balancing / cpu-quota / irq-load-balancing pod annotations
+#                            that low-latency VMs rely on. Omitted when unset.
+#   vmStateStorageClass      StorageClass for persistent VM state (TPM, EFI NVRAM). Omitted when unset.
+#   permittedHostDevices     PCI / mediated / USB devices VMs may request, passed through.
+#   featureGates             Overrides for the feature gates below, by name (booleans). Gates not
+#                            listed keep the values shown. incrementalBackup is set by the virt-cbt
+#                            label instead.
 #
 # Changed Block Tracking (the incrementalBackup feature gate) is Developer Preview in OpenShift
 # Virtualization 4.22. Its fields exist from operator 4.22 on and earlier custom resource
@@ -21,6 +30,15 @@ object-templates-raw: |
   {{hub- end hub}}
   {{hub- $eviction := (index $virt "evictionStrategy" | default "") hub}}
   {{hub- $dicts := (index $virt "dataImportCronTemplates" | default list) hub}}
+  {{hub- $runtimeClass := (index $virt "defaultRuntimeClass" | default "") hub}}
+  {{hub- $vmStateSC := (index $virt "vmStateStorageClass" | default "") hub}}
+  {{hub- $hostDevices := (index $virt "permittedHostDevices" | default dict) hub}}
+  {{hub- $gates := (dict "enableCommonBootImageImport" true "downwardMetrics" false "disableMDevConfiguration" false "enableApplicationAwareQuota" false "deployKubeSecondaryDNS" false "alignCPUs" false "deployVmConsoleProxy" false "persistentReservation" false "autoResourceLimits" false) hub}}
+  {{hub- range $gate, $value := (index $virt "featureGates" | default dict) hub}}
+  {{hub- if eq $gate "incrementalBackup" hub}}{{hub fail "openshift-virtualization: set incrementalBackup with the virt-cbt label, not config.virt.featureGates" hub}}{{hub- end hub}}
+  {{hub- if not (kindIs "bool" $value) hub}}{{hub fail (printf "openshift-virtualization: config.virt.featureGates.%s must be true or false (unquoted)" $gate) hub}}{{hub- end hub}}
+  {{hub- $_ := set $gates $gate $value hub}}
+  {{hub- end hub}}
   {{- $hco := (lookup "hco.kubevirt.io/v1beta1" "HyperConverged" "openshift-cnv" "kubevirt-hyperconverged" | default dict) }}
   {{- $operatorVersion := "" }}
   {{- range $v := (dig "status" "versions" (list) $hco) }}
@@ -66,15 +84,9 @@ object-templates-raw: |
           allowApplicationAwareClusterResourceQuota: false
           vmiCalcConfigName: DedicatedVirtualResources
         featureGates:
-          enableCommonBootImageImport: true
-          downwardMetrics: false
-          disableMDevConfiguration: false
-          enableApplicationAwareQuota: false
-          deployKubeSecondaryDNS: false
-          alignCPUs: false
-          deployVmConsoleProxy: false
-          persistentReservation: false
-          autoResourceLimits: false
+          {{hub- range $gate, $value := $gates hub}}
+          {{hub $gate hub}}: {{hub $value | toJson hub}}
+          {{hub- end hub}}
           {{- if $cbtSupported }}
           incrementalBackup: {{ $cbt }}
           {{- end }}
@@ -97,4 +109,13 @@ object-templates-raw: |
           vmiCPUAllocationRatio: 10
         {{hub- if $dicts hub}}
         dataImportCronTemplates: {{hub $dicts | toJson hub}}
+        {{hub- end hub}}
+        {{hub- if $runtimeClass hub}}
+        defaultRuntimeClass: {{hub $runtimeClass | toJson hub}}
+        {{hub- end hub}}
+        {{hub- if $vmStateSC hub}}
+        vmStateStorageClass: {{hub $vmStateSC | toJson hub}}
+        {{hub- end hub}}
+        {{hub- if $hostDevices hub}}
+        permittedHostDevices: {{hub $hostDevices | toJson hub}}
         {{hub- end hub}}

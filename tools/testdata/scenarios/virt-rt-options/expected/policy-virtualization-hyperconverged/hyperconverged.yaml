@@ -1,0 +1,16 @@
+apiVersion: hco.kubevirt.io/v1beta1
+kind: HyperConverged
+metadata:
+  name: kubevirt-hyperconverged
+  namespace: openshift-cnv
+spec:
+  defaultRuntimeClass: performance-workload-partitioning
+  vmStateStorageClass: lvms-local
+  permittedHostDevices:
+    pciHostDevices:
+      - pciDeviceSelector: '8086:1593'
+        resourceName: intel.com/e810
+  featureGates:
+    alignCPUs: true
+    enableCommonBootImageImport: true
+    persistentReservation: false

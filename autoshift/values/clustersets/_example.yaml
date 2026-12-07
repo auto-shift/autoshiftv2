@@ -1767,6 +1767,21 @@ hubClusterSets:
           namespaceLabelSelector:
             matchLabels:
               example.com/vm-backup: 'true'
+        # RuntimeClass for every virt-launcher pod. Set it to the Node Tuning Operator's
+        # performance-<PerformanceProfile name> for low-latency VMs, so CRI-O applies the
+        # cpu-load-balancing / cpu-quota / irq-load-balancing pod annotations. Omitted when unset.
+        # defaultRuntimeClass: performance-workload-partitioning
+        # StorageClass for persistent VM state (TPM, EFI NVRAM). Omitted when unset.
+        # vmStateStorageClass: ocs-storagecluster-ceph-rbd-virtualization
+        # Host devices VMs may request (PCI passthrough, mediated, USB), passed through.
+        # permittedHostDevices:
+        #   pciHostDevices:
+        #     - pciDeviceSelector: '8086:1593'
+        #       resourceName: intel.com/e810
+        # Feature gate overrides by name (booleans, unquoted); unlisted gates keep the policy's
+        # values. incrementalBackup comes from the virt-cbt label.
+        # featureGates:
+        #   alignCPUs: true
         # Boot source import templates, passed through to HyperConverged dataImportCronTemplates.
         dataImportCronTemplates:
           - metadata:
