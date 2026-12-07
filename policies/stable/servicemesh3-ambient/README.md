@@ -46,6 +46,26 @@ for the full catalog.
 | `servicemesh3operator-istio-version` | `v1.31-latest` | Version on the Istio, IstioCNI, and ZTunnel CRs |
 | `servicemesh3operator-tempo` | `false` | Gates the tracing Placement |
 
+### Structured config
+
+New runtime settings use the rendered-config ConfigMap rather than labels. Set values under the
+`config.servicemesh3-ambient` key in a clusterset or per-cluster values file.
+
+| Key | Allowed values | Default | Effect |
+|---|---|---|---|
+| `mtls.mode` | `STRICT`, `PERMISSIVE` | `STRICT` | Mesh-wide PeerAuthentication mTLS mode in `istio-system` |
+
+Example override in a clusterset values file:
+
+```yaml
+hubClusterSets:
+  hub:
+    config:
+      servicemesh3-ambient:
+        mtls:
+          mode: PERMISSIVE
+```
+
 ## Deployed components
 
 ### Core mesh (manifests/)
@@ -112,6 +132,51 @@ Waypoint proxies need a PodMonitor in the application namespace for L7 metrics s
 `istio_requests_total` to appear in Kiali. The ztunnel PodMonitor only provides L4 TCP metrics.
 The Sail Operator does not create this automatically. See
 `policies/community/servicemesh3-ambient-demo/` for a working example.
+
+## Disabling tracing
+
+Removing the `servicemesh3operator-tempo: 'true'` label from a cluster stops policy enforcement but
+does not remove resources the tracing policy already created. The `musthave` patches on the Istio CR,
+Telemetry CR, and Kiali CR persist, as do the TempoStack, OpenTelemetryCollector,
+ObjectBucketClaim, and the `tracing-system` namespace. This is consistent with how all AutoShift
+policies behave: placement removal stops enforcement, not resource cleanup.
+
+The core-mesh policy uses `musthave` on these shared CRs and does not specify the tracing fields, so
+it does not remove them. Explicit cleanup is required.
+
+Before running cleanup commands, remove `servicemesh3operator-tempo` from the cluster's values and
+confirm that the tracing policy no longer targets the cluster. Otherwise an in-flight reconciliation
+can reapply the fields during cleanup. To verify, check whether the cluster still appears in the
+tracing Placement decisions on the hub:
+
+```bash
+oc get placementdecision -n <policy-namespace> \
+  -l cluster.open-cluster-management.io/placement=placement-policy-servicemesh3-ambient-tracing \
+  -o jsonpath='{.items[*].status.decisions[*].clusterName}'
+```
+
+When the cluster name no longer appears in the output, proceed with cleanup:
+
+```bash
+# Remove tracing fields from the Istio CR
+oc patch istio default -n istio-system --type=json -p '[
+  {"op":"remove","path":"/spec/values/meshConfig/enableTracing"},
+  {"op":"remove","path":"/spec/values/meshConfig/extensionProviders"}
+]'
+
+# Remove the tracing section from the Telemetry CR (preserves metrics)
+oc patch telemetry enable-prometheus-metrics -n istio-system --type=json \
+  -p '[{"op":"remove","path":"/spec/tracing"}]'
+
+# Remove the tracing section from the Kiali CR
+oc patch kiali kiali -n istio-system --type=json \
+  -p '[{"op":"remove","path":"/spec/external_services/tracing"}]'
+
+# Remove tracing infrastructure (namespace deletion removes the OBC, Secret, and ConfigMap)
+oc delete otelcol otel -n istio-system
+oc delete tempostack servicemesh -n tracing-system
+oc delete namespace tracing-system
+```
 
 ## Verification
 
