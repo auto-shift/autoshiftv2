@@ -13,10 +13,12 @@ autoshift/values/
     hub-minimal.yaml                 # Hub clusterset — minimal (GitOps + ACM only)
     hub-baremetal-sno.yaml           # Hub clusterset — baremetal single-node
     hub-baremetal-compact.yaml       # Hub clusterset — baremetal compact (3 node)
+    hub-disconnected.yaml            # Hub clusterset — disconnected, mirror and update service at the hub site
     hubofhubs.yaml                   # Hub-of-hubs clusterset
     hub1.yaml                        # Spoke hub (managed by hub-of-hubs)
     hub2.yaml                        # Spoke hub (managed by hub-of-hubs)
     managed.yaml                     # Managed spoke clusterset — full enterprise
+    managed-disconnected.yaml        # Managed spoke clusterset — disconnected, own site mirror
     sbx.yaml                         # Managed spoke clusterset — sandbox
   clusters/
     _example.yaml                    # Reference: ALL per-cluster override options
@@ -121,7 +123,7 @@ Every managed operator supports version control through its respective label:
 | OpenShift Pipelines         | `pipelines-version`     | `openshift-pipelines-operator-rh.v1.18.1`          |
 | OpenShift Data Foundation   | `odf-version`           | `odf-operator.v4.22.2-rhodf`                       |
 | MetalLB                     | `metallb-version`       | `metallb-operator.v4.22.0-202608122145`            |
-| Quay                        | `quay-version`          | `quay-operator.v3.18.0`                            |
+| Quay                        | `quay-version`          | `quay-operator.v3.18.2`                            |
 | Developer Hub               | `dev-hub-version`       | `rhdh.v1.5.0`                                      |
 | Developer Spaces            | `dev-spaces-version`    | `devspaces.v3.21.0`                                |
 | Trusted Artifact Signer     | `tas-version`           | `rhtas-operator.v1.2.0`                            |
@@ -133,6 +135,7 @@ Every managed operator supports version control through its respective label:
 | Local Storage               | `local-storage-version` | `local-storage-operator.v4.22.0-202608122145`      |
 | NMState                     | `nmstate-version`       | `kubernetes-nmstate-operator.4.22.0-202608130510`  |
 | OpenShift Virtualization    | `virt-version`          | `kubevirt-hyperconverged-operator.v4.22.6`         |
+| Multicluster Global Hub     | `global-hub-version`    | `multicluster-global-hub-operator-rh.v1.8.0`       |
 
 ### Finding available CSV versions
 
@@ -178,7 +181,7 @@ created for each replica of the image service. Sized to hold the image catalog: 
 | `acm-observability-storage` | string    | `noobaa`                  | `noobaa` creates a NooBaa bucket and requires Red Hat OpenShift Data Foundation. `external-s3` reads `config.acm.observability.thanosStorage` and does not require OpenShift Data Foundation |
 | `acm-observability-custom-metrics` | bool | `false` | Collect metrics beyond the default allowlist. Requires `config.acm.observability.customMetrics` |
 | `acm-search-storage`        | bool      | `true` or `false`         | Enable persistent storage for Red Hat Advanced Cluster Management Search (recommended for production) |
-| `acm-search-storage-class`  | string    | `ocs-storagecluster-ceph-rbd` | Storage class for Search database |
+| `acm-search-storage-class`  | string    | cluster default           | Storage class for Search database. Unset uses the cluster's default `StorageClass`; with no default, a Search resource that has no storage class yet falls back to `emptyDir`. A class already set stays, because the policy never removes the field |
 | `acm-search-storage-size`   | string    | `100Gi`                   | Storage size for Search database. Sizing: Small (<50 clusters): 20Gi, Medium (50-200): 50Gi, Large (200-500): 100Gi, Very Large (500+): 200Gi+ |
 | `acm-addon-tuning`          | bool      | `true` or `false`         | Enable add-on tuning for governance controllers. Recommended for 50+ managed clusters. See the sizing guidelines that follow. |
 | `acm-addon-cpc-eval-concurrency` | string | `5`                  | config-policy-controller concurrent policy evaluations (default: 2) |
@@ -193,6 +196,37 @@ created for each replica of the image service. Sized to hold the image catalog: 
 | `acm-addon-gpf-mem-request`  | string   | `256Mi`                  | governance-policy-framework memory request |
 | `acm-addon-gpf-cpu-request`  | string   | `100m`                   | governance-policy-framework CPU request |
 | `acm-addon-gpf-mem-limit`    | string   | `1Gi`                    | governance-policy-framework memory limit. The add-on delivers its own tuning, so an OOMKilled one has to be patched by hand |
+| `acm-failover`                | string    | `active`, `passive`, `promote` or `false` | Hub disaster recovery mode. `active` writes the backups, `passive` keeps a standby hub syncing from the same object store, and `promote` makes a standby take the managed clusters and then write the backups. Settings live in `config.acm-failover`. See the [acm-failover policy](https://github.com/auto-shift/autoshiftv2/tree/main/policies/stable/acm-failover) |
+
+**Config block** (`config.acm-failover`):
+
+The label value is the mode, and the mode names are the keys of the mode-specific blocks below.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `storage.type` | string | `s3` | Names the object store; the Velero provider and plugin follow from it. `s3` covers Amazon Simple Storage Service and any S3-compatible appliance reached through `endpoint` (NetApp StorageGRID, Pure Storage FlashBlade, Dell ECS, MinIO, Ceph RADOS Gateway). `azure` and `gcp` use their own providers. `obc` is an `ObjectBucketClaim` against the local ODF NooBaa and is lab-only: backup storage has to outlive the hub it protects |
+| `storage.bucket` | string | | Bucket name. Required for every backend but `obc`, unless the `sourceSecretRef` Secret carries `bucketnames`; the policy fails rather than configure Velero with no bucket |
+| `storage.prefix` | string | | Optional key prefix inside the bucket |
+| `storage.region` | string | | Bucket region. Required whenever an S3 URL is in use, whether it comes from `endpoint`, `config.s3Url` or the `endpoint` key of the `sourceSecretRef` Secret: OpenShift APIs for Data Protection creates no storage location for an S3 URL without a region, so the policy fails instead. An appliance with no real region still needs a placeholder |
+| `storage.endpoint` | string | | Endpoint URL for an S3-compatible store. Leave blank for AWS S3. Setting it also turns on path-style addressing, which on-premises appliances need because virtual-host style requires wildcard DNS. Must be https |
+| `storage.allowInsecureEndpoint` | bool | `false` | Accept a plain HTTP S3 URL, for an object store on a trusted network. Without it any non-https URL, from any source, fails the policy |
+| `storage.azure` | map | | `azure` only: `resourceGroup`, `storageAccount` and `subscriptionId`. All three are required and the policy fails loudly without them |
+| `storage.provider` | string | | Overrides the Velero provider derived from `type` |
+| `storage.plugins` | list | | Overrides the derived `defaultPlugins` list |
+| `storage.config` | map | | Free-form keys merged last into the Velero configuration, so they win over everything derived. This is the escape hatch for an object store the policy does not know about. Several S3-compatible appliances reject Velero's newer checksum headers and need `checksumAlgorithm` set to an empty string |
+| `storage.caRef` | map | | Optional trust bundle for a private endpoint, as `name`, `namespace` and `key` of a ConfigMap. The policy reads it on each hub it configures, next to the credentials Velero opens, so create it on every hub in the pair. In a hub-of-hubs, that is the managed hub, not the hub that placed the policy |
+| `storage.configSecretRef` | map | `cloud-credentials` / `cloud` | Name and key of the Velero credentials Secret, which an administrator creates out of band in `open-cluster-management-backup`. Credentials are never in values files |
+| `storage.sourceSecretRef` | map | | Alternative to `configSecretRef`, and easier to operate: names a Secret on the hub holding a plain key pair, from which the policy builds the Velero credentials file. That Secret may also carry `bucketnames` and `endpoint`, so the bucket and the S3 URL come from one place rather than being restated here |
+| `storage.profile` | string | | Velero credentials profile name. Set it when the object store entry expects a named profile rather than `[default]` |
+| `storage.nodeAgent` | bool | `true` | Runs the Velero node agent. Named for the field it sets, `configuration.nodeAgent.enable`, as in `config.oadp.storage.nodeAgent` |
+| `storage.storageClassName` | string | `openshift-storage.noobaa.io` | The `obc` backend only: the storage class the claim is made against |
+| `active.veleroSchedule` | string | `0 */2 * * *` | Backup cron. Quote it: a value starting with an asterisk is a YAML alias when unquoted |
+| `active.veleroTtl` | string | `720h` | How long each backup is kept |
+| `active.useManagedServiceAccount` | bool | `true` | Reconnect managed clusters automatically during a restore |
+| `promote.backupTimestamp` | string | latest | The backup run a hub labeled `promote` restores, as the 14-digit timestamp in its backup names, such as `20260101020000` from `acm-managed-clusters-schedule-20260101020000`. Each type restores its newest backup within a minute of it, since one run's backups can start a second or two apart. Set it when the latest backup is suspect. The policy fails if this hub sees no backup of a type in that window |
+| `passive.restoreSyncInterval` | string | `30m` | How often the standby checks for a new backup |
+| `passive.scope` | string | `full` | How much the standby keeps warm. `full` restores credentials and hub resources; `hive-secrets` restores only the Hive cluster Secrets. Managed cluster activation data is skipped in both. A hub configured through the older `config.acm.failover` block keeps the Hive Secrets warm, as `hive-secrets` does. Promotion from `hive-secrets` restores credentials and resources as well; see [Disaster recovery](disaster-recovery.md#promoting-the-standby) |
+| `passive.cleanupBeforeRestore` | string | `CleanupRestored`, or `None` with `hive-secrets` | `None`, `CleanupRestored` or `CleanupAll`. With `scope: hive-secrets` only `None` is accepted, because cleanup would delete every hub resource outside the restored Secrets. `CleanupAll` additionally needs the `cluster.open-cluster-management.io/restore-cleanup-all-confirmed` annotation |
 
 For `external-s3`, set `config.acm.observability.thanosStorage` on each hub clusterset. Create a Secret on that hub, in `source.namespace` and named `source.secretName`, with data keys `access-key` and `secret-key`. The policy looks those keys up. They are not config.
 
@@ -215,8 +249,10 @@ The global-observability chart reads `scrapeInterval` (default `300s`), `logLeve
 |-------|------|---------|-------------|
 | `osImages` | list | | Red Hat Enterprise Linux CoreOS images the hub offers to the Assisted Installer. Each entry takes `openshiftVersion`, `version`, `cpuArchitecture` and `url`, plus an optional `rootFSUrl` |
 | `provisioningIP` | string | | Sets `provisioningIP` on the metal3 `Provisioning` CR. Ironic only puts an IP SAN in its TLS certificate when this is set, so BMCs that require HTTPS with a valid certificate need it to mount virtual-media ISOs from `https://<ip>:6183`. With `provisioningNetwork: Disabled`, metal3 does not assign this address to any interface, so it must be an IP the node already has. On single-node hubs, use the node IP. A value that is not an IPv4 or IPv6 address fails the policy. Removing the key leaves the last value on the CR; clear it there by hand |
+| `annotations` | map of strings | | Annotations added to the `AgentServiceConfig`. Values must be quoted strings. Write the full annotation name as one key: the dots in it do not nest. The operator does not allow the `assisted-service-pvc-prefix`, `assisted-service-secrets-prefix` and `enable-image-service` annotations to be added, changed or removed after the `AgentServiceConfig` exists. Removing an entry from the values leaves the annotation on the object; except for those three, remove it there by hand |
+| `assistedServiceConfig` | map of strings | | Environment variables for the `assisted-service` container. They override the ones in the ConfigMap that the operator generates. Values must be quoted strings. See **Assisted service environment variables** |
 
-Left unset, Red Hat Advanced Cluster Management offers its full default image catalog: every
+With `osImages` unset, Red Hat Advanced Cluster Management offers its full default image catalog: every
 supported Red Hat OpenShift Container Platform version for x86_64, arm64, s390x and ppc64le. That
 catalog grows as releases are added, so Red Hat recommends `100Gi` of image storage to hold it,
 which is what `acm-provisioning-image-storage-size` defaults to. Pin `osImages` to the
@@ -224,12 +260,63 @@ architectures and versions you provision to run a smaller volume. The image serv
 every entry it is offered before it reports ready, so a volume smaller than the catalog it is
 given leaves `assisted-image-service` unable to start.
 
-This is the canonical path for every hub, connected or disconnected. A disconnected deployment
+`osImages` is the canonical path for every hub, connected or disconnected. A disconnected deployment
 points the `url` of each entry at its mirror rather than at `mirror.openshift.com`.
 
 `disconnected.osImages` is the earlier location for the same list. It is deprecated and still read,
 but only when `config.acm.provisioning.osImages` is absent. Both paths are schema checked at
 template time, so a misspelled field fails the build rather than being ignored.
+
+**Assisted service environment variables:**
+
+`config.acm.provisioning.assistedServiceConfig` creates the `assisted-service-config` ConfigMap in the
+`multicluster-engine` namespace and sets the
+`unsupported.agent-install.openshift.io/assisted-service-configmap` annotation on the
+`AgentServiceConfig`, so the operator reads it. It applies only to hubs where
+`acm-enable-provisioning` is `'true'`. For example:
+
+```yaml
+config:
+  acm:
+    provisioning:
+      assistedServiceConfig:
+        DISABLED_HOST_VALIDATIONS: 'container-images-available'
+        ISO_IMAGE_TYPE: 'full-iso'
+        LOG_LEVEL: 'debug'
+```
+
+Other variables that `assisted-service` reads can be set the same way, except the database and
+signing key variables, which the operator sets directly. The ones in the example are:
+
+| Variable | Operator default | Description |
+|---|---|---|
+| `DISABLED_HOST_VALIDATIONS` | | Comma-separated IDs of the host validations to skip, such as `container-images-available,ntp-synced`. An unknown ID or an empty entry, such as a trailing comma, stops `assisted-service` from starting. AutoShift does not check the IDs. A skipped validation no longer protects the installation from the problem it detects |
+| `ISO_IMAGE_TYPE` | `minimal-iso` | Default discovery image type, `minimal-iso` or `full-iso`. An `InfraEnv` that sets `imageType` overrides it |
+| `LOG_LEVEL` | `info` | Log level of `assisted-service`, such as `debug` |
+
+- The annotation prefix is `unsupported`. Confirm with Red Hat support before you use it in production.
+- AutoShift owns every key in the ConfigMap. If a ConfigMap with this name exists, copy the keys you
+  need into the values first, because the policy removes any key that is not listed.
+- A per-cluster value of `''` does not clear a value set on the cluster set, because the merge treats
+  an empty value as unset.
+- The operator does not watch this ConfigMap. After you change a value and the policy applies it,
+  restart the service: `oc rollout restart deployment/assisted-service -n multicluster-engine`.
+- Removing `assistedServiceConfig` from the values leaves the ConfigMap and the annotation in place.
+  After the policy applies that change, remove the annotation first and then the ConfigMap, because
+  the operator cannot reconcile the Deployment while the annotation names a missing ConfigMap.
+- Do not put credentials here. The values are stored in Git and in a ConfigMap.
+
+To use a ConfigMap that you manage instead, create it in `multicluster-engine`, leave
+`assistedServiceConfig` unset, and name the ConfigMap in the annotation. Naming another ConfigMap there
+while `assistedServiceConfig` is set fails validation:
+
+```yaml
+config:
+  acm:
+    provisioning:
+      annotations:
+        unsupported.agent-install.openshift.io/assisted-service-configmap: 'my-assisted-service-config'
+```
 
 **Red Hat Advanced Cluster Management Default compared to AutoShift Tuned Values:**
 
@@ -298,6 +385,56 @@ config:
           names:
             - node_vmstat_pgfault
 ```
+
+### Data protection and virtual machine backup
+
+| Label | Type | Default | Description |
+|-------|------|---------|-------------|
+| `oadp` | bool | `false` | OpenShift APIs for Data Protection on a managed cluster: the operator, one `DataProtectionApplication` and one `BackupStorageLocation` in `openshift-adp`, and nothing that takes a backup. Set it to protect applications AutoShift does not manage, driving Velero `Schedule` resources from elsewhere. See the [oadp policy](https://github.com/auto-shift/autoshiftv2/tree/main/policies/stable/oadp) |
+| `oadp-subscription-name` | string | `redhat-oadp-operator` | Operator package |
+| `oadp-channel` | string | `stable` | Subscription channel |
+| `oadp-source` | string | `redhat-operators` | Catalog source. Gains the `mirror-catalog-suffix` when `disconnected-mirror` is `true` |
+| `oadp-source-namespace` | string | `openshift-marketplace` | Catalog source namespace |
+| `oadp-version` | string | | Pin a cluster service version; blank tracks the channel |
+| `vm-backup` | bool | `false` | Velero `Schedule` resources for Red Hat OpenShift Virtualization virtual machines. Needs `virt: 'true'` as well. The operator and the object store come from `oadp`, which this label places automatically, so there is no second label to set. Schedules live in `config.vm-backup`. See the [vm-backup policy](https://github.com/auto-shift/autoshiftv2/tree/main/policies/stable/vm-backup) |
+
+**Config block** (`config.oadp`):
+
+OpenShift APIs for Data Protection permits one `DataProtectionApplication` per installation namespace
+and supports the `OwnNamespace` install mode only, so a managed cluster has one Velero installation
+that every consumer shares. This block configures it. Hub backup is separate and uses
+`config.acm-failover`: the `cluster-backup` MultiClusterHub component brings its own copy of the
+operator in `open-cluster-management-backup`, which nothing here affects.
+
+`storage` takes the same shape as `config.acm-failover.storage`, with two differences: there is no
+`obc` backend, because a claim against the cluster's own storage would not survive that cluster, and
+`credentialsFrom` is available.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `storage.type` | string | `s3` | `s3` (including any S3-compatible appliance reached through `endpoint`), `azure` or `gcp` |
+| `storage.bucket` | string | | Bucket name. Required unless the `sourceSecretRef` Secret carries `bucketnames`; the policy fails rather than configure Velero with no bucket |
+| `storage.prefix` | string | | Optional key prefix inside the bucket |
+| `storage.region` | string | | Bucket region. Required whenever an S3 URL is in use, whether it comes from `endpoint`, `config.s3Url` or the `endpoint` key of the `sourceSecretRef` Secret: OpenShift APIs for Data Protection creates no storage location for an S3 URL without a region, so the policy fails instead. An appliance with no real region still needs a placeholder |
+| `storage.endpoint` | string | | Endpoint URL for an S3-compatible store. Leave blank for AWS S3. Setting it also turns on path-style addressing. Must be https |
+| `storage.allowInsecureEndpoint` | bool | `false` | Accept a plain HTTP S3 URL, for an object store on a trusted network. Without it any non-https URL, from any source, fails the policy |
+| `storage.kubevirt` | bool | `true` | Adds the kubevirt Velero plugin. Leave it on wherever virtual machines are backed up: a `VirtualMachine`'s disks do not carry its `backup-vm` label, and this plugin is what adds them to the backup. Without it a virtual machine backup succeeds and holds no disk data |
+| `storage.nodeAgent` | bool | `true` | Runs the Velero node agent, which moves CSI snapshot contents into the object store and carries file system backup. Leave it on: a bare CSI snapshot lives in the cluster's own storage system and is lost with it. A `Schedule` setting `snapshotMoveData` needs this agent running. Named for the field it sets, `configuration.nodeAgent.enable`, as in `config.acm-failover.storage.nodeAgent` |
+| `storage.credentialsFrom` | map | | Recommended. Names a Secret on the **hub** as `name`, `namespace`, `key` and `targetName`, which the policy copies to every selected cluster, so one Secret serves the fleet. Still created out of band |
+| `storage.configSecretRef` | map | `cloud-credentials` / `cloud` | Alternative to `credentialsFrom`: a Secret created separately on each cluster, in `openshift-adp` |
+| `storage.sourceSecretRef` | map | | Alternative to `credentialsFrom`, and easier to operate: names a Secret on the **hub** holding a plain key pair, from which the policy builds the Velero credentials file on every selected cluster. That Secret may also carry `bucketnames` and `endpoint`. Mutually exclusive with `credentialsFrom`: both build the same Secret, so setting both fails the policy rather than letting one silently win |
+| `storage.profile` | string | | Velero credentials profile name. Set it when the object store entry expects a named profile rather than `[default]` |
+| `storage.caRef` | map | | Optional trust bundle for a private endpoint, as `name`, `namespace` and `key` of a ConfigMap on the **managed** cluster |
+| `storage.azure` | map | | `azure` only: `resourceGroup`, `storageAccount` and `subscriptionId`. All three are required |
+| `storage.provider` | string | | Overrides the Velero provider derived from `type` |
+| `storage.plugins` | list | | Overrides the derived `defaultPlugins` list |
+| `storage.config` | map | | Free-form keys merged last into the Velero configuration, so they win over everything derived |
+
+**Config block** (`config.vm-backup`):
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `schedules` | list | | One Velero `Schedule` per entry, as `name`, `cron`, `ttl` and an optional `namespaces` list. `name` is what a `VirtualMachine` references in its `cluster.open-cluster-management.io/backup-vm` label; an unlabelled virtual machine is never backed up. The policy fails when the list is empty, or when an entry has no `name` or no `cron` |
 
 ### Managed AutoShift
 
@@ -385,6 +522,7 @@ Manages the OpenShift GitOps operator installation and systems ArgoCD instance. 
 |-------|------|---------|-------------|
 | `namespace` | string | (`gitopsNamespace`) | Argo CD namespace for the whole deployment. Overrides `gitopsNamespace` |
 | `defaultInstance` | bool | `false` | Keep the operator default Argo CD instance in `openshift-gitops`. Drives `gitops-disable-default-argocd` |
+| `clusterScopedNamespaces` | list | `[]` (`gitops.clusterScopedNamespaces`) | Namespaces of existing Argo CD instances that keep cluster scope next to the AutoShift instance. They are appended to `ARGOCD_CLUSTER_CONFIG_NAMESPACES` after the namespaces AutoShift already lists, skipping any already present. An instance left out loses its cluster-wide permissions. Set it on a cluster set or a cluster. The bootstrap chart reads `gitops.clusterScopedNamespaces` at installation. Whether the default instance exists is controlled separately by `defaultInstance` |
 | `policyGenerator` | bool | (deployment flag) | Install the PolicyGenerator plugin sidecar in the infra repo server. Git and source hubs must set `true`. Read only from the self-managed hub cluster set |
 | `teams` | map | | Developer Argo CD instances, one entry per team. See [Developer OpenShift gitops](#developer-openshift-gitops) |
 | `infra` | map | | Tuning for the infra Argo CD instance, plus `infra.agent`. See the tables below |
@@ -500,7 +638,81 @@ objects until you remove the old instance:
    one there for that interval.
 
 
-### Master nodes
+### Unschedulable Control Plane
+
+Taints the control-plane nodes listed in `config.unschedulableControlPlane.nodes` with `autoshift.io/unschedulable-control-plane:NoSchedule`, so pods without a matching toleration cannot schedule there. Once the pods already running are moved, only pods that tolerate the taint can run there: the control-plane static pods (etcd, API server, controllers, scheduler), the DaemonSets, and any other pod with a matching toleration. Designed for compact clusters where most masters should remain schedulable but one or more should be marked unschedulable.
+
+**Why a custom taint key?** On compact clusters, the OpenShift scheduler operator has `mastersSchedulable: true` and actively removes the standard `node-role.kubernetes.io/control-plane:NoSchedule` taint. Using the standard key would create a reconciliation loop between ACM and the scheduler operator. The custom key `autoshift.io/unschedulable-control-plane` avoids this conflict entirely.
+
+**Impact on workloads:**
+- **Application workloads**: No changes needed for new pods: pods without a toleration for the custom taint will not schedule on the dedicated node. `NoSchedule` does not evict pods that are already running there, so move them once after the taint is applied: `oc adm drain <node> --ignore-daemonsets --delete-emptydir-data`, then, once the drain has finished successfully, `oc adm uncordon <node>`. The drain stops on a pod that no controller manages and waits on PodDisruptionBudgets, so uncordoning early leaves pods on the node; the policy README has the details. Static control-plane pods and DaemonSets stay, and after the uncordon the taint keeps off any pod without a matching toleration.
+- **System DaemonSets** (OVN-Kubernetes, CSI plugins, machine-config-daemon, etc.): Unaffected. These use `operator: Exists` tolerations that tolerate all taints.
+- **Control plane components** (etcd, API server, scheduler, controllers): Unaffected. These run as static pods with all-taint tolerations.
+
+| Variable | Type | Default | Notes |
+|---|---|---|---|
+| `unschedulable-control-plane` (label) | bool | `false` | Enables the policy |
+| `config.unschedulableControlPlane.nodes` | list | | Required when enabled, unless `releaseAll` is set. Node names to taint, for example `master-4.my-cluster.example.com`. Each must be an existing control-plane node |
+| `config.unschedulableControlPlane.releaseAll` | bool | `false` | Ignore `nodes` and remove the taint from every node that carries it. Use it to release the last tainted node before disabling the policy |
+
+Node names live in config rather than labels: a label value is limited to 63 characters, which a node
+hostname can exceed. Node names are usually specific to one cluster, so set the list in
+`clusters/<name>.yaml`.
+
+**Behavior:**
+- A node named in the list must exist and carry `node-role.kubernetes.io/control-plane` or
+  `node-role.kubernetes.io/master`; otherwise the policy fails with a message naming it. It never creates
+  a Node.
+- Removing a node from the list removes the taint from that node. Other taints on the node are kept.
+- An empty `nodes` list fails, so the last tainted node is released with `releaseAll: true` instead. It overrides an inherited `nodes` list, because config is deep-merged and an empty list at the cluster level does not replace the clusterset's.
+- To stop using the policy: set `releaseAll: true`, wait for the taints to be removed, then set the `unschedulable-control-plane` label to `'false'` and remove the config. Disabling the policy first leaves the taints in place.
+- On a cluster with no non-control-plane node, the policy refuses to taint every control-plane node,
+  because that would leave nowhere to schedule application workloads.
+
+**Example: 5-node compact cluster with 1 unschedulable control plane node**
+
+Install the cluster as a compact 5-node topology (`controlPlaneAgents: 5`, `workerAgents: 0`) so all masters are schedulable. Then use this policy to taint the node that should be dedicated:
+
+```yaml
+# autoshift/values/clusters/my-cluster.yaml
+clusters:
+  my-cluster:
+    labels:
+      unschedulable-control-plane: 'true'
+    config:
+      unschedulableControlPlane:
+        nodes:
+          - 'master-4.my-cluster.example.com'
+```
+
+To also run ODF on the 4 schedulable nodes, combine with `storage-nodes` (baremetal) to label them explicitly:
+
+```yaml
+clusters:
+  my-cluster:
+    labels:
+      # Dedicated control plane
+      unschedulable-control-plane: 'true'
+      # Storage nodes (exclude the dedicated CP node)
+      storage-nodes: '4'
+      storage-nodes-provider: 'baremetal'
+      storage-nodes-node-1: 'master-0.my-cluster.example.com'
+      storage-nodes-node-2: 'master-1.my-cluster.example.com'
+      storage-nodes-node-3: 'master-2.my-cluster.example.com'
+      storage-nodes-node-4: 'master-3.my-cluster.example.com'
+      # Local storage + ODF
+      local-storage: 'true'
+      odf: 'true'
+      odf-resource-profile: 'lean'
+    config:
+      unschedulableControlPlane:
+        nodes:
+          - 'master-4.my-cluster.example.com'
+```
+
+ODF auto-enables `flexibleScaling` for 4 nodes (not a multiple of 3) and distributes OSDs across all 4 hosts.
+
+### Master Nodes
 
 Single Node OpenShift clusters as well as Compact Clusters have to rely on their master nodes to handle workloads. You may have to increase the number of pods per node in these resource constrained environments.
 
@@ -553,7 +765,7 @@ Automated node health monitoring and remediation.
 | Variable                            | Type              | Default Value             | Notes |
 |-------------------------------------|-------------------|---------------------------|-------|
 | `infra-nodes`                       | int               |                           | Number of infra nodes. If not set infra nodes are not managed, if 0 infra nodes will be deleted |
-| `infra-nodes-provider`              | string            |                           | Provider type - 'aws', 'vmware', or 'test' |
+| `infra-nodes-provider`              | string            |                           | Provider type: `aws`, `vmware`, or `baremetal`. Bare metal reads the nodes from `config.infraNodes.nodes`, see [Bare-metal nodes](#bare-metal-nodes) |
 | `infra-nodes-instance-type`         | string            |                           | AWS instance type |
 | `infra-nodes-numcpu`                | int               |                           | Number of cpu per infra node |
 | `infra-nodes-memory-mib`            | int               |                           | Memory mib per infra node |
@@ -583,7 +795,74 @@ Automated node health monitoring and remediation.
 | `storage-nodes-zone-[number]`       | string         |               | Availability zone (e.g., storage-nodes-zone-1: 'us-east-2a') |
 | `storage-nodes-instance-type`       | string         |               | Instance type for cloud provider |
 | `storage-nodes-provider`            | string         |               | Provider type; valid choices: aws, vmware, baremetal |
-| `storage-nodes-node-[iterator]`     | <list<String>> |               | List of node names to apply storage label to. Used for baremetal where `MachineSets` are not used. |
+| `storage-nodes-node-[iterator]`     | <list<String>> |               | List of node names to apply storage label to. Used for baremetal where `MachineSets` are not used. `config.storageNodes.nodes` takes precedence when set |
+
+### Bare-metal nodes
+
+Bare metal has no `MachineSet`, so AutoShift labels and taints existing nodes in place. List them
+by Node name, as `oc get nodes` shows it, in the cluster's `config`. Placement still comes from the
+labels: set `infra-nodes-provider` or `storage-nodes-provider` to `baremetal`, and `infra-nodes` or
+`storage-nodes` to a count other than `0`. For infra the count only switches the policy on. For
+storage it must equal the number of listed nodes, because the storage readiness check compares the
+two.
+
+```yaml
+clusters:
+  my-cluster:
+    config:
+      infraNodes:
+        nodes:
+          - name: 'infra-0.example.com'      # no taints key: the default infra taints
+          - name: 'infra-1.example.com'
+            taints:                          # replaces the defaults; [] means no taints
+              - key: 'node-role.kubernetes.io/infra'
+                effect: 'NoSchedule'
+          - name: 'infra-2.example.com'
+            removeTaints:                    # default taints minus NoExecute
+              - key: 'node-role.kubernetes.io/infra'
+                effect: 'NoExecute'
+      storageNodes:
+        infraRole: false                     # default true
+        nodes:
+          - name: 'storage-0.example.com'
+            taints:
+              - key: 'node.ocs.openshift.io/storage'
+                value: 'true'
+                effect: 'NoSchedule'
+```
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `infraNodes.nodes[].name` | string | | Node name. Required. A name with no matching Node fails the policy rather than creating one |
+| `infraNodes.nodes[].taints` | list | `node-role.kubernetes.io/infra` with `NoSchedule` and `NoExecute` | Taints for this node, in Kubernetes `taints` form. The defaults match the infra `MachineSets`. `[]` adds no taints |
+| `infraNodes.nodes[].removeTaints` | list | | Taints to remove, each a `key` with an optional `effect`. Without `effect` it matches every effect of the key. Wins over `taints` and the defaults |
+| `storageNodes.infraRole` | bool | `true` | Whether storage nodes also get `node-role.kubernetes.io/infra`. `false` keeps them out of the infra role, and so out of the infra `MachineConfigPool` and the infra workload node selectors. Applies to the label-listed nodes too |
+| `storageNodes.nodes[].name` | string | | Node name. Required. Wins over the `storage-nodes-node-[iterator]` labels |
+| `storageNodes.nodes[].taints` | list | none | Taints for this node. Red Hat OpenShift Data Foundation tolerates `node.ocs.openshift.io/storage=true:NoSchedule` |
+| `storageNodes.nodes[].removeTaints` | list | | Taints to remove, as for `infraNodes.nodes[].removeTaints`. Wins over `taints` |
+
+The infra readiness check tests each listed node: the workload moves for ingress, monitoring, the image
+registry and GitOps wait until every listed node is Ready with the infra role. Those workloads
+tolerate only the `node-role.kubernetes.io/infra` taints, so any other taint on an infra node keeps
+them off it.
+
+A taint leaves a node only through `removeTaints`. Taking a taint out of `taints`, or a node out of
+the list, leaves the node as it was, because the policies add and never subtract. While a taint
+named in `removeTaints` is on a node, the policy rewrites that node once: the live `spec`, minus the
+removed taints, plus any wanted taint it lacks. Labels merge as usual. After the taint is gone, the
+entry can stay or go. Changing the `value` of a listed taint works the same way: the rewrite
+replaces the taint with the same `key` and `effect`, since Kubernetes allows only one.
+
+A cordoned node gets its labels but no taint change. The policy reports Compliant while it waits,
+and the taints change on the first evaluation after the node is uncordoned.
+
+Labels are never removed. Removing a node from a list or setting `infraRole: false` later leaves its
+labels in place. Clean them up by hand:
+
+```bash
+oc label node <name> node-role.kubernetes.io/infra-
+oc label node <name> cluster.ocs.openshift.io/openshift-storage-
+```
 
 ### Red Hat Advanced Cluster Security
 
@@ -708,10 +987,11 @@ and optionally provisions its databases through CloudNativePG.
 | `quay-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `quay-source`                     | string            | `redhat-operators`        |       |
 | `quay-source-namespace`           | string            | `openshift-marketplace`   |       |
-| `quay-db-mode`                    | string            | `bundled`                 | `bundled`, `managed`, or `external`. See the following table |
+| `quay-db-mode`                    | string            | `bundled`                 | `bundled`, `managed`, or `external`. Set it before first deployment: changing it moves no data. See the following table |
 | `quay-db-instances`               | int               | `2`                       | CloudNativePG replicas for the Quay database |
 | `quay-clair-db-instances`         | int               | `2`                       | CloudNativePG replicas for the Clair database |
 | `quay-db-backups`                 | bool              | `false`                   | Scheduled database backups. Requires `quay-db-mode: managed` and `odf` |
+| `quay-dashboard`                  | bool              | `false`                   | Red Hat Quay health dashboard under **Observe** > **Dashboards (Perses)**. Requires `coo`. See [Dashboard](../policies/stable/quay/README.md#dashboard) |
 
 **Database modes** (`quay-db-mode`):
 
@@ -719,7 +999,7 @@ and optionally provisions its databases through CloudNativePG.
 |------|----------|
 | `bundled` | The Quay Operator runs its own PostgreSQL deployments. The shipped default, and appropriate for proof of concept clusters |
 | `managed` | AutoShift provisions two CloudNativePG clusters, `quay-db` and `clair-db`. Requires `cloudnative-pg: 'true'` on the same cluster |
-| `external` | You supply `DB_URI` and the Clair connection strings yourself. See `configSecretRef` in the following section |
+| `external` | You run both databases. Supply `DB_URI` and a `clair-config.yaml` in the `configSecretRef` Secret. See [External PostgreSQL](../policies/stable/quay/README.md#external-postgresql) |
 
 > [!NOTE]
 > Red Hat Quay and Clair must not share a database, so `managed` mode creates two separate
@@ -735,7 +1015,15 @@ and optionally provisions its databases through CloudNativePG.
 | `superUsers` | list | `[quayadmin]` | Registry superusers. With OpenID Connect these are the OpenID Connect user names |
 | `components.<kind>` | bool | `true` | Per component `managed` flag. Omit a component to leave it managed by the operator |
 | `overrides.<kind>` | map | | Passed through to `spec.components[].overrides`. Accepts `affinity`, `annotations`, `env`, `labels`, `replicas`, `resources`, `securityContext`, `storageClassName`, `tls`, and `volumeSize`. See the warning that follows about `replicas` |
-| `bootstrap.userInitialize` | bool | `false` | `FEATURE_USER_INITIALIZE`. Enables the unauthenticated first user endpoint |
+| `zoneSpread` | bool | `false` | Prefers separate zones, as well as separate nodes, for the `quay`, `clair`, and `mirror` pods. An explicit `overrides.<kind>.affinity` replaces it for that component |
+| `infraNodes` | bool | `false` | Runs every pod in `quay-enterprise` on infra nodes through namespace annotations. The annotations are added only while `infra-nodes` is set to a count other than `'0'` and an infra node is Ready. Once added they stay, even if those conditions later stop holding or it is turned off, and keep pods off other nodes until removed by hand. See [Infra nodes](../policies/stable/quay/README.md#infra-nodes) |
+| `alerts.enabled` | bool | `true` | Alerts for garbage collection that does not drain, repositories that do not finish mirroring, and pushed images that are not scanned. Needs the `monitoring` component managed. See [Alerts](../policies/stable/quay/README.md#alerts) |
+| `alerts.severity` | string | `warning` | `severity` label on every alert |
+| `alerts.garbageCollectionStalledFor` | duration | `6h` | How long a garbage collection queue must hold items before `QuayGarbageCollectionStalled` fires |
+| `alerts.mirrorUnsyncedFor` | duration | `2h` | How long repositories configured for mirroring can stay unsynced before `QuayMirrorNotSynced` fires |
+| `alerts.scanStalledFor` | duration | `1h` | The window for `QuaySecurityScanStalled`: it fires when images were pushed in this window and none were scanned. The alert waits 15 minutes before firing, so set more than `15m`: at `15m` a single push leaves the window as the wait ends |
+| `clair` | map | | Non-sensitive Clair settings layered over the Clair configuration, such as `indexer.airgap` and `matcher.disable_updaters`. The Secret's `clair-config.yaml` wins over it. See [Clair settings](../policies/stable/quay/README.md#clair-settings) |
+| `bootstrap.userInitialize` | bool | `false` | `FEATURE_USER_INITIALIZE`. Enables the unauthenticated first user endpoint, which works once: it refuses to run after any user exists |
 | `bootstrap.xhrOnly` | bool | `true` | `BROWSER_API_CALLS_XHR_ONLY`. Restricts the registry API to browser calls |
 | `bootstrap.userCreation` | bool | `false` | `FEATURE_USER_CREATION`. When false, only superusers create users |
 | `bootstrap.programmatic` | bool | `false` | `FEATURE_PROGRAMMATIC_BOOTSTRAP`. Technology Preview in Red Hat Quay 3.18 |
@@ -743,7 +1031,7 @@ and optionally provisions its databases through CloudNativePG.
 | `tls.certificate.issuerRef` | map | | Optional. Creates a cert-manager `Certificate` from this issuer |
 | `tls.certificate.dnsNames` | list | | Optional. Defaults to the registry route host |
 | `config` | map | | Extra `config.yaml` keys, merged after the preceding fields. Non-sensitive values only |
-| `configSecretRef` | map | | `{name, namespace, key}` of a Secret holding sensitive `config.yaml` keys |
+| `configSecretRef` | map | | `{name, namespace, key}` of a Secret holding sensitive `config.yaml` keys. AutoShift copies its `extra_ca_cert_*` keys into the config bundle as files, and layers its `clair-config.yaml` over the Clair configuration in every mode. In `managed` mode the CloudNativePG connection wins. See [Clair settings](../policies/stable/quay/README.md#clair-settings) |
 | `dbBackupSchedule` | string | `0 4 * * *` | Cron schedule for database backups |
 | `dbBackupRetention` | string | `30d` | Backup retention period |
 | `dbImage` | string | | `quay-db-mode` `managed` only. PostgreSQL image for `quay-db` and `clair-db`. Empty means the CloudNativePG Operator default |
@@ -968,6 +1256,7 @@ Move each to the field shown.
 | `odf-default-storageclass`        | string            | `ocs-storagecluster-ceph-rbd` | Sets specified storage class as default and all others as non-default |
 
 ### OpenShift internal registry
+
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `imageregistry`                   | bool              | `false`                   | If not set OpenShift Internal Image Registry will not be managed |
@@ -987,6 +1276,38 @@ Move each to the field shown.
 |-----------------------------------|-------------------|---------------------------|-------|
 | `dns-tolerations`                 | bool              |                           | If set, applies DNS operator tolerations for specialized node configurations |
 | `dns-node-placement`              | string            |                           | Node placement configuration for DNS pods |
+
+### Project onboarding
+
+Creates project Namespaces with their labels and RoleBindings to existing ClusterRoles or Roles, and
+removes a Namespace or RoleBinding marked `state: absent`. Projects are declared under
+`config.projectOnboarding.projects`, keyed by Namespace name, and validated when the `autoshift`
+chart renders. A Namespace joins a network through an ordinary label that the network's
+`namespaceSelector` matches. See `policies/stable/project-onboarding/README.md` for the full
+reference, the deletion safeguard and a `ClusterUserDefinedNetwork` example.
+
+> [!WARNING]
+> `state: absent` on a project deletes the Namespace and everything in it, including virtual
+> machines and PersistentVolumeClaims, on every cluster that config applies to. Only a Namespace the
+> policy created is deleted. Removing an entry from config deletes nothing.
+
+| Variable | Type | Default Value | Notes |
+|----------|------|---------------|-------|
+| `project-onboarding` | bool | `false` | Enables the policy. Requires at least one entry in `config.projectOnboarding.projects`, set on the clusterset, in the global config, or on a cluster that sets no `config.clusterSet` or names this clusterset in it |
+
+| Config key | Type | Notes |
+|------------|------|-------|
+| `projectOnboarding.projects.<name>` | map | Namespace name, a DNS-1123 label. Platform namespaces such as `default`, `kube-*` and `openshift-*` are refused |
+| `projectOnboarding.projects.<name>.displayName` | string | Optional `openshift.io/display-name` annotation |
+| `projectOnboarding.projects.<name>.description` | string | Optional `openshift.io/description` annotation |
+| `projectOnboarding.projects.<name>.labels` | map | Namespace labels with string values. The `autoshift.io`, `k8s.ovn.org`, `kubernetes.io`, `k8s.io` and `openshift.io` prefixes are reserved |
+| `projectOnboarding.projects.<name>.state` | string | `present` (default) or `absent`. `absent` deletes the Namespace, only when the policy created it |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.clusterRole` | string | An existing ClusterRole. Exactly one of `clusterRole` and `role`; the RoleBinding is named `autoshift-<binding>` |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.role` | string | An existing Role in the project Namespace. No Role is created |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.groups` | list | Group subjects. At least one subject across groups, users and ServiceAccounts per binding |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.users` | list | User subjects |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.serviceAccounts` | list | ServiceAccount subjects, each `name` and an optional `namespace` that defaults to the project |
+| `projectOnboarding.projects.<name>.roleBindings.<binding>.state` | string | `present` (default) or `absent`. `absent` deletes the RoleBinding and needs no role or subjects |
 
 ### Kubernetes NMState Operator
 
