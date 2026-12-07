@@ -46,6 +46,26 @@ for the full catalog.
 | `servicemesh3operator-istio-version` | `v1.31-latest` | Version on the Istio, IstioCNI, and ZTunnel CRs |
 | `servicemesh3operator-tempo` | `false` | Gates the tracing Placement |
 
+### Structured config
+
+New runtime settings use the rendered-config ConfigMap rather than labels. Set values under the
+`config.servicemesh3-ambient` key in a clusterset or per-cluster values file.
+
+| Key | Allowed values | Default | Effect |
+|---|---|---|---|
+| `mtls.mode` | `STRICT`, `PERMISSIVE` | `STRICT` | Mesh-wide PeerAuthentication mTLS mode in `istio-system` |
+
+Example override in a clusterset values file:
+
+```yaml
+hubClusterSets:
+  hub:
+    config:
+      servicemesh3-ambient:
+        mtls:
+          mode: PERMISSIVE
+```
+
 ## Deployed components
 
 ### Core mesh (manifests/)
