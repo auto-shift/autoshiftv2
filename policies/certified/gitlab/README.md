@@ -153,7 +153,10 @@ hubClusterSets:
         dbImage: ''                                # PostgreSQL image; empty = CloudNativePG Operator default
         dbPoolerImage: ''                          # PgBouncer image for both Poolers; empty = Operator default
         dbPrimaryUpdate: 'unsupervised'            # supervised = wait for a manual primary switchover
+        imageTagSuffix: ''                         # '-fips' selects GitLab's FIPS images (FIPS-mode clusters)
 ```
+
+`imageTagSuffix` sets the chart's `global.image.tagSuffix`. On a cluster installed in FIPS mode, set it to `-fips` so every GitLab component runs GitLab's FIPS images. It is a config value rather than a label because label values must start with a letter or digit.
 
 ## Managed Mode Details
 
