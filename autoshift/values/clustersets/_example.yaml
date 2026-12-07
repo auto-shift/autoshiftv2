@@ -2603,7 +2603,7 @@ hubClusterSets:
       # 'uninstall' tears the principal down.
       gitops-agent: 'true'
       gitops-channel: gitops-1.22
-      gitops-version: 'openshift-gitops-operator.v1.22.3'
+      gitops-version: 'openshift-gitops-operator.v1.22.5'
       gitops-source: redhat-operators
       gitops-source-namespace: openshift-marketplace
       # Always stamped, on every cluster. Set it here or per cluster to override; leave it out
@@ -2624,8 +2624,8 @@ hubClusterSets:
       # Advanced Cluster Management (hub only — not installed on managed clusters)
       # =======================================================================
       acm-subscription-name: advanced-cluster-management
-      acm-version: 'advanced-cluster-management.v2.17.3'
-      acm-channel: release-2.17
+      acm-version: 'advanced-cluster-management.v5.0.1'
+      acm-channel: release-5.0
       acm-source: redhat-operators
       acm-source-namespace: openshift-marketplace
       acm-availability-config: 'High'       # 'Basic' or 'High'
@@ -2707,7 +2707,7 @@ hubClusterSets:
       tempo-channel: stable
       tempo-source: redhat-operators
       tempo-source-namespace: openshift-marketplace
-      tempo-version: 'tempo-operator.v0.22.0-5'
+      tempo-version: 'tempo-operator.v0.22.0-6'
 
       # =======================================================================
       # Kiali
@@ -2717,7 +2717,7 @@ hubClusterSets:
       kiali-channel: stable
       kiali-source: redhat-operators
       kiali-source-namespace: openshift-marketplace
-      kiali-version: 'kiali-operator.v2.33.1'
+      kiali-version: 'kiali-operator.v2.33.2'
 
       # =======================================================================
       # Service Mesh 3
@@ -2725,7 +2725,7 @@ hubClusterSets:
       servicemesh3operator: 'false'
       servicemesh3operator-subscription-name: servicemeshoperator3
       servicemesh3operator-channel: stable
-      servicemesh3operator-version: 'servicemeshoperator3.v3.5.0'
+      servicemesh3operator-version: 'servicemeshoperator3.v3.5.1'
       servicemesh3operator-istio-version: 'v1.31.1'  # Istio control plane version (vX.Y.Z or vX.Y-latest)
       servicemesh3operator-tempo: 'false'            # Enable Tempo distributed tracing
       servicemesh3operator-source: redhat-operators
@@ -2738,7 +2738,7 @@ hubClusterSets:
       # =======================================================================
       metallb: 'false'
       metallb-subscription-name: metallb-operator
-      metallb-version: 'metallb-operator.v4.22.0-202611031655'
+      metallb-version: 'metallb-operator.v4.22.0-202611232143'
       metallb-source: redhat-operators
       metallb-source-namespace: openshift-marketplace
       metallb-channel: stable
@@ -2759,7 +2759,7 @@ hubClusterSets:
       aap-install-plan-approval: Automatic
       aap-source: redhat-operators
       aap-source-namespace: openshift-marketplace
-      aap-version: 'aap-operator.v2.7.0-0.1794269743'
+      aap-version: 'aap-operator.v2.7.0-0.1796209106'
       # Modes. Each also places a policy of its own. Instance settings live in config.aap.instance.
       aap-noobaa-s3-storage: 'false'         # 'true' creates a NooBaa bucket and backs Hub with it
       aap-custom-cabundle: 'false'           # 'true' injects the cluster CA bundle as user-ca-bundle
@@ -2928,7 +2928,7 @@ hubClusterSets:
       # =======================================================================
       local-storage: 'false'
       local-storage-subscription-name: local-storage-operator
-      local-storage-version: 'local-storage-operator.v4.22.0-202611031655'
+      local-storage-version: 'local-storage-operator.v4.22.0-202611210521'
       local-storage-channel: stable
       local-storage-source: redhat-operators
       local-storage-source-namespace: openshift-marketplace
@@ -2938,7 +2938,7 @@ hubClusterSets:
       # =======================================================================
       odf: 'false'
       odf-subscription-name: odf-operator
-      odf-version: 'odf-operator.v4.22.7-rhodf'
+      odf-version: 'odf-operator.v4.22.11-rhodf'
       odf-multi-cloud-gateway: standalone    # 'standalone' (noobaa only) or 'standard' (full ODF)
       odf-noobaa-pvpool: ''                  # Use PV pool for noobaa backing store
       odf-noobaa-store-size: ''              # e.g., '500Gi' - size of noobaa backing store
@@ -2977,7 +2977,7 @@ hubClusterSets:
       nmstate-channel: stable
       nmstate-source: redhat-operators
       nmstate-source-namespace: openshift-marketplace
-      nmstate-version: 'kubernetes-nmstate-operator.4.22.0-202611031655'
+      nmstate-version: 'kubernetes-nmstate-operator.4.22.0-202611240145'
       #
       # =======================================================================
       # Advanced Cluster Security
@@ -2995,7 +2995,7 @@ hubClusterSets:
       acs-default-policies: 'false'
       acs-registration: 'crs'
       acs-subscription-name: rhacs-operator
-      acs-version: 'rhacs-operator.v5.0.0'
+      acs-version: 'rhacs-operator.v5.0.1'
       acs-channel: stable
       acs-source: redhat-operators
       acs-source-namespace: openshift-marketplace
@@ -3007,7 +3007,7 @@ hubClusterSets:
       # =======================================================================
       dev-spaces: 'false'
       dev-spaces-subscription-name: devspaces
-      dev-spaces-version: 'devspacesoperator.v3.31.3'
+      dev-spaces-version: 'devspacesoperator.v3.31.5'
       dev-spaces-channel: stable
       dev-spaces-source: redhat-operators
       dev-spaces-source-namespace: openshift-marketplace
@@ -3041,7 +3041,7 @@ hubClusterSets:
       # =======================================================================
       pipelines: 'false'
       pipelines-subscription-name: openshift-pipelines-operator-rh
-      pipelines-version: 'openshift-pipelines-operator-rh.v1.24.3'
+      pipelines-version: 'openshift-pipelines-operator-rh.v1.24.4'
       pipelines-channel: pipelines-1.24
       pipelines-source: redhat-operators
       pipelines-source-namespace: openshift-marketplace
@@ -3061,8 +3061,8 @@ hubClusterSets:
       # =======================================================================
       quay: 'false'
       quay-subscription-name: quay-operator
-      quay-version: 'quay-operator.v3.18.3'
-      quay-channel: stable-3.18
+      quay-version: 'quay-operator.v5.0.0'
+      quay-channel: stable-5.0
       quay-source: redhat-operators
       quay-source-namespace: openshift-marketplace
       # Registry database backing. bundled = the Quay Operator's own PostgreSQL Deployment
@@ -3186,7 +3186,7 @@ hubClusterSets:
       # file-integrity-exists and file-integrity-notification-enabled.
       file-integrity: 'false'
       file-integrity-subscription-name: file-integrity-operator
-      file-integrity-version: 'file-integrity-operator.v1.5.0'
+      file-integrity-version: 'file-integrity-operator.v1.6.0'
       file-integrity-channel: stable
       file-integrity-source: redhat-operators
       file-integrity-source-namespace: openshift-marketplace
@@ -3201,7 +3201,7 @@ hubClusterSets:
       virt: 'false'
       virt-subscription-name: kubevirt-hyperconverged
       virt-channel: stable
-      virt-version: 'kubevirt-hyperconverged-operator.v4.22.16'
+      virt-version: 'kubevirt-hyperconverged-operator.v4.22.18'
       virt-source: redhat-operators
       virt-source-namespace: openshift-marketplace
 
@@ -3223,7 +3223,7 @@ hubClusterSets:
       node-feature-discovery-channel: stable
       node-feature-discovery-source: redhat-operators
       node-feature-discovery-source-namespace: openshift-marketplace
-      node-feature-discovery-version: 'nfd.4.22.0-202611040403'
+      node-feature-discovery-version: 'nfd.4.22.0-202611210521'
 
       # =======================================================================
       # OpenShift Lightspeed. Settings: config.openshift-lightspeed.
@@ -3273,7 +3273,7 @@ hubClusterSets:
       cert-manager: 'false'
       cert-manager-subscription-name: openshift-cert-manager-operator
       cert-manager-channel: stable-v1
-      cert-manager-version: 'cert-manager-operator.v1.20.1'
+      cert-manager-version: 'cert-manager-operator.v1.21.0'
       cert-manager-source: redhat-operators
       cert-manager-source-namespace: openshift-marketplace
       # Enable flags (LABELS, drive placement). Issuer refs + SANs are DATA -> config.certManager (above).
@@ -3293,7 +3293,7 @@ hubClusterSets:
       cloudnative-pg: 'false'
       cloudnative-pg-subscription-name: cloudnative-pg
       cloudnative-pg-channel: stable-v1
-      cloudnative-pg-version: 'cloudnative-pg.v1.30.1'
+      cloudnative-pg-version: 'cloudnative-pg.v1.30.2'
       cloudnative-pg-source: certified-operators
       cloudnative-pg-source-namespace: openshift-marketplace
 
@@ -3303,7 +3303,7 @@ hubClusterSets:
       gitlab: 'false'
       gitlab-subscription-name: gitlab-operator-kubernetes
       gitlab-channel: stable
-      gitlab-version: 'gitlab-operator-kubernetes.v3.5.5'
+      gitlab-version: 'gitlab-operator-kubernetes.v3.6.3'
       gitlab-source: certified-operators
       gitlab-source-namespace: openshift-marketplace
       # Service modes: managed (default), external, or bundled
@@ -3397,7 +3397,7 @@ hubClusterSets:
       external-secrets-operator: 'false'
       external-secrets-operator-subscription-name: openshift-external-secrets-operator
       external-secrets-operator-channel: stable-v1
-      external-secrets-operator-version: 'openshift-external-secrets-operator.v1.2.1'
+      external-secrets-operator-version: 'openshift-external-secrets-operator.v1.3.0'
       external-secrets-operator-source: redhat-operators
       external-secrets-operator-source-namespace: openshift-marketplace
 
@@ -3407,7 +3407,7 @@ hubClusterSets:
       opentelemetry: 'false'
       opentelemetry-subscription-name: opentelemetry-product
       opentelemetry-channel: stable
-      opentelemetry-version: 'opentelemetry-operator.v0.158.0-202611041238'
+      opentelemetry-version: 'opentelemetry-operator.v0.158.0-202611240509'
       opentelemetry-source: redhat-operators
       opentelemetry-source-namespace: openshift-marketplace
 
@@ -3525,7 +3525,7 @@ hubClusterSets:
       # config.global-hub, not in labels.
       global-hub: 'false'
       global-hub-subscription-name: multicluster-global-hub-operator-rh
-      global-hub-channel: release-1.8
+      global-hub-channel: release-5.0
       global-hub-source: redhat-operators
       global-hub-source-namespace: openshift-marketplace
       global-hub-version: ''                       # optional: pin CSV (sets manual approval)
