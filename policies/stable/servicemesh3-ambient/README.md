@@ -1,204 +1,179 @@
-# servicemesh3-ambient AutoShift Policy
+# servicemesh3-ambient
 
-## Overview
+Configures Red Hat OpenShift Service Mesh 3 in ambient mode. Ambient mode provides a sidecar-free
+mesh architecture with transparent L4 capabilities through ztunnel and optional L7 processing
+through waypoint proxies.
 
-This policy configures OpenShift Service Mesh 3.x in ambient mode across hub and managed clusters. Ambient mode provides a sidecar-free mesh architecture with transparent L4 service mesh capabilities.
+## Policies
 
-The policy suite handles:
+This directory produces separate core-mesh and tracing policies with independent placements:
 
-1. **Namespaces** - Creates istio-system, istio-cni, ztunnel, and tracing-system namespaces
-2. **IstioCNI** - Deploys CNI DaemonSet for transparent traffic redirection
-3. **Istio control plane** - Creates Istio CR with ambient profile and OpenTelemetry integration
-4. **ZTunnel** - Deploys per-node L4 proxy DaemonSet for mTLS and telemetry
-5. **Kiali** - Configures Kiali dashboard with OpenShift OAuth and Prometheus integration
-6. **Tempo tracing** - Deploys TempoStack with S3 storage (ODF) and Jaeger query front end
-7. **Monitoring** - Creates ServiceMonitor and PodMonitor for OpenShift monitoring
+| Policy | Placement | Purpose |
+|---|---|---|
+| `policy-servicemesh3-ambient` | `servicemesh3-ambient: 'true'` | Core mesh: Istio, IstioCNI, ZTunnel, Kiali, monitoring |
+| `policy-servicemesh3-ambient-tracing` | `servicemesh3-ambient: 'true'` AND `servicemesh3operator-tempo: 'true'` | Tempo, OpenTelemetry Collector, Istio and Kiali tracing patches |
 
-## Prerequisites
+The tracing policy depends on the core mesh policy and on storage infrastructure for the Tempo
+S3 backend.
 
-This policy has hard dependencies on 4 operators and the ODF storage cluster that must be ready first:
+## Dependencies
 
-| Dependency | Policy | Purpose |
-|----------|--------|---------|
-| servicemesh3operator | `policies/servicemesh3operator/` | Sail Operator (Istio, IstioCNI, ZTunnel CRDs) |
-| kiali-operator | `policies/kiali/` | Kiali visualization CRDs |
-| tempo-operator | `policies/tempo/` | Tempo distributed tracing CRDs |
-| opentelemetry-operator | `policies/opentelemetry/` | OpenTelemetry Collector CRDs |
-| odf-storage-cluster | `policies/openshift-data-foundation/` | Storage cluster ready for ObjectBucketClaim |
+### Core mesh
 
-**Critical**: OpenShift Data Foundation (ODF) is required for Tempo S3 storage. The policy depends on `policy-storage-cluster-test` to ensure the storage cluster is fully available before creating the ObjectBucketClaim for TempoStack.
+| Dependency | Policy |
+|---|---|
+| Sail Operator | `policy-servicemesh3-operator-install` |
+| Kiali Operator | `policy-kiali-operator-install` |
+| User workload monitoring | `policy-uwm-enable-test` |
 
-## Enabling Ambient Mesh
+### Tracing (additional)
 
-Set the following label on your cluster or clusterset:
+| Dependency | Policy |
+|---|---|
+| Core mesh | `policy-servicemesh3-ambient` |
+| Tempo Operator | `policy-tempo-operator-install` |
+| OpenTelemetry Operator | `policy-opentelemetry-operator-install` |
+| Red Hat OpenShift Data Foundation (ODF) storage cluster | `policy-storage-cluster-test` |
 
-```yaml
-servicemesh3-ambient: 'true'
-```
+## Configuration labels
 
-## Configuration Labels
-
-| Label | Description | Default |
-|-------|-------------|---------|
-| `servicemesh3-ambient` | Enable/disable ambient mesh configuration | |
-| `servicemesh3operator-istio-version` | Istio version for all components | `v1.28-latest` |
-| `servicemesh3operator-tempo` | Enable Tempo tracing in Kiali UI | off |
-
-## Example Configuration
-
-### Hub cluster with tracing enabled
-
-```yaml
-# Operators
-servicemesh3operator: 'true'
-servicemesh3operator-subscription-name: 'servicemeshoperator3'
-servicemesh3operator-channel: 'stable'
-servicemesh3operator-source: 'redhat-operators'
-servicemesh3operator-source-namespace: 'openshift-marketplace'
-
-kiali: 'true'
-kiali-subscription-name: 'kiali-ossm'
-kiali-channel: 'stable'
-
-tempo: 'true'
-tempo-subscription-name: 'tempo-product'
-tempo-channel: 'stable'
-
-opentelemetry: 'true'
-opentelemetry-subscription-name: 'opentelemetry-product'
-opentelemetry-channel: 'stable'
-
-# Storage (required for Tempo)
-storage-nodes: 'true'
-openshift-data-foundation: 'true'
-
-# Ambient mesh configuration
-servicemesh3-ambient: 'true'
-servicemesh3operator-tempo: 'true'
-# servicemesh3operator-istio-version: 'v1.28-latest'  # Optional: pin version
-```
-
-### Managed cluster (minimal)
-
-```yaml
-# Same operator labels as hub
-servicemesh3operator: 'true'
-kiali: 'true'
-tempo: 'true'
-opentelemetry: 'true'
-storage-nodes: 'true'
-openshift-data-foundation: 'true'
-
-# Ambient mesh
-servicemesh3-ambient: 'true'
-```
-
-## Deployed Components
-
-### Core Istio (ambient profile)
-- **IstioCNI**: CNI plugin for transparent traffic capture (istio-cni namespace)
-- **Istio control plane**: istiod for xDS configuration (istio-system namespace)
-- **ZTunnel**: Per-node L4 proxy DaemonSet for mTLS (ztunnel namespace)
-
-### Observability
-- **Kiali**: Service mesh visualization with OpenShift OAuth (istio-system namespace)
-- **Tempo**: Distributed tracing with ODF/S3 backend (tracing-system namespace)
-- **OpenTelemetry Collector**: Trace ingestion from Istio to Tempo (istio-system namespace)
-- **ServiceMonitor**: Prometheus scraping for istiod metrics
-- **PodMonitor**: Prometheus scraping for ZTunnel metrics
-
-## Configuration
-
-This is a PolicyGenerator directory — there is no `values.yaml`. Configuration comes from
-`autoshift.io/*` labels, read at enforcement time by hub templates in `manifests/`:
+Set these in a clusterset or per-cluster values file. See `autoshift/values/clustersets/_example.yaml`
+for the full catalog.
 
 | Label | Default | Effect |
 |---|---|---|
-| `servicemesh3-ambient` | `false` | Gates the Placement — nothing deploys unless `true` |
-| `servicemesh3operator-istio-version` | `v1.28-latest` | `version` on the Istio and IstioCNI CRs |
-| `servicemesh3operator-tempo` | `false` | Wires Kiali to Tempo for distributed tracing |
+| `servicemesh3-ambient` | `false` | Gates the core mesh Placement |
+| `servicemesh3operator-istio-version` | `v1.31-latest` | Version on the Istio, IstioCNI, and ZTunnel CRs |
+| `servicemesh3operator-tempo` | `false` | Gates the tracing Placement |
 
-Set them in a clusterset or per-cluster values file; see `autoshift/values/clustersets/_example.yaml`.
+## Deployed components
 
-The mesh namespaces (`istio-system`, `istio-cni`, `ztunnel`) are fixed in `manifests/` and are not
-configurable — the manifests reference them directly, and the operator expects `ztunnel` by name.
+### Core mesh (manifests/)
 
-## Using the Mesh
+| Component | Namespace | Resource |
+|---|---|---|
+| Namespaces | istio-system, istio-cni, ztunnel | Mesh infrastructure namespaces |
+| Network | cluster | Sets `routingViaHost: true` for ambient CNI compatibility |
+| IstioCNI | istio-cni | CNI plugin for transparent traffic capture |
+| Istio control plane | istio-system | istiod for xDS configuration (ambient profile) |
+| ZTunnel | ztunnel | Per-node L4 proxy DaemonSet for mTLS |
+| Kiali | istio-system | Service mesh visualization with OpenShift OAuth |
+| Telemetry | istio-system | Enables Prometheus metrics for all proxies |
+| ServiceMonitor | istio-system | Prometheus scraping for istiod |
+| PodMonitor | ztunnel | Prometheus scraping for ztunnel L4 metrics |
+| ClusterRoleBinding | cluster | Kiali monitoring RBAC |
 
-Add namespaces to the ambient mesh:
+### Tracing (manifests-tracing/)
 
-```bash
-kubectl label namespace myapp istio.io/dataplane-mode=ambient
+| Component | Namespace | Resource |
+|---|---|---|
+| Istio tracing patch | istio-system | Adds OpenTelemetry extension provider to Istio CR |
+| Telemetry tracing | istio-system | Enables trace export to the OTEL collector |
+| Kiali tracing patch | istio-system | Adds Tempo query URL to Kiali CR |
+| Namespace | tracing-system | Tracing infrastructure namespace |
+| OpenTelemetryCollector | istio-system | Receives spans from Istio, exports to Tempo |
+| ObjectBucketClaim | tracing-system | ODF S3 bucket for Tempo storage |
+| Secret | tracing-system | S3 credentials derived from the OBC |
+| ConfigMap | tracing-system | S3 CA bundle for Tempo |
+| TempoStack | tracing-system | Distributed tracing backend with Jaeger query |
+
+## Waypoint proxies
+
+The core mesh provides L4 mTLS and TCP telemetry through ztunnel. For L7 features (HTTP metrics,
+authorization policies, distributed tracing), deploy a waypoint proxy in each application namespace:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: <namespace>-waypoint
+  namespace: <namespace>
+  labels:
+    istio.io/waypoint-for: service
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
 ```
 
-Access Kiali dashboard:
+Then label the namespace to route traffic through the waypoint:
 
 ```bash
-oc get route kiali -n istio-system
+oc label namespace <namespace> istio.io/use-waypoint=<namespace>-waypoint
+```
+
+The `istio.io/use-waypoint` value is the name of the Gateway resource, not a fixed string.
+
+### Waypoint metrics
+
+Waypoint proxies need a PodMonitor in the application namespace for L7 metrics such as
+`istio_requests_total` to appear in Kiali. The ztunnel PodMonitor only provides L4 TCP metrics.
+The Sail Operator does not create this automatically. See
+`policies/community/servicemesh3-ambient-demo/` for a working example.
+
+## Disabling tracing
+
+Removing the `servicemesh3operator-tempo: 'true'` label from a cluster stops policy enforcement but
+does not remove resources the tracing policy already created. The `musthave` patches on the Istio CR,
+Telemetry CR, and Kiali CR persist, as do the TempoStack, OpenTelemetryCollector,
+ObjectBucketClaim, and the `tracing-system` namespace. This is consistent with how all AutoShift
+policies behave: placement removal stops enforcement, not resource cleanup.
+
+The core-mesh policy uses `musthave` on these shared CRs and does not specify the tracing fields, so
+it does not remove them. Explicit cleanup is required.
+
+Before running cleanup commands, remove `servicemesh3operator-tempo` from the cluster's values and
+confirm that the tracing policy no longer targets the cluster. Otherwise an in-flight reconciliation
+can reapply the fields during cleanup. To verify, check whether the cluster still appears in the
+tracing Placement decisions on the hub:
+
+```bash
+oc get placementdecision -n <policy-namespace> \
+  -l cluster.open-cluster-management.io/placement=placement-policy-servicemesh3-ambient-tracing \
+  -o jsonpath='{.items[*].status.decisions[*].clusterName}'
+```
+
+When the cluster name no longer appears in the output, proceed with cleanup:
+
+```bash
+# Remove tracing fields from the Istio CR
+oc patch istio default -n istio-system --type=json -p '[
+  {"op":"remove","path":"/spec/values/meshConfig/enableTracing"},
+  {"op":"remove","path":"/spec/values/meshConfig/extensionProviders"}
+]'
+
+# Remove the tracing section from the Telemetry CR (preserves metrics)
+oc patch telemetry enable-prometheus-metrics -n istio-system --type=json \
+  -p '[{"op":"remove","path":"/spec/tracing"}]'
+
+# Remove the tracing section from the Kiali CR
+oc patch kiali kiali -n istio-system --type=json \
+  -p '[{"op":"remove","path":"/spec/external_services/tracing"}]'
+
+# Remove tracing infrastructure (namespace deletion removes the OBC, Secret, and ConfigMap)
+oc delete otelcol otel -n istio-system
+oc delete tempostack servicemesh -n tracing-system
+oc delete namespace tracing-system
 ```
 
 ## Verification
 
 ```bash
-# Check core components
-kubectl get istio,istiocni,ztunnel
-kubectl get pods -n istio-system
-kubectl get pods -n istio-cni
-kubectl get pods -n ztunnel
+# Core components
+oc get istio,istiocni,ztunnel
+oc get pods -n istio-system
+oc get pods -n istio-cni
+oc get pods -n ztunnel
 
-# Check observability
-kubectl get kiali -n istio-system
-kubectl get tempostack -n tracing-system
-kubectl get otelcol -n istio-system
+# Mesh enrollment (choose ztunnel instance with -n ztunnel)
+istioctl ztunnel-config services -n ztunnel | grep <namespace>
 
-# Verify Tempo storage
-kubectl get objectbucketclaim tempo-bucket-odf -n tracing-system
+# Kiali dashboard
+oc get route kiali -n istio-system
+
+# Tracing (when enabled)
+oc get tempostack -n tracing-system
+oc get otelcol -n istio-system
 ```
-
-## Troubleshooting
-
-### Policy Not Applied
-1. Check cluster labels: `oc get managedcluster <cluster> --show-labels | grep servicemesh3-ambient`
-2. Verify placement: `oc get placement -n open-cluster-policies`
-3. Check policy status: `oc describe policy policy-servicemesh3-ambient -n open-cluster-policies`
-4. Verify operator dependencies are Compliant:
-   ```bash
-   oc get policy -n open-cluster-policies | grep -E 'servicemesh3operator|kiali|tempo|opentelemetry'
-   ```
-
-### Tempo Storage Issues
-```bash
-# Check ODF is installed
-oc get storagecluster -n openshift-storage
-
-# Check ObjectBucketClaim status
-kubectl describe objectbucketclaim tempo-bucket-odf -n tracing-system
-
-# Verify generated secret exists
-kubectl get secret tempo-s3-secret -n tracing-system
-```
-
-### CNI or ZTunnel Issues
-```bash
-# Check CNI pods logs
-kubectl logs -n istio-cni -l k8s-app=istio-cni-node
-
-# Check ZTunnel logs
-kubectl logs -n ztunnel -l app=ztunnel
-
-# Common issues:
-# - Certificate issues with istiod
-# - Network policy blocking control plane traffic
-# - CNI conflicts with other network plugins
-```
-
-### Kiali Not Showing Traces
-Ensure the `servicemesh3operator-tempo: 'true'` label is set on the cluster to enable Tempo integration in Kiali.
-
-## Resources
-
-- **Istio Ambient Mode**: https://istio.io/latest/docs/ambient/
-- **Sail Operator**: https://github.com/istio-ecosystem/sail-operator
-- **Kiali Documentation**: https://kiali.io/docs/
-- **Tempo Operator**: https://grafana.com/docs/tempo/latest/setup/operator/
-- **AutoShift Developer Guide**: `../../docs/developer-guide.md`

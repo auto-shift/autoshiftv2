@@ -1380,6 +1380,7 @@ hubClusterSets:
         dbImage: ''                            # PostgreSQL image for gitlab-db; '' = Operator default
         dbPoolerImage: ''                      # PgBouncer image for both Poolers; '' = Operator default
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
+        imageTagSuffix: '-fips'                # appended to GitLab image tags; '-fips' = GitLab's FIPS images, '' = standard images
       # =======================================================================
       # JFrog Artifactory
       # =======================================================================
@@ -2345,6 +2346,10 @@ hubClusterSets:
                 cpu: '250m'
                 memory: '128Mi'
             repo:
+              # Trust the cluster's CA bundle in this team's repo server, for Git servers signed by a
+              # private certificate authority. Turning it off later leaves systemCATrust on the
+              # ArgoCD resource; remove it by hand.
+              cluster_ca_bundle: true
               limits:
                 cpu: '1000m'
                 memory: '1024Mi'
@@ -2718,7 +2723,7 @@ hubClusterSets:
       servicemesh3operator-subscription-name: servicemeshoperator3
       servicemesh3operator-channel: stable
       servicemesh3operator-version: 'servicemeshoperator3.v3.5.0'
-      servicemesh3operator-istio-version: '1.24.3'  # Istio control plane version
+      servicemesh3operator-istio-version: 'v1.31.1'  # Istio control plane version (vX.Y.Z or vX.Y-latest)
       servicemesh3operator-tempo: 'false'            # Enable Tempo distributed tracing
       servicemesh3operator-source: redhat-operators
       servicemesh3operator-source-namespace: openshift-marketplace
