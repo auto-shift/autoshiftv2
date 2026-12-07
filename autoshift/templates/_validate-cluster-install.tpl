@@ -65,10 +65,17 @@ Both become string maps on the cluster. An unquoted true or 1000000 would not st
   {{- $validMirrorRegKeys := list "host" "path" "ca" "caRef" "mirrors" "tagMirrors" "releaseImage" -}}
   {{- $validMirrorEntryKeys := list "source" "mirror" -}}
   {{- $validCaRefKeys := list "name" "key" "namespace" -}}
-  {{- $validCatalogKeys := list "source" "imagePath" "tag" "publisher" "displayName" "updateInterval" -}}
+  {{- $validCatalogKeys := list "source" "imagePath" "tag" "publisher" "displayName" "updateInterval" "priority" -}}
   {{- range $key, $_ := $disconnected -}}
     {{- if not (has $key $validDisconnectedKeys) }}
 {{ printf "%s: disconnected.%s is not a recognized field (valid: %s)" $path $key (join ", " $validDisconnectedKeys) }}
+    {{- end -}}
+  {{- end -}}
+  {{- range $key := list "useIDMS" "disableDefaultCatalogs" -}}
+    {{- if hasKey $disconnected $key -}}
+      {{- if not (has (toString (index $disconnected $key)) (list "true" "false")) }}
+{{ printf "%s: disconnected.%s must be true or false" $path $key }}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
   {{- $mirrorReg := ($disconnected.mirrorRegistry | default dict) -}}
@@ -160,6 +167,9 @@ Both become string maps on the cluster. An unquoted true or 1000000 would not st
     {{- end -}}
     {{- if not (index $catalog "tag") }}
 {{ printf "%s: disconnected.catalogs[%d].tag is required" $path $idx }}
+    {{- end -}}
+    {{- if and (hasKey $catalog "priority") (not (regexMatch "^-?(0|[1-9][0-9]*)$" (toString (index $catalog "priority")))) }}
+{{ printf "%s: disconnected.catalogs[%d].priority must be a decimal integer with no leading zeros" $path $idx }}
     {{- end -}}
   {{- end -}}
   {{- include "autoshift.validate-os-images" (dict "path" (printf "%s: disconnected.osImages" $path) "images" ($disconnected.osImages | default list)) -}}
@@ -386,17 +396,6 @@ Collects all errors and reports them together.
     {{- if $acmMapsErrStr }}
       {{- range splitList "\n" $acmMapsErrStr }}
         {{- $errors = append $errors . }}
-      {{- end }}
-    {{- end }}
-
-    {{/* Validate disconnected config via shared template */}}
-    {{- $disconnected := (dig "config" "disconnected" dict $cluster) }}
-    {{- if not (empty $disconnected) }}
-      {{- $dcErrorStr := (include "autoshift.validate-disconnected" (dict "path" $path "config" $disconnected)) | trim }}
-      {{- if $dcErrorStr }}
-        {{- range splitList "\n" $dcErrorStr }}
-          {{- $errors = append $errors . }}
-        {{- end }}
       {{- end }}
     {{- end }}
 
@@ -917,6 +916,13 @@ Collects all errors and reports them together.
     {{- $wpErrorStr := (include "autoshift.validate-workload-partitioning" (dict "path" (printf "cluster %s" $clusterName) "config" $wp)) | trim }}
     {{- if $wpErrorStr }}
       {{- fail (printf "\n\nWorkload partitioning validation failed for '%s':\n  - %s\n" $clusterName (join "\n  - " (splitList "\n" $wpErrorStr))) }}
+    {{- end }}
+  {{- end }}
+  {{- $disconnected := (dig "config" "disconnected" dict $cluster) }}
+  {{- if not (empty $disconnected) }}
+    {{- $dcErrorStr := (include "autoshift.validate-disconnected" (dict "path" (printf "cluster %s" $clusterName) "config" $disconnected)) | trim }}
+    {{- if $dcErrorStr }}
+      {{- fail (printf "\n\nDisconnected validation failed for '%s':\n  - %s\n" $clusterName (join "\n  - " (splitList "\n" $dcErrorStr))) }}
     {{- end }}
   {{- end }}
 
