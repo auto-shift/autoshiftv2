@@ -82,6 +82,17 @@ Settings live in `config.vault`, on a clusterset or a cluster. `_example.yaml` l
 labels stay labels, because they place policies: `vault`, `vault-version`, `vault-seal-type` and
 `vault-transit-provider`.
 
+### Reaching Vault
+
+Vault always gets a passthrough Route, `vault` in the `vault` namespace. A passthrough Route
+presents Vault's own certificate, which covers only the in-cluster names (`vault.vault.svc`,
+`vault-active` and the pod names) unless `config.vault.externalHostname` is set. Set it for any
+client outside the cluster, not only for a transit provider: it becomes the Route host and is added
+to the certificate, so TLS verification succeeds. Clients on the same cluster can use
+`https://vault.vault.svc:8200` instead. External Secrets Operator on the same cluster also needs
+egress to port 8200, which its operand NetworkPolicies block by default; see
+[external-secrets-operator](../../stable/external-secrets-operator/README.md).
+
 ### Replaced labels
 
 The settings below were labels. A label that is still set is applied, and `config.vault` wins over it.
