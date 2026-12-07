@@ -35,6 +35,26 @@ object-templates-raw: |
   {{- end }}
   {{- if $cliFromIS }}{{ $cliImage = $cliFromIS }}{{ end }}
   {{- if $cliOverride }}{{ $cliImage = $cliOverride }}{{ end }}
+  {{- /* The transit key and mount the spokes' seal stanza uses: config.vault.transit, then the
+     deprecated labels, then the defaults. Read from the provider's own config, so the provider and
+     its spokes must set the same values. Both are written into the script below, so only names
+     Vault accepts are let through. */ -}}
+  {{- $transitKey := "autoshift-unseal" }}
+  {{- $transitKeyCfg := "{{hub dig "vault" "transit" "key" "" $ownCfg | default (index .ManagedClusterLabels "autoshift.io/vault-transit-key") hub}}" }}
+  {{- if $transitKeyCfg }}
+  {{-   $transitKey = $transitKeyCfg }}
+  {{- end }}
+  {{- $transitMount := "transit" }}
+  {{- $transitMountCfg := "{{hub dig "vault" "transit" "mount" "" $ownCfg | default (index .ManagedClusterLabels "autoshift.io/vault-transit-mount") hub}}" }}
+  {{- if $transitMountCfg }}
+  {{-   $transitMount = (trimSuffix "/" $transitMountCfg) }}
+  {{- end }}
+  {{- if not (regexMatch "^[A-Za-z0-9_.-]+$" $transitKey) }}
+  {{-   fail (printf "config.vault.transit.key %q is not a valid transit key name (letters, digits, '.', '_', '-')" $transitKey) }}
+  {{- end }}
+  {{- if not (regexMatch "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" $transitMount) }}
+  {{-   fail (printf "config.vault.transit.mount %q is not a valid mount path (letters, digits, '.', '_', '-', '/')" $transitMount) }}
+  {{- end }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -93,7 +113,7 @@ object-templates-raw: |
       apiVersion: batch/v1
       kind: Job
       metadata:
-        name: vault-transit-provider-v1
+        name: vault-transit-provider-v2
         namespace: vault
       spec:
         backoffLimit: 10
@@ -127,12 +147,14 @@ object-templates-raw: |
                     fi
                     vex() { oc exec -n "$NS" vault-0 -- env VAULT_CACERT="$CA" VAULT_TOKEN="$ROOT" "$@"; }
                     #
-                    vex vault secrets enable transit 2>/dev/null || true
-                    vex vault write -f transit/keys/autoshift-unseal 2>/dev/null || true
-                    printf 'path "transit/encrypt/autoshift-unseal" { capabilities = ["update"] }\npath "transit/decrypt/autoshift-unseal" { capabilities = ["update"] }\n' \
+                    TKEY='{{ $transitKey }}'
+                    TMOUNT='{{ $transitMount }}'
+                    vex vault secrets enable -path="$TMOUNT" transit 2>/dev/null || true
+                    vex vault write -f "$TMOUNT/keys/$TKEY" 2>/dev/null || true
+                    printf 'path "%s/encrypt/%s" { capabilities = ["update"] }\npath "%s/decrypt/%s" { capabilities = ["update"] }\n' "$TMOUNT" "$TKEY" "$TMOUNT" "$TKEY" \
                       | oc exec -i -n "$NS" vault-0 -- env VAULT_CACERT="$CA" VAULT_TOKEN="$ROOT" vault policy write autoshift-unseal -
                     UNSEAL="$(vex vault token create -policy=autoshift-unseal -period=768h -format=json \
                                 | python3 -c 'import sys,json; print(json.load(sys.stdin)["auth"]["client_token"])')"
                     oc create secret generic vault-transit-unseal-token -n "$NS" --from-literal=token="$UNSEAL"
                     vex vault secrets enable -path=vault-recovery kv-v2 2>/dev/null || true
-                    echo "transit provider configured: engine + autoshift-unseal key + scoped token + recovery KV"
+                    echo "transit provider configured: $TMOUNT engine + $TKEY key + scoped token + recovery KV"

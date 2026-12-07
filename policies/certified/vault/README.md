@@ -51,6 +51,11 @@ and centrally recoverable, but a compromised/unavailable hub affects them. Pick 
   spoke's transit seal validates the hub Vault cert against the distributed hub CA (therefore the Route hostname
   must be in the hub cert SANs, handled above). CAs are per-cluster — only the hub's public cert crosses.
 - Recovery keys for spokes are stored in the hub Vault's recovery KV — self-contained, no cloud dependency.
+- `config.vault.transit.key` and `config.vault.transit.mount` (default `autoshift-unseal` and `transit/`)
+  must be the same on the provider and on its spokes. The provider creates the key and scopes the
+  distributed token to that key and mount, and each spoke's seal names them. The provider configures
+  transit once: it does nothing while `vault-transit-unseal-token` exists in the `vault` namespace, so to
+  change the key or mount later, delete that Secret and the spokes' copies so the provider runs again.
 
 ### Cloud KMS (`awskms` / `gcpckms` / `azurekeyvault`)
 Set `vault-seal-type` and the `config.vault.kms` keys: `keyId` for every provider, `region` for AWS and
@@ -150,8 +155,12 @@ The chart's StatefulSet uses the `OnDelete` update strategy. A new release reach
 the policy is compliant, but each pod keeps its old image until it is deleted. Upgrade one pod at a
 time, standbys first and the leader last, and wait for each to rejoin before the next:
 
+`vault operator raft list-peers` needs a token that can read `sys/storage/raft/configuration`, such as
+the root or admin token from the initial ceremony. For an auto-unsealed Vault it is in the `vault-init`
+Secret; on a Shamir Vault use the token you saved.
+
 ```sh
-oc exec -n vault vault-0 -- vault operator raft list-peers   # find the leader
+oc exec -n vault vault-0 -- env VAULT_TOKEN=<token> vault operator raft list-peers   # find the leader
 oc delete pod -n vault <standby>
 oc exec -n vault <standby> -- vault operator unseal <key>     # Shamir only; auto-unseal needs nothing
 ```
