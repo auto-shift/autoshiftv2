@@ -110,8 +110,16 @@ helmCharts:
                 {{ `{{hub- $sealType := (index $labels "autoshift.io/vault-seal-type" | default "shamir") hub}}` }}
                 {{ `{{hub- $kmsKeyId := (dig "kms" "keyId" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-key-id")) hub}}` }}
                 {{ `{{hub- if eq $sealType "transit" hub}}` }}
+                {{ `{{hub- $transitAddress := (dig "transit" "address" "" $vault | default (index $labels "autoshift.io/vault-transit-address")) hub}}` }}
+                {{ `{{hub- if not $transitAddress hub}}` }}
+                {{ `{{hub- $transitHost := (dig "spec" "host" "" (lookup "route.openshift.io/v1" "Route" "vault" "vault" | default dict)) hub}}` }}
+                {{ `{{hub- if not $transitHost hub}}` }}
+                {{ `{{hub- fail "vault-seal-type transit needs config.vault.transit.address, or the hub Vault Route vault/vault to discover it from" hub}}` }}
+                {{ `{{hub- end hub}}` }}
+                {{ `{{hub- $transitAddress = printf "https://%s" $transitHost hub}}` }}
+                {{ `{{hub- end hub}}` }}
                 seal "transit" {
-                  address     = "{{ `{{hub dig "transit" "address" "" $vault | default (index $labels "autoshift.io/vault-transit-address") | default (printf "https://%s" (dig "spec" "host" "" (lookup "route.openshift.io/v1" "Route" "vault" "vault" | default dict))) hub}}` }}"
+                  address     = "{{ `{{hub $transitAddress hub}}` }}"
                   key_name    = "{{ `{{hub dig "transit" "key" "" $vault | default (index $labels "autoshift.io/vault-transit-key") | default "autoshift-unseal" hub}}` }}"
                   mount_path  = "{{ `{{hub dig "transit" "mount" "" $vault | default (index $labels "autoshift.io/vault-transit-mount") | default "transit/" hub}}` }}"
                   tls_ca_cert = "/vault/userconfig/vault-transit-ca/ca.crt"
