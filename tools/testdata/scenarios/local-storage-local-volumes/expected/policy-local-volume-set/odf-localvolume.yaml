@@ -1,0 +1,22 @@
+apiVersion: local.storage.openshift.io/v1
+kind: LocalVolume
+metadata:
+  name: odf-localvolume
+  namespace: openshift-local-storage
+spec:
+  storageClassDevices:
+    - storageClassName: nvme-storageclass
+      volumeMode: Block
+      devicePaths:
+        - /dev/disk/by-path/pci-0000:01:00.0-nvme-1
+        - /dev/disk/by-path/pci-0000:02:00.0-nvme-1
+        - /dev/disk/by-path/pci-0000:03:00.0-nvme-1
+  nodeSelector:
+    nodeSelectorTerms:
+      - matchExpressions:
+          - key: cluster.ocs.openshift.io/openshift-storage
+            operator: Exists
+  tolerations:
+    - effect: NoSchedule
+      key: node.ocs.openshift.io/storage
+      operator: Exists

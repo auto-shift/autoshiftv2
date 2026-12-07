@@ -1150,6 +1150,11 @@ team deploys into.
 | `local-storage-source`                | string            | `redhat-operators`        | Operator catalog source |
 | `local-storage-source-namespace`      | string            | `openshift-marketplace`   | Catalog namespace |
 
+Disks are selected in `config.localStorage`: `localVolumeSets` (LocalVolumeSet, filtered by type,
+size, model and vendor) and `localVolumes` (LocalVolume, exact `devicePaths`). With neither set, one
+default `nvme-localvolumeset` claims every disk of at least 200G on the ODF storage nodes. See
+[the local-storage policy README](../policies/stable/local-storage/README.md).
+
 ### Ansible automation platform
 
 Labels install the operator and select modes. Instance settings live in `config.aap.instance`.
