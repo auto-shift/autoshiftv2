@@ -964,6 +964,14 @@ modes and for where Central runs.
 | `pipelines-version`               | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `pipelines-source`                | string            | `redhat-operators`        |       |
 | `pipelines-source-namespace`      | string            | `openshift-marketplace`   |       |
+| `pipelines-results-logs`          | bool              | `false`                   | Tekton Results archives step logs on a PersistentVolumeClaim (`policy-pipelines-results`) |
+
+**Config block** (`config.pipelines.results.logs`, used when `pipelines-results-logs` is `true`):
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `pvcSize` | string | `20Gi` | Size of the `tekton-results-logs` volume in `openshift-pipelines` |
+| `storageClassName` | string | cluster default | StorageClass for the volume |
 
 ### Trusted artifact signer
 

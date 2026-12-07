@@ -1,0 +1,43 @@
+# Tekton Results log storage. Results always keeps PipelineRun and TaskRun records; with logs_api it
+# also archives every step's log, so the OpenShift console and other clients can show logs after the
+# pods are gone (a node restart discards container logs).
+#
+# Both logs_api settings are needed: the top-level one turns on the API, and watcher.logs_api makes
+# the watcher upload the logs. With only the first, nothing is archived.
+#
+# File storage on a PersistentVolumeClaim (config.pipelines.results.logs: pvcSize, storageClassName).
+# fromConfigMap fails the policy when rendered-config is missing.
+object-templates-raw: |
+  {{hub- $logs := (dig "pipelines" "results" "logs" (dict) (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | default "" | fromYaml | default dict)) hub}}
+  {{hub- $size := (index $logs "pvcSize" | default "20Gi") hub}}
+  {{hub- $storageClass := (index $logs "storageClassName" | default "") hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: tekton-results-logs
+        namespace: openshift-pipelines
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: '{{hub $size hub}}'
+        {{hub- if $storageClass hub}}
+        storageClassName: '{{hub $storageClass hub}}'
+        {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: operator.tekton.dev/v1alpha1
+      kind: TektonConfig
+      metadata:
+        name: config
+      spec:
+        result:
+          logs_api: true
+          logs_type: File
+          logs_path: /logs
+          logging_pvc_name: tekton-results-logs
+          watcher:
+            logs_api: true
