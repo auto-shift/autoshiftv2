@@ -1,0 +1,18 @@
+apiVersion: lvm.topolvm.io/v1alpha1
+kind: LVMCluster
+metadata:
+  name: lvmcluster
+  namespace: openshift-storage
+spec:
+  storage:
+    deviceClasses:
+      - name: local
+        default: false
+        fstype: xfs
+        deviceSelector:
+          paths:
+            - /dev/disk/by-path/pci-0000:04:00.0-nvme-1
+        thinPoolConfig:
+          name: thin-pool-1
+          sizePercent: 90
+          overprovisionRatio: 10

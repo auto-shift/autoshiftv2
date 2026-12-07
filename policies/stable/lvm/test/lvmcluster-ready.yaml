@@ -1,16 +1,33 @@
-# Readiness gate: the LVMCluster must report Ready before dependents proceed. Wrapped by PG
-# into a musthave ConfigurationPolicy; its PG policy entry is remediationAction: inform
+# Readiness gate: the LVMCluster and each of its device classes must report Ready before dependents
+# proceed. The device classes are the ones config.lvm.lvmCluster declares, or vg1 in label mode.
+# Wrapped by PG into a musthave ConfigurationPolicy; its PG policy entry is remediationAction: inform
 # (a status can only be observed, never enforced).
-apiVersion: lvm.topolvm.io/v1alpha1
-kind: LVMCluster
-metadata:
-  name: lvmcluster
-  namespace: openshift-storage
-status:
-  ready: true
-  state: Ready
-  deviceClassStatuses:
-    - name: vg1
-      nodeStatus:
-        - name: vg1
-          status: Ready
+object-templates-raw: |
+  {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
+  {{hub- $config := (index ($cm.data | default dict) "config" | default "" | fromYaml | default dict) hub}}
+  {{hub- $lvm := (index $config "lvm" | default dict) hub}}
+  {{hub- $classes := (dig "lvmCluster" "storage" "deviceClasses" (list) $lvm) hub}}
+  {{hub- $names := list hub}}
+  {{hub- range $dc := $classes hub}}
+  {{hub- $names = (append $names (index $dc "name")) hub}}
+  {{hub- end hub}}
+  {{hub- if (eq (len $names) 0) hub}}
+  {{hub- $names = (list "vg1") hub}}
+  {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: lvm.topolvm.io/v1alpha1
+      kind: LVMCluster
+      metadata:
+        name: lvmcluster
+        namespace: openshift-storage
+      status:
+        ready: true
+        state: Ready
+        deviceClassStatuses:
+  {{hub- range $name := $names hub}}
+          - name: '{{hub $name hub}}'
+            nodeStatus:
+              - name: '{{hub $name hub}}'
+                status: Ready
+  {{hub- end hub}}

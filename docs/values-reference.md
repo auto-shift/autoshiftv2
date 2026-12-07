@@ -1140,6 +1140,12 @@ team deploys into.
 | `lvm-size-percent`                    | int               | `90`                      | Percentage of the Volume Group to use for the thinpool |
 | `lvm-overprovision-ratio`             | int               | `10`                      |       |
 
+`lvm-default`, `lvm-fstype`, `lvm-size-percent` and `lvm-overprovision-ratio` shape the single `vg1`
+device class, which claims every free disk on every node. To choose the disks, name the device
+classes or limit them to some nodes, set `config.lvm.lvmCluster` instead: it is the LVMCluster
+spec, passed through verbatim, and replaces `vg1` and those four labels. See
+[the lvm policy README](../policies/stable/lvm/README.md).
+
 ### Local Storage Operator
 
 | Variable                              | Type              | Default Value             | Notes |

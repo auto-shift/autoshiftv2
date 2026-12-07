@@ -1,20 +1,36 @@
-# Bare resource — PG wraps it into a ConfigurationPolicy. Hub-template values are quoted so the
-# manifest is valid YAML; the typed fields use toBool/toInt so ACM strips the quotes back to
-# their native YAML type (bool/int) after resolving.
-apiVersion: lvm.topolvm.io/v1alpha1
-kind: LVMCluster
-metadata:
-  name: lvmcluster
-  namespace: openshift-storage
-spec:
-  storage:
-    deviceClasses:
-      - default: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-default" | default "true" | toBool hub}}'
-        fstype: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-fstype" | default "xfs" hub}}'
-        name: vg1
-        thinPoolConfig:
-          chunkSizeCalculationPolicy: Static
-          metadataSizeCalculationPolicy: Host
-          sizePercent: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-size-percent" | default 90 | toInt hub}}'
-          name: thin-pool-1
-          overprovisionRatio: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-overprovision-ratio" | default 10 | toInt hub}}'
+# LVMCluster. Two modes:
+#   config mode: config.lvm.lvmCluster is set, and is passed through verbatim as the LVMCluster spec
+#     (device classes, deviceSelector paths, nodeSelector, tolerations, thin pool settings). Use it
+#     when LVM Storage must claim specific disks, for example next to ODF on the same nodes.
+#   label mode (default): one device class vg1 that claims every free disk, tuned by the lvm-* labels.
+# The hub-template values in label mode are quoted so the manifest is valid YAML; the typed fields use
+# toBool/toInt so ACM strips the quotes back to their native YAML type (bool/int) after resolving.
+object-templates-raw: |
+  {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
+  {{hub- $config := (index ($cm.data | default dict) "config" | default "" | fromYaml | default dict) hub}}
+  {{hub- $lvm := (index $config "lvm" | default dict) hub}}
+  {{hub- $lvmCluster := (index $lvm "lvmCluster" | default dict) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: lvm.topolvm.io/v1alpha1
+      kind: LVMCluster
+      metadata:
+        name: lvmcluster
+        namespace: openshift-storage
+  {{hub- if (gt (len (keys $lvmCluster)) 0) hub}}
+      spec:
+        {{hub $lvmCluster | toYaml | autoindent hub}}
+  {{hub- else hub}}
+      spec:
+        storage:
+          deviceClasses:
+            - default: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-default" | default "true" | toBool hub}}'
+              fstype: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-fstype" | default "xfs" hub}}'
+              name: vg1
+              thinPoolConfig:
+                chunkSizeCalculationPolicy: Static
+                metadataSizeCalculationPolicy: Host
+                sizePercent: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-size-percent" | default 90 | toInt hub}}'
+                name: thin-pool-1
+                overprovisionRatio: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-overprovision-ratio" | default 10 | toInt hub}}'
+  {{hub- end hub}}
