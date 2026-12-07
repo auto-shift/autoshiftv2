@@ -45,7 +45,7 @@ All networking configuration lives under `config.networking` in your values file
 
 ### Interface Topology
 
-`config.networking.interfaces` is a **map keyed by user-chosen ID**. Each interface has a `type` field: `bond`, `vlan`, or `ethernet`.
+`config.networking.interfaces` is a **map keyed by user-chosen ID**. Each interface has a `type` field: `bond`, `vlan`, `ethernet`, or `linux-bridge`.
 
 ```yaml
 config:
@@ -108,6 +108,64 @@ When `mac` is set on an interface, the generated NNCP includes `identifier: mac-
 ```
 
 The `name` field on MAC-identified interfaces is a logical name — nmstate uses it for internal reference (e.g., bond port lists, VLAN base interface) but matches the physical NIC by MAC.
+
+### Linux Bridges
+
+`type: linux-bridge` creates a Linux bridge, typically for virtual machine networks: a VLAN-trunk
+bridge for a shared network, or a single-port bridge on a dedicated NIC that virtual machines attach
+to through a `cnv-bridge` NetworkAttachmentDefinition. The bridge itself usually has no IP.
+
+```yaml
+    interfaces:
+      station:
+        type: linux-bridge
+        name: station-nic
+        stp: false                   # default: false (nmstate's own default is STP on)
+        multicastSnooping: false     # optional; omit to keep the kernel default (on)
+        options:                     # optional: any other nmstate bridge option, verbatim
+          vlan-protocol: 802.1q      # (not stp or multicast-snooping: use the keys above)
+        ports:
+          - name: bond2              # a map is passed through verbatim as an nmstate port
+            vlan:
+              mode: trunk
+              trunk-tags:
+                - id-range: {min: 20, max: 29}
+        ipv4: disabled
+      procbus-a:
+        type: linux-bridge
+        name: br-procbus-a
+        multicastSnooping: false
+        ports:
+          - ens2f0                   # a plain name is a port with default settings
+```
+
+- `stp` defaults to `false`. A bridge carrying VM traffic on a dedicated or trunk port rarely wants
+  STP, and its listening and learning delays drop traffic when ports come up.
+- `ports` entries are either an interface name or an nmstate port map (`name`, `vlan`,
+  `stp-priority`, ...). Per-host `ports` overrides work as they do for bonds.
+- Linux bridges are left out of the install-time network that the `cluster-install` policy renders.
+  They're created on day 2 by this policy.
+
+### ethtool settings
+
+Any interface can carry an `ethtool` block, passed through verbatim to nmstate. It's useful for ring
+buffer sizes and interrupt coalescing on NICs that carry latency-sensitive traffic:
+
+```yaml
+    interfaces:
+      procbus-nic:
+        type: ethernet
+        name: ens2f0
+        ethtool:
+          ring:
+            rx: 4096
+            tx: 4096
+          coalesce:
+            adaptive-rx: false
+            rx-usecs: 0
+```
+
+A per-host `ethtool` block replaces the interface's one for that host.
 
 ### OVS Bridges
 
@@ -214,6 +272,7 @@ Each interface gets its own NNCP for fault isolation:
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (vlan) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
+| `networking.interfaces.{id}` (linux-bridge) | `nmstate-linux-bridge-{id}` | One per Linux bridge |
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
 | routes + dns + ovnMappings | `nmstate-network-config` | Combined into one |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host with hostname nodeSelector |
