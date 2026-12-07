@@ -4,6 +4,8 @@
 #   2. Helm lint — when chart files change
 #   3. Policy validation (go test) — when policies/values/tools change:
 #        helm render + hub template resolution + spoke template resolution + label contract
+#      The imageset generator tests run only when the generator or its tests change: they take
+#      minutes, and CI runs every package on every push.
 set -euo pipefail
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
@@ -63,17 +65,20 @@ if command -v helm &>/dev/null; then
 fi
 
 # ── 3. Policy validation (go test) ───────────────────────────────────────────
-# Runs on any change to policies, values, or tools.
-# Unit tests: label/contract parsing logic.
-# Integration tests: helm render → hub template resolution → spoke template
-#   resolution → label contract check (all charts, all categories).
+# Runs on any change to policies, values, or tools. One run with -tags integration covers both the
+# unit tests and the pipeline: helm render → hub template resolution → spoke template resolution →
+# label contract check (all charts, all categories).
 if command -v go &>/dev/null && command -v helm &>/dev/null; then
   needs_lint=false
+  needs_imageset=false
   while IFS= read -r f; do
     case "$f" in
+      scripts/generate-imageset-config.sh|tools/internal/imageset/*)
+        needs_lint=true
+        needs_imageset=true
+        ;;
       policies/*|autoshift/values/*|tools/*)
         needs_lint=true
-        break
         ;;
     esac
   done <<< "$CHANGED"
@@ -90,10 +95,15 @@ if command -v go &>/dev/null && command -v helm &>/dev/null; then
       echo "pre-commit: WARNING - kustomize/PolicyGenerator not found; run 'make install-policy-generator'" >&2
       echo "           (kustomize/PolicyGenerator policies will fail to render without it)" >&2
     fi
-    echo "pre-commit: running unit tests..."
     cd "$REPO_ROOT/tools"
-    go test ./... -count=1
-    echo "pre-commit: running policy validation (helm + kustomize render + hub/spoke resolution + label contract)..."
-    go test -tags integration ./... -count=1
+    if $needs_imageset; then
+      packages=$(go list ./...)
+    else
+      packages=$(go list ./... | grep -v '/internal/imageset$')
+    fi
+    echo "pre-commit: running policy validation (unit tests + helm + kustomize render + hub/spoke resolution + label contract)..."
+    # Word splitting is intended: one argument per package.
+    # shellcheck disable=SC2086
+    go test -tags integration $packages -count=1
   fi
 fi
