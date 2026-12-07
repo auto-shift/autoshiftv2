@@ -1,0 +1,28 @@
+# trust-manager through the cert-manager Operator: the TrustManager resource named cluster makes the
+# Operator run the trust-manager operand in the cert-manager namespace. Technology Preview in the
+# cert-manager Operator for Red Hat OpenShift.
+#
+# spec.trustManagerConfig is a base merged with config.certManager.trustManager.config, config
+# winning key by key. The base gives the webhook serving certificate an ECDSA P-384 key: the
+# Operator's default, Ed25519, is not allowed in FIPS mode, so on a FIPS cluster the webhook fails
+# its TLS handshake and trust-manager never becomes ready. P-384 is FIPS-approved and matches
+# autoshift-ca. The signature algorithm is set with it because the TrustManager requires the two to
+# match, and the Operator fills in PureEd25519 when it is left out. To use another key, set all
+# three in config.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $tm := (`
+  webhookTLS:
+    certManager:
+      privateKeyAlgorithm: ECDSA
+      privateKeySize: 384
+      certificateSignatureAlgorithm: ECDSAWithSHA384` | fromYaml) hub}}
+  {{hub- $tm = (mergeOverwrite $tm (dig "certManager" "trustManager" "config" (dict) $cfg)) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: operator.openshift.io/v1alpha1
+      kind: TrustManager
+      metadata:
+        name: cluster
+      spec:
+        trustManagerConfig: {{hub $tm | toRawJson hub}}

@@ -150,6 +150,30 @@ hubClusterSets:
           overrideArgs:
             - '--dns01-recursive-nameservers=8.8.8.8:53,1.1.1.1:53'
             - '--dns01-recursive-nameservers-only'
+        # trust-manager, placed by the cert-manager-trust-manager label. It is a Technology Preview
+        # in the cert-manager Operator, which runs it in the cert-manager namespace; Bundles read
+        # their sources from there.
+        trustManager:
+          # Merged into the TrustManager's spec.trustManagerConfig, over a base that gives the webhook
+          # certificate an ECDSA P-384 key (FIPS-approved; the Operator's Ed25519 default is not).
+          # To change the key, set privateKeyAlgorithm, privateKeySize and
+          # certificateSignatureAlgorithm together under webhookTLS.certManager.
+          config:
+            filterExpiredCertificates: Enabled
+          # One Bundle per entry; spec is the Bundle spec (sources and target).
+          bundles:
+            - name: ca-bundle
+              spec:
+                sources:
+                  - secret:
+                      name: autoshift-ca
+                      key: ca.crt
+                target:
+                  configMap:
+                    key: bundle.pem
+                  namespaceSelector:
+                    matchLabels:
+                      autoshift.io/ca-bundle: 'true'
       # =======================================================================
       # Zero Trust Workload Identity Manager / SPIRE (DATA; the ENABLE flags are the
       # ztwim, ztwim-federation and ztwim-nested-role labels below). Every key is optional
@@ -3286,6 +3310,9 @@ hubClusterSets:
       # policy README (trustedCA companion) or set config.certManager.ingressCert.issuer to a real issuer.
       cert-manager-api-cert: 'false'
       cert-manager-ingress-cert: 'false'
+      # Opt-in trust-manager (Technology Preview in the cert-manager Operator) and the Bundles in
+      # config.certManager.trustManager.bundles.
+      cert-manager-trust-manager: 'false'
 
       # =======================================================================
       # CloudNativePG (HA PostgreSQL)
