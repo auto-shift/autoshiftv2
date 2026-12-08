@@ -312,6 +312,7 @@ nothing removes a failed cluster from them until a primary returns.
 
 | Failure | Effect | Mitigation |
 |---|---|---|
+| A cluster stays offline past its intermediate lifetime | The `cacerts` intermediate has expired when the cluster starts again, and istiod cannot sign workload certificates until cert-manager renews it. | cert-manager renews an expired certificate as soon as it starts, and istiod reloads it in place. `istioCSR` mode has no intermediate on the cluster. |
 | A parent hub is down | Joins stop and reader certificates stop renewing. When a reader certificate expires, the cluster's istiod stops refreshing that peer's endpoints. Traffic continues. | Reader certificates last several days and renew at two-thirds of their lifetime. The root hub is protected by the hub backup and restore described in [disaster recovery](disaster-recovery.md). |
 | The root hub is down | Joins and rotation stop fleet wide. Traffic continues. | The same, and the workload root and API client issuer stay in Vault rather than on the hub. |
 | Vault is unreachable | In `istioCSR` mode new pods cannot get a workload certificate and existing certificates stop renewing, so the mesh degrades within a certificate lifetime. Other modes keep working until an intermediate expires. | Run Vault highly available and close to the members, and alert on istio-csr signing errors. |
@@ -340,6 +341,17 @@ expose the URI SAN, so it cannot authorize on a SPIFFE ID.
 **Red Hat Zero Trust Workload Identity Manager.** ZTWIM federation already pairs clusters by label and
 seeds trust bundles through `ManagedClusterView`, within one hub. A shared roster built as this page
 describes would let federation span branches of the tree as well.
+
+Workloads read their own secrets from Vault with a SPIFFE identity rather than a service account
+token: SPIRE issues a JWT-SVID, and Vault JWT authentication validates it against the SPIRE OIDC
+discovery provider. The
+[Layered Zero Trust validated pattern](https://validatedpatterns.io/patterns/layered-zero-trust/)
+shows this flow on a single cluster, and is the single-cluster identity layer this mesh extends
+across clusters. Two of its choices differ from this design: it gives each cluster its own SPIRE
+trust domain, which an ambient mesh cannot span, so the mesh keeps a trust domain of its own, and
+its External Secrets Operator store authenticates to Vault with a service account token. Back
+SPIRE with cert-manager or Vault as its upstream authority. Its default self-signed CA lasts a
+day, and a cluster that stays offline longer comes back with agents that cannot attest.
 
 **External Secrets Operator.** The External Secrets Operator has no SPIFFE support. It authenticates
 to a parent hub's API server and to Vault with client certificates, and reads the certificate again
