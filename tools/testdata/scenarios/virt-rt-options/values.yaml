@@ -1,0 +1,18 @@
+# OpenShift Virtualization for low-latency, pinned virtual machines: a default RuntimeClass from a
+# PerformanceProfile, a StorageClass for persistent VM state, a permitted PCI host device and a
+# feature gate override. Guards the optional defaultRuntimeClass, vmStateStorageClass,
+# permittedHostDevices and featureGates settings of policy-virtualization-hyperconverged.
+hubClusterSets:
+  hub:
+    labels:
+      virt: 'true'
+    config:
+      virt:
+        defaultRuntimeClass: performance-workload-partitioning
+        vmStateStorageClass: lvms-local
+        permittedHostDevices:
+          pciHostDevices:
+            - pciDeviceSelector: '8086:1593'
+              resourceName: intel.com/e810
+        featureGates:
+          alignCPUs: true
