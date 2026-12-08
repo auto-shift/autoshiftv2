@@ -863,7 +863,7 @@ Collects all errors and reports them together.
          br-ex because the install network has no br-ex yet. */}}
     {{- $brEx := (dig "brEx" dict $networking) }}
     {{- if $brEx }}
-      {{- $validBrExKeys := list "mode" "ports" "mtu" "ipv4" "gateway" "bondOtherConfig" "vlan" "hostVlans" }}
+      {{- $validBrExKeys := list "mode" "ports" "mtu" "portMtu" "ipv4" "gateway" "bondOtherConfig" "vlan" "hostVlans" }}
       {{- $validHostBrExKeys := list "ports" "ipv4" "hostVlans" }}
       {{- range $key, $_ := $brEx }}
         {{- if not (has $key $validBrExKeys) }}
@@ -905,7 +905,21 @@ Collects all errors and reports them together.
         {{- $hostVlans = dict }}
       {{- end }}
       {{- $hvSeenIds := dict }}
+      {{/* mtu sets br-ex, portMtu the bond ports (default mtu). A port MTU below br-ex's, or below a
+           hostVlans interface's, would drop the larger frames. */}}
       {{- $brMtuStr := (toString ($brEx.mtu | default "")) }}
+      {{- $brPortMtuStr := (toString ($brEx.portMtu | default $brMtuStr)) }}
+      {{- range $key := list "mtu" "portMtu" }}
+        {{- if hasKey $brEx $key }}
+          {{- $m := (toString (index $brEx $key)) }}
+          {{- if or (not (regexMatch "^[1-9][0-9]*$" $m)) (lt (atoi $m) 576) (gt (atoi $m) 65536) }}
+            {{- $errors = append $errors (printf "%s: networking.brEx.%s must be an integer from 576 to 65536 (got: '%s')" $path $key $m) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- if and (regexMatch "^[1-9][0-9]*$" $brMtuStr) (regexMatch "^[1-9][0-9]*$" $brPortMtuStr) (gt (atoi $brMtuStr) (atoi $brPortMtuStr)) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.mtu %s is larger than networking.brEx.portMtu %s" $path $brMtuStr $brPortMtuStr) }}
+      {{- end }}
       {{- range $hvName, $hv := $hostVlans }}
         {{- $hvAt := printf "%s: networking.brEx.hostVlans.%s" $path $hvName }}
         {{- if or (gt (len $hvName) 15) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $hvName)) }}
@@ -935,8 +949,8 @@ Collects all errors and reports them together.
           {{- $hvMtu := (toString $hv.mtu) }}
           {{- if not (regexMatch "^[0-9]+$" $hvMtu) }}
             {{- $errors = append $errors (printf "%s.mtu must be an integer" $hvAt) }}
-          {{- else if and $brMtuStr (regexMatch "^[0-9]+$" $brMtuStr) (gt (atoi $hvMtu) (atoi $brMtuStr)) }}
-            {{- $errors = append $errors (printf "%s.mtu %s is larger than networking.brEx.mtu %s, the bond ports' MTU" $hvAt $hvMtu $brMtuStr) }}
+          {{- else if and (regexMatch "^[1-9][0-9]*$" $brPortMtuStr) (gt (atoi $hvMtu) (atoi $brPortMtuStr)) }}
+            {{- $errors = append $errors (printf "%s.mtu %s is larger than %s, the bond ports' MTU" $hvAt $hvMtu (ternary (printf "networking.brEx.portMtu %s" $brPortMtuStr) (printf "networking.brEx.mtu %s" $brPortMtuStr) (hasKey $brEx "portMtu"))) }}
           {{- end }}
         {{- end }}
         {{- range $ri, $r := ($hv.routes | default list) }}

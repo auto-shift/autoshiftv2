@@ -153,7 +153,8 @@ networking:
     ports:                       # required: at least two bond ports
       - 'enp1s0'
       - 'enp7s0'
-    mtu: 1500                    # optional: unset keeps the interface MTU
+    mtu: 1500                    # optional: br-ex and the install network; unset keeps the interface MTU
+    portMtu: 9000                # optional: the bond ports, which also carry hostVlans and VMs; default mtu
     ipv4: 'static'               # required: 'static' or 'dhcp'
     gateway: '192.168.12.1'      # required for static: the default route on br-ex
     bondOtherConfig:             # optional: OVS other_config on the bond
@@ -232,7 +233,7 @@ networking:
     hostVlans:
       storage-a:                 # interface name, 15 characters or fewer
         id: 200
-        mtu: 9000                # optional: no larger than brEx.mtu
+        mtu: 9000                # optional: no larger than brEx.portMtu
       storage-b:
         id: 201
         routes:                  # optional: subnets reached through this VLAN
@@ -258,7 +259,7 @@ hosts:
 Each entry becomes an OVS internal interface with its own MAC, plugged into `br-phy` as an access
 port on its VLAN, so balance-slb can carry it on a different link from `br-ex`. No entry carries the
 default route. The Helm chart rejects an `id` outside 1-4094, an `id` used twice or equal to `vlan`,
-a name OpenShift reserves or that `br-ex` already uses, an `mtu` larger than `brEx.mtu`, and a host without
+a name OpenShift reserves or that `br-ex` already uses, an `mtu` larger than `brEx.portMtu` (or `brEx.mtu` when `portMtu` is unset), and a host without
 an address on every entry.
 
 As with the rest of `brEx`, `hostVlans` takes effect at installation only. Red Hat documents changing a

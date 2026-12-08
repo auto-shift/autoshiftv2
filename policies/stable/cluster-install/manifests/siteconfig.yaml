@@ -216,6 +216,9 @@ object-templates-raw: |
          so each host's nmstate is written into one MachineConfig per role. */}}
       {{- $brEx := (index $networking "brEx" | default dict) }}
       {{- $brExMtu := (index $brEx "mtu" | default "") }}
+  {{- /* brEx.portMtu sets the bond ports, which carry br-ex, hostVlans and VM traffic alike, so it
+         can be larger than mtu, which sets br-ex and the install VLAN interface. Defaults to mtu. */}}
+      {{- $brExPortMtu := (index $brEx "portMtu" | default $brExMtu) }}
       {{- $brExIpv4 := (index $brEx "ipv4" | default "") }}
   {{- /* brEx.vlan tags the machine network: br-phy's end of the patch port is an access port on
          that VLAN, so everything that leaves br-ex, node and OVN gateway traffic alike, is tagged,
@@ -237,8 +240,8 @@ object-templates-raw: |
       {{- range $_, $port := $brPorts }}
       {{- $bondPorts = append $bondPorts (dict "name" $port) }}
       {{- $portIface := (dict "name" $port "type" "ethernet" "state" "up" "ipv4" (dict "enabled" false) "ipv6" (dict "enabled" false)) }}
-      {{- if $brExMtu }}
-      {{- $_ := set $portIface "mtu" $brExMtu }}
+      {{- if $brExPortMtu }}
+      {{- $_ := set $portIface "mtu" $brExPortMtu }}
       {{- end }}
       {{- $portIfaces = append $portIfaces $portIface }}
       {{- end }}
@@ -626,8 +629,8 @@ object-templates-raw: |
                 - name: {{ $port }}
                   type: ethernet
                   state: up
-          {{- if $brExMtu }}
-                  mtu: {{ $brExMtu }}
+          {{- if $brExPortMtu }}
+                  mtu: {{ $brExPortMtu }}
           {{- end }}
           {{- if or (ne $idx 0) (gt $brExVlan 0) }}
                   ipv4:

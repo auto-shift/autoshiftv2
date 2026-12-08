@@ -49,7 +49,8 @@ clusters:
           ports:                           # bond ports, at least two; a host can override
             - 'enp1s0'
             - 'enp7s0'
-          mtu: 1500                        # optional: set on br-ex and every port; unset keeps the NIC's own
+          mtu: 1500                        # optional: br-ex and the install network; unset keeps the NIC's own
+          portMtu: 9000                    # optional: the bond ports, which carry hostVlans and VMs too; default mtu
           ipv4: 'static'                   # required: 'static' or 'dhcp'
           gateway: '192.168.12.1'          # required for static
           bondOtherConfig:                 # optional OVS other_config on the bond
@@ -59,7 +60,7 @@ clusters:
                                            # one per key; storage networks for Trident, say
             storage-a:                     # interface name, 15 characters or fewer
               id: 200
-              mtu: 1500                    # optional: no larger than mtu above
+              mtu: 9000                    # optional: no larger than portMtu above
             storage-b:
               id: 201
               # routes:                    # optional: storage subnets not on this VLAN
