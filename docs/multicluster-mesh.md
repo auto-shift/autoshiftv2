@@ -68,9 +68,9 @@ Several parts of the design reduce to a single step:
 |---|---|---|
 | Roster | Each middle hub publishes a subtree roster, and its parent reads it through a `ManagedClusterView` | The hub builds the full roster directly from each member's `ManagedCluster` and rendered config, with no views |
 | Roster delivery | One Secret per member, pulled down one level at a time by the External Secrets Operator | One Secret per member on the hub, pulled by each spoke in one hop |
-| Workload certificate authority | Root, then an intermediate per cluster, relayed through the hubs or issued by Vault directly | Root, then an intermediate per cluster |
+| Workload certificate authority | Root, then an intermediate per cluster, relayed through the hubs or issued by Vault directly, or no cluster CA at all with istio-csr | Root, then an intermediate per cluster, or no cluster CA at all with istio-csr |
 | Reader certificates | Relayed hop by hop by the External Secrets Operator | Delivered in one hop over the `hub-bootstrap` store |
-| Issuing mode | `vault` | `hubIssued` is reasonable, because only one hub holds a key in either case |
+| Issuing mode | `vault`, or `istioCSR` to keep every CA key off the clusters | `hubIssued` is reasonable, because only one hub holds a key in either case. `istioCSR` still removes the key from every spoke |
 | DNS | One delegated subdomain per branch, each with its own primaries | One zone. The hub is a primary, and a spoke can be the second, because a primary needs only the DNS operator, CoreDNS and the provider credentials |
 
 A single hub is also the shape the AutoShift validation suite renders, so it is the first target
@@ -156,6 +156,12 @@ The workload root signs one intermediate for each member cluster. A cluster rece
 intermediate in the `cacerts` Secret that istiod reads, and istiod issues workload certificates from
 it. All members chain to one root, so a workload under `hub1` accepts a workload under `hub2`.
 
+In `istioCSR` mode no cluster holds a CA. The cert-manager Operator for Red Hat OpenShift runs the
+istio-csr agent on each member, istiod forwards every certificate signing request to it, and a
+cert-manager Vault issuer has Vault sign the certificate. The root and every signing key stay in
+Vault. Workloads authenticate to istio-csr exactly as they do to istiod, so nothing changes for
+them.
+
 Ambient mode fixes two properties of this chain, both confirmed in the upstream `ztunnel` source:
 
 - **One trust domain.** `ztunnel` accepts an inbound connection only when the caller's SPIFFE ID is
@@ -173,6 +179,11 @@ removing it:
 - **Separate meshes for separate trust.** Clusters with different security postures, or different
   owners, belong in different meshes, each with its own root. Meshes connect at the edge through
   Red Hat Connectivity Link, where each call is authenticated again.
+- **No cluster holds a workload CA key in `istioCSR` mode.** Vault signs each workload
+  certificate, so a compromised member can request certificates only while it stays compromised,
+  and carries no key away. Every issuance is in the Vault audit log, and the Vault role limits URI
+  subject alternative names (SANs) to `spiffe://<trustDomain>/`. The cost is a runtime
+  dependency: new pods and renewals need istio-csr, cert-manager and Vault to be reachable.
 - **No hub holds a workload key in `vault` mode.** Each cluster obtains its intermediate from Vault
   directly, authenticated by its own client certificate, so a compromised hub gains no workload
   identity. In `hubIssued` mode the hubs relay intermediates and see their keys.
@@ -245,6 +256,7 @@ constraints cannot restrict the organization field.
 |---|---|---|---|
 | `hubIssued` | cert-manager CA on the root hub | cert-manager CA on the root hub | A single hub, or a lab. The issuer key is as sensitive as cluster-admin on every member. |
 | `vault` | Vault PKI | Vault PKI role with pinned names | A hub tree. Neither root key leaves Vault, and no hub handles a cluster's keys. |
+| `istioCSR` | Vault PKI, signing every workload certificate through istio-csr | Vault PKI role with pinned names | The most exposed fleets. No CA key exists on any cluster. Needs Vault reachable from every member at all times. |
 | `externalCA` | An existing enterprise CA | An existing enterprise CA | Organizations that mandate their own PKI. |
 | `spire` | Red Hat Zero Trust Workload Identity Manager | Not applicable | A later phase. SPIFFE Runtime Environment (SPIRE) integration in Red Hat OpenShift Service Mesh 3.5 supports sidecar mode only. |
 
@@ -298,9 +310,10 @@ nothing removes a failed cluster from them until a primary returns.
 |---|---|---|
 | A parent hub is down | Joins stop and reader certificates stop renewing. When a reader certificate expires, the cluster's istiod stops refreshing that peer's endpoints. Traffic continues. | Reader certificates last several days and renew at two-thirds of their lifetime. The root hub is protected by the hub backup and restore described in [disaster recovery](disaster-recovery.md). |
 | The root hub is down | Joins and rotation stop fleet wide. Traffic continues. | The same, and the workload root and API client issuer stay in Vault rather than on the hub. |
+| Vault is unreachable | In `istioCSR` mode new pods cannot get a workload certificate and existing certificates stop renewing, so the mesh degrades within a certificate lifetime. Other modes keep working until an intermediate expires. | Run Vault highly available and close to the members, and alert on istio-csr signing errors. |
 | A roster read misses | Without care, a shorter roster deletes remote secrets. | The policy fails and keeps the last state. Peers are removed only through an explicit setting. |
 | A hub is compromised | The hub can misreport its own subtree. In `hubIssued` mode it also sees the intermediate keys it relays. | `vault` mode, where no hub handles a key. The parent rejects entries outside the mesh. The hub holds no API client CA, so it cannot mint cluster-admin certificates for any member. |
-| A member is compromised | Its intermediate can sign any identity in the mesh, and its remote secrets give read access to every peer's discovery data. | Separate meshes for separate trust, short-lived intermediates, and readers that cannot read Secrets. See [one trust domain per mesh](#one-trust-domain-and-one-root-per-mesh). |
+| A member is compromised | Its intermediate can sign any identity in the mesh, and its remote secrets give read access to every peer's discovery data. | `istioCSR` mode, where the member holds no CA key. Otherwise separate meshes for separate trust and short-lived intermediates. In both cases, readers that cannot read Secrets. See [one trust domain per mesh](#one-trust-domain-and-one-root-per-mesh). |
 | An east-west gateway is exposed | The gateway's load balancer is reachable from wherever its network allows. | The Service accepts only port 15008 from member networks through `loadBalancerSourceRanges`, set with the Gateway's `spec.infrastructure.parametersRef`, and uses an internal load balancer where networks are peered. |
 | The mesh grows large | Every istiod watches every peer, so API watches grow with the square of the member count. | Split the fleet into several meshes with different label values, joined at the edge through Connectivity Link. |
 | The API server client CA is rewritten | An interrupted write can leave an empty bundle on a control plane node. | The flat API client issuer keeps the bundle stable. The policy refuses to write an empty bundle. |
@@ -371,6 +384,8 @@ Not yet tested:
 - `trafficDistribution: PreferClose` in ambient mode.
 - Connectivity Link delegation with client-certificate interconnection Secrets.
 - The `vault` mode end to end.
+- The `istioCSR` mode: istio-csr in ambient mode across clusters, with a cert-manager Vault issuer
+  that authenticates by client certificate.
 
 The next test adds a cluster under a middle hub as a third member, then calls it directly from a
 cluster on another branch.
