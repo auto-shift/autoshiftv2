@@ -67,8 +67,8 @@ Several parts of the design reduce to a single step:
 | Part | In a hub tree | With a single hub |
 |---|---|---|
 | Roster | Each middle hub publishes a subtree roster, and its parent reads it through a `ManagedClusterView` | The hub builds the full roster directly from each member's `ManagedCluster` and rendered config, with no views |
-| Roster delivery | Passed down one level at a time through hub templates | Embedded once, in the policy the hub places on each spoke |
-| Workload certificate authority | Root, then a name-constrained intermediate per hub, then an intermediate per cluster | Root, then an intermediate per cluster |
+| Roster delivery | One Secret per member, pulled down one level at a time by the External Secrets Operator | One Secret per member on the hub, pulled by each spoke in one hop |
+| Workload certificate authority | Root, then an intermediate per cluster, relayed through the hubs or issued by Vault directly | Root, then an intermediate per cluster |
 | Reader certificates | Relayed hop by hop by the External Secrets Operator | Delivered in one hop over the `hub-bootstrap` store |
 | Issuing mode | `vault` | `hubIssued` is reasonable, because only one hub holds a key in either case |
 | DNS | One delegated subdomain per branch, each with its own primaries | One zone. The hub is a primary, and a spoke can be the second, because a primary needs only the DNS operator, CoreDNS and the provider credentials |
@@ -90,15 +90,17 @@ managedClusterSets:
       servicemesh:
         multicluster:
           network: ''
-          trustDomain: ''
+          trustDomain: 'fleet-a.mesh'
 ```
 
 - **One label joins a cluster.** The role label is needed only on a middle hub.
 - **The label value names the mesh.** Clusters that carry the same value form one mesh, and a cluster
   joins nothing when the label is absent. The Red Hat Zero Trust Workload Identity Manager (ZTWIM)
   federation label `ztwim-federation-mesh` works the same way.
-- **Per-cluster settings live in config.** `network` and `trustDomain` default to values derived
-  from the cluster name when they are empty. A cluster-level value overrides the clusterset.
+- **Settings live in config.** `network` defaults to the cluster name when it is empty.
+  `trustDomain` is one value for the whole mesh: every member must carry the same one, and the policy
+  fails and names the cluster when a roster entry disagrees. See
+  [one trust domain per mesh](#one-trust-domain-and-one-root-per-mesh) for why.
 - **Each AutoShift instance labels its own children.** The root hub's values describe the hubs it
   manages, and each hub's values describe its own clusters, which is how values already flow in a
   [hub-of-hubs topology](hub-of-hubs.md).
@@ -111,24 +113,31 @@ already on the hub that manages the cluster, in its `ManagedCluster` and its ren
 east-west gateway address is not part of the roster, because each istiod discovers its peers'
 gateways through the API watch.
 
+Each entry is its own object. An API server CA can be around 15 KB with a corporate chain, so a
+roster held in one object, or carried in a policy, would reach Kubernetes object size limits at a
+few dozen members. One object per member keeps every object small at any mesh size.
+
 A hub can see only the clusters it manages directly, so the root hub cannot see a cluster two
 levels down. The roster therefore moves through the tree:
 
-1. **Up.** Each hub writes a subtree roster: its own members, plus the subtree rosters of its child
-   hubs. The parent reads each child's subtree roster through a `ManagedClusterView`, over the
+1. **Up.** Each hub publishes one entry per member of its subtree: its own members, plus the entries
+   its child hubs publish. The parent reads each entry through a `ManagedClusterView`, over the
    connection Red Hat Advanced Cluster Management already has to that child. The ZTWIM federation
    policy uses views the same way.
-2. **Merge.** The root's subtree roster is the full roster.
-3. **Down.** The root embeds the full roster in the mesh policy it places on each child hub, through
-   hub templates. Each hub does the same for its own children.
+2. **Merge.** The root's entries are the full roster.
+3. **Down.** Each hub holds the full roster as one Secret per member, and each child pulls them with
+   the External Secrets Operator over its `hub-bootstrap` store. On a member, one `ExternalSecret`
+   per peer combines that peer's entry with the member's own reader certificate into the remote
+   secret. The policy names the peers and carries no CA data.
 
 Properties that follow from this shape:
 
 - **No new credential and no write access.** A child never writes to its parent. The parent reads,
   through a channel that already exists.
 - **No loops.** The subtree roster going up and the full roster coming down are separate objects.
-- **Containment.** A child's view lives in that child's cluster namespace on the parent. A
-  compromised hub can misreport its own subtree, but cannot change a sibling's entries.
+- **Containment.** A child's views live in that child's cluster namespace on the parent. A
+  compromised hub can misreport its own subtree, but cannot change a sibling's entries. The parent
+  rejects an entry whose trust domain or mesh name differs from the mesh, and fails loudly.
 - **Fail loud, keep the last state.** When a child's view is missing or stale, the policy fails and
   reports the child by name instead of emitting a shorter roster. Remote secrets are `musthave`, and
   a peer is removed only through an explicit setting, never because an entry disappeared.
@@ -141,18 +150,38 @@ Properties that follow from this shape:
 
 The mesh public key infrastructure (PKI) uses two separate trust roots. They protect different things, and they have opposite shapes.
 
-### Workload identity: hierarchical
+### One trust domain and one root per mesh
 
-The workload root signs an intermediate for each hub, and each hub signs a mesh intermediate for each
-of its clusters. A cluster receives its intermediate in the `cacerts` Secret that istiod reads, and
-istiod issues workload certificates from it. All members chain to one root, so a workload under
-`hub1` accepts a workload under `hub2`.
+The workload root signs one intermediate for each member cluster. A cluster receives its
+intermediate in the `cacerts` Secret that istiod reads, and istiod issues workload certificates from
+it. All members chain to one root, so a workload under `hub1` accepts a workload under `hub2`.
 
-- **Name constraints contain a hub.** Each hub intermediate carries URI name constraints that limit
-  it to the trust domains of its subtree. A stolen hub key cannot mint an identity for another
-  branch. This needs a trust domain per cluster or per subtree.
-- **Rotation without restarts.** istiod runs with `AUTO_RELOAD_PLUGIN_CERTS=true`, so a renewed
-  intermediate is picked up in place.
+Ambient mode fixes two properties of this chain, both confirmed in the upstream `ztunnel` source:
+
+- **One trust domain.** `ztunnel` accepts an inbound connection only when the caller's SPIFFE ID is
+  in the same trust domain as its own certificate. A trust domain per cluster would break every
+  call between clusters, so a mesh has exactly one.
+- **No URI name constraints.** `ztunnel` verifies certificates with the `rustls` WebPKI library,
+  which rejects any chain carrying URI name constraints. An intermediate cannot be limited to part
+  of the identity space.
+
+The consequence is that **every member's intermediate can sign any identity in the mesh.** A
+cluster whose intermediate key is stolen can impersonate any workload on any member. Every member of
+a mesh is therefore as trusted as the least protected one. The design limits this rather than
+removing it:
+
+- **Separate meshes for separate trust.** Clusters with different security postures, or different
+  owners, belong in different meshes, each with its own root. Meshes connect at the edge through
+  Red Hat Connectivity Link, where each call is authenticated again.
+- **No hub holds a workload key in `vault` mode.** Each cluster obtains its intermediate from Vault
+  directly, authenticated by its own client certificate, so a compromised hub gains no workload
+  identity. In `hubIssued` mode the hubs relay intermediates and see their keys.
+- **Short-lived intermediates.** Cluster intermediates last days, not years. istiod runs with
+  `AUTO_RELOAD_PLUGIN_CERTS=true`, so a renewed intermediate is picked up in place, and nothing
+  checks revocation, so expiry is what ends a stolen key.
+- **Sidecar mode for the most sensitive services.** Red Hat OpenShift Service Mesh 3.5 supports
+  SPIRE with federation in sidecar mode, which gives each cluster its own trust domain. That is a
+  later phase of this design.
 
 ### API client identity: flat
 
@@ -188,6 +217,20 @@ constraints cannot restrict the organization field.
   Vault policy denies `sign-verbatim`.
 - **Delivery is hop by hop.** The External Secrets Operator relays each reader certificate down the
   tree, using the `hub-bootstrap` store between each cluster and its parent.
+- **Readers read discovery data, not Secrets.** The `istio-reader-clusterrole` that Istio ships
+  grants get, list and watch on every Secret and ConfigMap in the cluster, so a reader bound to it
+  can read all of a peer's Secrets. The policy binds readers to its own ClusterRole instead, with the
+  resources remote discovery uses, plus a Role that grants only the `istio` ConfigMap in
+  `istio-system`. istiod also watches a remote cluster's Secrets for gateway credentials, which a
+  multi-primary mesh never uses, because every proxy connects to the istiod in its own cluster.
+  `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false` turns that watch off. In Istio 1.31.4, the
+  version in Red Hat OpenShift Service Mesh 3.5.1, the setting crashes istiod when a remote cluster
+  is added; the fix is in the upstream `release-1.31` branch (upstream pull request 63122). Until a Service
+  Mesh release carries it, the policy runs readers without Secrets access, and istiod reports those
+  clusters as `timeout` while still serving their endpoints.
+- **Remote secrets are fleet credentials.** A member's remote secrets hold a reader key for every
+  peer, so the policy limits read access to Secrets in `istio-system` to istiod and cluster
+  administrators.
 - **Peers trust the issuer through one policy.** The
   [API server client CA policy](../policies/stable/apiserver-client-ca/README.md) owns
   `APIServer.spec.clientCA` and merges every labeled source ConfigMap. The API client issuer is one
@@ -201,7 +244,7 @@ constraints cannot restrict the organization field.
 | Mode | Workload root | API client issuer | Fits |
 |---|---|---|---|
 | `hubIssued` | cert-manager CA on the root hub | cert-manager CA on the root hub | A single hub, or a lab. The issuer key is as sensitive as cluster-admin on every member. |
-| `vault` | Vault PKI | Vault PKI role with pinned names | A hub tree. Neither key leaves Vault. |
+| `vault` | Vault PKI | Vault PKI role with pinned names | A hub tree. Neither root key leaves Vault, and no hub handles a cluster's keys. |
 | `externalCA` | An existing enterprise CA | An existing enterprise CA | Organizations that mandate their own PKI. |
 | `spire` | Red Hat Zero Trust Workload Identity Manager | Not applicable | A later phase. SPIFFE Runtime Environment (SPIRE) integration in Red Hat OpenShift Service Mesh 3.5 supports sidecar mode only. |
 
@@ -256,7 +299,9 @@ nothing removes a failed cluster from them until a primary returns.
 | A parent hub is down | Joins stop and reader certificates stop renewing. When a reader certificate expires, the cluster's istiod stops refreshing that peer's endpoints. Traffic continues. | Reader certificates last several days and renew at two-thirds of their lifetime. The root hub is protected by the hub backup and restore described in [disaster recovery](disaster-recovery.md). |
 | The root hub is down | Joins and rotation stop fleet wide. Traffic continues. | The same, and the workload root and API client issuer stay in Vault rather than on the hub. |
 | A roster read misses | Without care, a shorter roster deletes remote secrets. | The policy fails and keeps the last state. Peers are removed only through an explicit setting. |
-| A hub is compromised | The hub can misreport its own subtree and issue workload identities inside it. | Name constraints confine its intermediate to its subtree. It holds no API client CA, so it cannot mint cluster-admin certificates for any member. |
+| A hub is compromised | The hub can misreport its own subtree. In `hubIssued` mode it also sees the intermediate keys it relays. | `vault` mode, where no hub handles a key. The parent rejects entries outside the mesh. The hub holds no API client CA, so it cannot mint cluster-admin certificates for any member. |
+| A member is compromised | Its intermediate can sign any identity in the mesh, and its remote secrets give read access to every peer's discovery data. | Separate meshes for separate trust, short-lived intermediates, and readers that cannot read Secrets. See [one trust domain per mesh](#one-trust-domain-and-one-root-per-mesh). |
+| An east-west gateway is exposed | The gateway's load balancer is reachable from wherever its network allows. | The Service accepts only port 15008 from member networks through `loadBalancerSourceRanges`, set with the Gateway's `spec.infrastructure.parametersRef`, and uses an internal load balancer where networks are peered. |
 | The mesh grows large | Every istiod watches every peer, so API watches grow with the square of the member count. | Split the fleet into several meshes with different label values, joined at the edge through Connectivity Link. |
 | The API server client CA is rewritten | An interrupted write can leave an empty bundle on a control plane node. | The flat API client issuer keeps the bundle stable. The policy refuses to write an empty bundle. |
 
@@ -297,11 +342,32 @@ Verified on two live Red Hat OpenShift 4.22 clusters with Red Hat OpenShift Serv
 - Rotation of reader certificates and of the cluster intermediate, with istiod reloading the
   intermediate in place and traffic continuing.
 
+Confirmed in upstream source, release 1.28:
+
+- `ztunnel` rejects an inbound caller from another trust domain.
+- The `rustls` WebPKI verifier that `ztunnel` uses rejects chains with URI name constraints.
+- `istio-reader-clusterrole` grants read access to every Secret and ConfigMap in the cluster.
+
+Verified on one live cluster with Red Hat OpenShift Service Mesh 3.5.1:
+
+- A `ManagedClusterView` from a middle hub returns a ConfigMap from its managed cluster, with its
+  data, in `status.result`.
+- A reader without Secrets access still delivers every endpoint of its cluster, while istiod reports
+  the cluster as `timeout` and logs a watch error every few seconds.
+- A Role limited by `resourceNames` to the `istio` ConfigMap satisfies the mesh watcher in istiod.
+- `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false` crashes istiod 1.31.4 when a remote cluster is
+  added.
+- A Gateway `parametersRef` ConfigMap sets `loadBalancerSourceRanges` and removes port 15021 from
+  the east-west gateway Service.
+- The API server client CA policy merges a newly labeled source on a live cluster.
+
 Not yet tested:
 
 - A third level: a cluster under a middle hub, with its certificates relayed two hops and its roster
-  entry read through a `ManagedClusterView`.
-- URI name constraints on hub intermediates.
+  entries read through `ManagedClusterView` objects.
+- `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false` on a Service Mesh release that carries the fix.
+- A cluster obtaining its intermediate from Vault directly.
+- Traffic between clusters through an east-west gateway with port 15021 removed.
 - `trafficDistribution: PreferClose` in ambient mode.
 - Connectivity Link delegation with client-certificate interconnection Secrets.
 - The `vault` mode end to end.
