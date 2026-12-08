@@ -279,9 +279,10 @@ config:
         remediationStrategy: OutOfServiceTaint
         retrycount: 5
         retryinterval: '5s'
-        timeout: '60s'
+        timeout: '180s'                  # whole agent run, power off and on
         sharedparameters:
           '--ssl-insecure': ''           # iDRAC self-signed certificate
+          '--power-timeout': '60'        # iDRAC can take over 20 s (the default) to report On
           '--systems-uri': '/redfish/v1/Systems/System.Embedded.1'
         nodeparameters:
           '--ip':
@@ -325,8 +326,14 @@ for ip in 192.0.2.21 192.0.2.22 192.0.2.23; do fence $ip status; done   # each p
 Every BMC must answer `status`. Then reboot one node at a time with `fence <ip> reboot`. Skip the
 node the controller pod runs on (`oc get pod -n $NS -o wide`): `fence_redfish` powers the node off
 and then on, and the pod would stop in between, leaving the node off. Reboot that node from its
-iDRAC or from a host with `fence-agents` installed. Wait for the node to be `Ready` and `oc get co etcd` to show the operator available and not degraded before you
+iDRAC, or run the agent in a controller pod on another node (`oc exec -i -n $NS <pod> -c manager --
+fence_redfish`; the deployment runs two replicas). Wait for the node to be `Ready` and `oc get co etcd` to show the operator available and not degraded before you
 move on to the next node. Never reboot a second control-plane node while one is down.
+
+If a `reboot` prints `Timed out waiting to power ON` before `Success: Rebooted`, raise
+`--power-timeout` (default 20 s; Dell iDRACs can take longer to report On). The agent recovered that
+time, but against a slower BMC it fails, and FAR then retries the whole reboot. Keep `timeout`
+above the full off-and-on cycle.
 
 ## Observability
 
