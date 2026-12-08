@@ -1,0 +1,21 @@
+# The label-built StorageCluster, on Multus: provider multus and the two NADs as
+# openshift-storage/<name>. Ceph's cluster network CIDR comes from addressRanges; the public network
+# set none, so Rook detects it. Encryption in transit is unchanged.
+apiVersion: ocs.openshift.io/v1
+kind: StorageCluster
+metadata:
+  name: ocs-storagecluster
+  namespace: openshift-storage
+spec:
+  network:
+    provider: multus
+    selectors:
+      public: openshift-storage/public-net
+      cluster: openshift-storage/ceph-cluster
+    addressRanges:
+      cluster:
+        - 10.10.31.0/24
+      public: null
+    connections:
+      encryption:
+        enabled: true

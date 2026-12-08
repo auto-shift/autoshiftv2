@@ -1,0 +1,75 @@
+# Multus NetworkAttachmentDefinitions for Ceph, one per entry in config.odf.networks: `public`
+# (Ceph clients and daemons) and `cluster` (OSD replication). Placed only on clusters with
+# odf-multus: 'true', and policy-storage-cluster-multus waits on it, because ODF requires the NADs
+# in openshift-storage before the StorageCluster is created.
+#
+# Each entry is either structured (type, master, mode, mtu, ipam) or a raw CNI `config`, as a map or
+# a JSON string, which replaces the structured keys. `ipam` is copied into the CNI config as written,
+# with `type: whereabouts` added when it has no type, so whereabouts keys keep their own names
+# (range, range_start, range_end, exclude, routes).
+#
+# The policy was asked for by the label, so missing input fails it instead of rendering nothing and
+# reporting Compliant: no rendered config, no entry, an unknown type, or a structured entry without
+# its parent interface or ipam.
+#
+# Changing a NAD does not touch pods already attached to it. Ceph daemons pick up a new network only
+# when they restart, and ODF does not support moving a running cluster between networks.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if (empty $raw) hub}}
+  {{hub- fail (printf "ConfigMap %s.rendered-config in %s has no config key; the Multus networks for ODF are not created without it" .ManagedClusterName .PolicyMetadata.namespace) hub}}
+  {{hub- end hub}}
+  {{hub- $networks := (dig "odf" "networks" (dict) ($raw | fromYaml | default dict)) hub}}
+  {{hub- if not (or (index $networks "public") (index $networks "cluster")) hub}}
+  {{hub- fail "config.odf.networks: odf-multus is 'true' but neither public nor cluster is set" hub}}
+  {{hub- end hub}}
+  {{hub- range $role := (list "public" "cluster") hub}}
+  {{hub- $net := (index $networks $role | default dict) hub}}
+  {{hub- if $net hub}}
+  {{hub- $name := (index $net "name" | default (printf "%s-net" $role)) hub}}
+  {{hub- $cni := "" hub}}
+  {{hub- if (index $net "config") hub}}
+  {{hub- $c := (index $net "config") hub}}
+  {{hub- $cni = (ternary $c (toRawJson $c) (kindIs "string" $c)) hub}}
+  {{hub- else hub}}
+  {{hub- $type := (index $net "type" | default "macvlan") hub}}
+  {{hub- if not (has $type (list "macvlan" "ipvlan" "bridge")) hub}}
+  {{hub- fail (printf "config.odf.networks.%s.type: %s is not macvlan, ipvlan or bridge" $role $type) hub}}
+  {{hub- end hub}}
+  {{hub- $c := (dict "cniVersion" "0.3.1" "type" $type) hub}}
+  {{hub- if (eq $type "bridge") hub}}
+  {{hub- if not (index $net "bridge") hub}}
+  {{hub- fail (printf "config.odf.networks.%s.bridge: type bridge needs the name of the host bridge" $role) hub}}
+  {{hub- end hub}}
+  {{hub- $_ := (set $c "bridge" (index $net "bridge")) hub}}
+  {{hub- else hub}}
+  {{hub- if not (index $net "master") hub}}
+  {{hub- fail (printf "config.odf.networks.%s.master: type %s needs the parent interface, the same name on every node" $role $type) hub}}
+  {{hub- end hub}}
+  {{hub- $_ := (set $c "master" (index $net "master")) hub}}
+  {{hub- $_ := (set $c "mode" (index $net "mode" | default (ternary "bridge" "l2" (eq $type "macvlan")))) hub}}
+  {{hub- end hub}}
+  {{hub- if (index $net "mtu") hub}}
+  {{hub- $_ := (set $c "mtu" (index $net "mtu")) hub}}
+  {{hub- end hub}}
+  {{hub- $ipam := (index $net "ipam" | default dict) hub}}
+  {{hub- if not $ipam hub}}
+  {{hub- fail (printf "config.odf.networks.%s.ipam: required, for example a whereabouts range" $role) hub}}
+  {{hub- end hub}}
+  {{hub- if not (index $ipam "type") hub}}
+  {{hub- $_ := (set $ipam "type" "whereabouts") hub}}
+  {{hub- end hub}}
+  {{hub- $_ := (set $c "ipam" $ipam) hub}}
+  {{hub- $cni = (toRawJson $c) hub}}
+  {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: k8s.cni.cncf.io/v1
+      kind: NetworkAttachmentDefinition
+      metadata:
+        name: '{{hub $name hub}}'
+        namespace: openshift-storage
+      spec:
+        config: '{{hub $cni | replace "'" "''" hub}}'
+  {{hub- end hub}}
+  {{hub- end hub}}

@@ -1,8 +1,43 @@
+# The ODF StorageCluster: config.odf.storageCluster as the whole spec when set, or a spec built
+# from labels when not. Shared by policy-storage-cluster and policy-storage-cluster-multus.
+#
+# Multus (odf-multus: 'true'): spec.network selects the NADs that policy-odf-multus-networks creates
+# from config.odf.networks, as openshift-storage/<name>, with provider multus. Without the label,
+# config.odf.networks is ignored, so the StorageCluster never points at NADs nobody created. With
+# the passthrough, only what its spec.network leaves unset or empty is filled in (provider,
+# selectors, addressRanges): a value the user writes always wins.
 object-templates-raw: |
   {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
   {{hub- $config := (index ($cm.data | default dict) "config" | default "" | fromYaml | default dict) hub}}
   {{hub- $odf := (index $config "odf" | default dict) hub}}
   {{hub- $storageCluster := (index $odf "storageCluster" | default dict) hub}}
+  {{hub- $selectors := dict hub}}
+  {{hub- $ranges := dict hub}}
+  {{hub- if eq (index .ManagedClusterLabels "autoshift.io/odf-multus" | default "false") "true" hub}}
+  {{hub- $networks := (index $odf "networks" | default dict) hub}}
+  {{hub- range $role := (list "public" "cluster") hub}}
+  {{hub- $net := (index $networks $role | default dict) hub}}
+  {{hub- if $net hub}}
+  {{hub- $_ := (set $selectors $role (printf "openshift-storage/%s" (index $net "name" | default (printf "%s-net" $role)))) hub}}
+  {{hub- if (index $net "addressRanges") hub}}
+  {{hub- $_ := (set $ranges $role (index $net "addressRanges")) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if (and $selectors (gt (len (keys $storageCluster)) 0)) hub}}
+  {{hub- $scNet := (index $storageCluster "network" | default dict) hub}}
+  {{hub- if not (index $scNet "provider") hub}}
+  {{hub- $_ := (set $scNet "provider" "multus") hub}}
+  {{hub- end hub}}
+  {{hub- if not (index $scNet "selectors") hub}}
+  {{hub- $_ := (set $scNet "selectors" $selectors) hub}}
+  {{hub- end hub}}
+  {{hub- if (and $ranges (not (index $scNet "addressRanges"))) hub}}
+  {{hub- $_ := (set $scNet "addressRanges" $ranges) hub}}
+  {{hub- end hub}}
+  {{hub- $_ := (set $storageCluster "network" $scNet) hub}}
+  {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: ocs.openshift.io/v1
@@ -86,7 +121,21 @@ object-templates-raw: |
             encryption:
               enabled: true
           multiClusterService: {}
+      {{hub- if $selectors hub}}
+          provider: multus
+          selectors:
+        {{hub- range $role, $sel := $selectors hub}}
+            {{hub $role hub}}: '{{hub $sel hub}}'
+        {{hub- end hub}}
+        {{hub- if $ranges hub}}
+          addressRanges:
+          {{hub- range $role, $r := $ranges hub}}
+            {{hub $role hub}}: {{hub $r | toRawJson hub}}
+          {{hub- end hub}}
+        {{hub- end hub}}
+      {{hub- else hub}}
           selectors: {}
+      {{hub- end hub}}
       {{hub- if index .ManagedClusterLabels "autoshift.io/odf-ocs-flexible-scaling" hub}}
         flexibleScaling: {{hub index .ManagedClusterLabels "autoshift.io/odf-ocs-flexible-scaling" hub}}
       {{hub- else if (and

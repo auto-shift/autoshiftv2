@@ -1,0 +1,60 @@
+# OpenShift Data Foundation on bare metal with Ceph on Multus networks: public and cluster networks
+# over macvlan on a dedicated storage NIC (ens3f0), addressed by whereabouts. Guards that
+# odf-multus: 'true' creates both NetworkAttachmentDefinitions in openshift-storage, that the
+# StorageCluster comes from policy-storage-cluster-multus (which waits on them) and selects them,
+# that policy-storage-cluster stands aside, and that nmstate renders the public network node shim
+# (a mac-vlan interface with a static address per host) that ODF requires on every node.
+#
+# _example.yaml declares config.odf.networks too, and config merges map by map, so every key it
+# sets is set here as well.
+clusters:
+  odf-multus:
+    labels:
+      odf: 'true'
+      odf-multi-cloud-gateway: 'standard'
+      odf-multus: 'true'
+      nmstate: 'true'
+    config:
+      odf:
+        networks:
+          public:
+            type: 'macvlan'
+            master: 'ens3f0'
+            mode: 'bridge'
+            mtu: 9000
+            ipam:
+              range: '10.10.30.0/24'
+              exclude:
+                - '10.10.30.0/26'
+              routes:
+                - dst: '10.10.30.0/26'
+          cluster:
+            name: 'ceph-cluster'
+            master: 'ens3f0'
+            ipam:
+              range: '10.10.31.0/24'
+            addressRanges:
+              - '10.10.31.0/24'
+      networking:
+        interfaces:
+          storage-nic:
+            type: ethernet
+            name: ens3f0
+            mtu: 9000
+            ipv4: disabled
+            ipv6: disabled
+          odf-public-shim:
+            type: mac-vlan
+            name: odf-pub-shim
+            base: ens3f0
+            ipv4: static
+            ipv6: disabled
+      hosts:
+        master-0:
+          networking:
+            interfaces:
+              odf-public-shim:
+                ipv4:
+                  addresses:
+                    - ip: '10.10.30.41'
+                      prefixLength: 24

@@ -36,14 +36,37 @@ policies:
   - name: policy-odf-operator-install
     manifests:
       - path: manifests/operator-install
-  # 2) StorageCluster (standard) + Ceph CSI tolerations. Skips clusters in standalone mode.
+  # 2) StorageCluster (standard) + Ceph CSI tolerations. Skips clusters in standalone mode, and
+  #    clusters on Multus networks (odf-multus: 'true'), which get 2b instead.
   - name: policy-storage-cluster
     dependencies:
       - name: policy-odf-operator-install
       - name: policy-storage-nodes-test
         namespace: ${POLICY_NAMESPACE}
     placement:
-      placementPath: placement-odf-standard.yaml
+      placementPath: placement-odf-storage-cluster.yaml
+    manifests:
+      - path: manifests/storage-cluster
+  # 2a) Multus NetworkAttachmentDefinitions for Ceph, from config.odf.networks. Only clusters with
+  #     odf-multus: 'true'. ODF requires them in openshift-storage before the StorageCluster exists.
+  - name: policy-odf-multus-networks
+    dependencies:
+      - name: policy-odf-operator-install
+    placement:
+      placementPath: placement-odf-multus.yaml
+    manifests:
+      - path: manifests/multus-networks.yaml
+  # 2b) The same StorageCluster as 2, for odf-multus clusters, held until the NADs exist. A
+  #     dependency cannot be conditional, so the split is by placement, as with standalone mode.
+  #     The manifest adds the Multus network selectors itself when odf-multus is 'true'.
+  - name: policy-storage-cluster-multus
+    dependencies:
+      - name: policy-odf-operator-install
+      - name: policy-storage-nodes-test
+        namespace: ${POLICY_NAMESPACE}
+      - name: policy-odf-multus-networks
+    placement:
+      placementPath: placement-odf-multus.yaml
     manifests:
       - path: manifests/storage-cluster
   # 3) StorageCluster (standalone / NooBaa-only). Only clusters in standalone mode.
