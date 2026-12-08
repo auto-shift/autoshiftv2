@@ -294,7 +294,13 @@ object-templates-raw: |
       {{- if $brExMtu }}
       {{- $_ := set (index $brIfaces 1) "mtu" $brExMtu }}
       {{- end }}
-      {{- $brState := (dict "interfaces" (concat $brIfaces $portIfaces $hvIfaces)) }}
+      {{- /* The install network's <first port>.<vlan> carries over into the installed system with the
+             host address on it. br-ex takes that address, so the file removes the VLAN interface. */}}
+      {{- $installVlan := list }}
+      {{- if gt $brExVlan 0 }}
+      {{- $installVlan = list (dict "name" (printf "%s.%d" (first $brPorts) $brExVlan) "type" "vlan" "state" "absent") }}
+      {{- end }}
+      {{- $brState := (dict "interfaces" (concat $installVlan $brIfaces $portIfaces $hvIfaces)) }}
       {{- $brRoutes := list }}
       {{- if eq $brExIpv4 "static" }}
       {{- $brRoutes = append $brRoutes (dict "destination" "0.0.0.0/0" "next-hop-address" (index $brEx "gateway") "next-hop-interface" "br-ex" "table-id" 254) }}

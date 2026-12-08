@@ -213,7 +213,9 @@ This is install-time only. A host added after installation needs its own file ad
 cannot be native. `br-phy`'s end of the patch port becomes an access port on that VLAN, so all
 traffic that leaves `br-ex` is tagged: the node's own and OVN-Kubernetes gateway traffic for pods,
 ingress and node ports. `br-phy` stays a trunk. At install, the host address and default route sit
-on `<first port>.<vlan>`, which must fit the 15-character Linux interface name limit.
+on `<first port>.<vlan>`, which must fit the 15-character Linux interface name limit. That interface
+carries over into the installed system, so the `br-ex` file sets it to `absent`, and `br-ex` takes
+the address.
 
 Red Hat's balance-slb documentation shows only an untagged `br-ex`; the tagged layout follows a
 community-tested configuration. Confirm support with Red Hat before relying on it in production.
