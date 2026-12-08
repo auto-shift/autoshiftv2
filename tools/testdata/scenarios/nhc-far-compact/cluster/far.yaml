@@ -1,0 +1,31 @@
+# The BMC credentials Secret, landed out of band (secretsMode: external), and the FAR template as
+# the FAR policy applies it, so the NHC checks find the template and its per-node --ip map.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: compact-bmc-creds
+  namespace: openshift-workload-availability
+type: Opaque
+stringData:
+  --username: testtest
+  --password: testtest
+---
+apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
+kind: FenceAgentsRemediationTemplate
+metadata:
+  name: far-compact-redfish
+  namespace: openshift-workload-availability
+spec:
+  template:
+    spec:
+      agent: fence_redfish
+      sharedSecretName: compact-bmc-creds
+      sharedparameters:
+        --ssl-insecure: ''
+        --systems-uri: /redfish/v1/Systems/System.Embedded.1
+      nodeparameters:
+        --ip:
+          master-0.test-cluster.test.example.com: 192.0.2.21
+          master-1.test-cluster.test.example.com: 192.0.2.22
+          master-2.test-cluster.test.example.com: 192.0.2.23

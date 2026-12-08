@@ -56,6 +56,56 @@ object-templates-raw: |
   {{- if not $has }}{{- $problems = append $problems (printf "NHC %s: node %s does not report a condition of type %s" "{{hub index $t "name" hub}}" $n.metadata.name "{{hub $type hub}}") }}{{- end }}
   {{- end }}
   {{hub- end hub}}
+  {{hub- /* Quorum guard inputs: the NHC threshold as written (int or percentage), and its FAR template references */hub}}
+  {{hub- $minH := "" hub}}{{hub- if hasKey $spec "minHealthy" hub}}{{hub- $minH = printf "%v" (index $spec "minHealthy") hub}}{{hub- end hub}}
+  {{hub- $maxU := "" hub}}{{hub- if hasKey $spec "maxUnhealthy" hub}}{{hub- $maxU = printf "%v" (index $spec "maxUnhealthy") hub}}{{hub- end hub}}
+  {{hub- $farRefs := list hub}}
+  {{hub- with (index $spec "remediationTemplate") hub}}{{hub- if eq (index . "kind") "FenceAgentsRemediationTemplate" hub}}{{hub- $farRefs = append $farRefs . hub}}{{hub- end hub}}{{hub- end hub}}
+  {{hub- range $e := ((index $spec "escalatingRemediations") | default list) hub}}
+  {{hub- if eq (index (index $e "remediationTemplate" | default dict) "kind") "FenceAgentsRemediationTemplate" hub}}{{hub- $farRefs = append $farRefs (index $e "remediationTemplate") hub}}{{hub- end hub}}
+  {{hub- end hub}}
+  {{- /* Quorum guard. When the NHC selects control-plane nodes (always the case on a compact cluster, where every
+         node is one), the number of nodes it lets be unhealthy at once must not exceed what etcd tolerates:
+         (control-plane nodes - 1) / 2, so 1 on three nodes. Percentages scale against the selected nodes and round
+         up, as NodeHealthCheck computes them. NodeHealthCheck itself also remediates one control-plane node at a time
+         and checks the etcd guard PodDisruptionBudget; this rejects a threshold that would rely on that alone. */}}
+  {{- $total := len $nodes }}
+  {{- $cpSelected := 0 }}
+  {{- range $n := $nodes }}
+  {{- $l := (default dict $n.metadata.labels) }}
+  {{- if or (hasKey $l "node-role.kubernetes.io/control-plane") (hasKey $l "node-role.kubernetes.io/master") }}{{- $cpSelected = add1 $cpSelected }}{{- end }}
+  {{- end }}
+  {{- if gt $cpSelected 0 }}
+  {{- $cpAll := 0 }}
+  {{- range $n := (lookup "v1" "Node" "" "").items }}
+  {{- $l := (default dict $n.metadata.labels) }}
+  {{- if or (hasKey $l "node-role.kubernetes.io/control-plane") (hasKey $l "node-role.kubernetes.io/master") }}{{- $cpAll = add1 $cpAll }}{{- end }}
+  {{- end }}
+  {{- $tolerated := div (sub $cpAll 1) 2 }}
+  {{- $threshold := "{{hub $minH hub}}" }}
+  {{- if eq $threshold "" }}{{- $threshold = "{{hub $maxU hub}}" }}{{- end }}
+  {{- $scaled := atoi $threshold }}
+  {{- if hasSuffix "%" $threshold }}{{- $scaled = div (add (mul (atoi (trimSuffix "%" $threshold)) $total) 99) 100 }}{{- end }}
+  {{- $allowed := $scaled }}
+  {{- if ne "{{hub $minH hub}}" "" }}{{- $allowed = sub $total $scaled }}{{- end }}
+  {{- if gt $allowed $tolerated }}{{- $problems = append $problems (printf "NHC %s: selects %d control-plane node(s) and allows %d unhealthy node(s) at once, but etcd on %d control-plane node(s) tolerates %d; set maxUnhealthy: %d" "{{hub index $t "name" hub}}" $cpSelected $allowed $cpAll $tolerated $tolerated) }}{{- end }}
+  {{- end }}
+  {{- /* Per-node fencing coverage. A FenceAgentsRemediationTemplate builds each node's agent arguments from its
+         nodeparameters maps, keyed by Node name. A selected node missing from one of those maps (a short name
+         where the Node is an FQDN, say) cannot be fenced, and on the control plane its stuck remediation would
+         hold the only control-plane remediation slot. Checked once the template exists; the
+         remediation-template check reports a missing one. */}}
+  {{hub- range $ref := $farRefs hub}}
+  {{- if lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "fenceagentsremediationtemplates.fence-agents-remediation.medik8s.io" }}
+  {{- $far := lookup "{{hub $ref.apiVersion hub}}" "FenceAgentsRemediationTemplate" "{{hub $ref.namespace hub}}" "{{hub $ref.name hub}}" }}
+  {{- $nodeParams := dig "spec" "template" "spec" "nodeparameters" (dict) ($far | default dict) }}
+  {{- range $param, $byNode := $nodeParams }}
+  {{- $missing := list }}
+  {{- range $n := $nodes }}{{- if not (hasKey (default dict $byNode) $n.metadata.name) }}{{- $missing = append $missing $n.metadata.name }}{{- end }}{{- end }}
+  {{- if $missing }}{{- $problems = append $problems (printf "NHC %s: FenceAgentsRemediationTemplate %s/%s has no nodeparameters.%s entry for selected node(s) %s" "{{hub index $t "name" hub}}" "{{hub $ref.namespace hub}}" "{{hub $ref.name hub}}" $param (join ", " $missing)) }}{{- end }}
+  {{- end }}
+  {{- end }}
+  {{hub- end hub}}
   {{- /* Evidence for the policy status: one compliant check per selected node */}}
   {{- range $n := $nodes }}
   - complianceType: musthave
@@ -67,5 +117,5 @@ object-templates-raw: |
   {{- end }}
   {{hub- end hub}}
   {{- if $problems }}
-  {{- fail (printf "NHC node-condition check failed: %s" (join "; " $problems)) }}
+  {{- fail (printf "NHC readiness check failed: %s" (join "; " $problems)) }}
   {{- end }}

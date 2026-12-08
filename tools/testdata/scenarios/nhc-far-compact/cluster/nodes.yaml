@@ -1,0 +1,73 @@
+# The three control-plane nodes of a compact cluster, each also carrying the worker role.
+# master-0 and master-1 replace the fake cluster's control-plane nodes of the same names, so the
+# cluster has exactly three control-plane nodes and etcd tolerates one of them being down.
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: master-0.test-cluster.test.example.com
+  labels:
+    kubernetes.io/hostname: master-0.test-cluster.test.example.com
+    kubernetes.io/os: linux
+    node-role.kubernetes.io/control-plane: ""
+    node-role.kubernetes.io/master: ""
+    node-role.kubernetes.io/worker: ""
+status:
+  # Read by policies that size from node capacity, such as master-nodes.
+  capacity:
+    cpu: "16"
+    memory: 64679988Ki
+    pods: "250"
+  conditions:
+  - reason: KubeletReady
+    status: "True"
+    type: Ready
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: master-1.test-cluster.test.example.com
+  labels:
+    kubernetes.io/hostname: master-1.test-cluster.test.example.com
+    kubernetes.io/os: linux
+    node-role.kubernetes.io/control-plane: ""
+    node-role.kubernetes.io/master: ""
+    node-role.kubernetes.io/worker: ""
+spec:
+  # Kept from tools/testdata/unschedulable-control-plane-nodes.yaml, which this node replaces.
+  taints:
+    - key: autoshift.io/unschedulable-control-plane
+      effect: NoSchedule
+    - key: example.com/keep-me
+      effect: PreferNoSchedule
+status:
+  # Read by policies that size from node capacity, such as master-nodes.
+  capacity:
+    cpu: "16"
+    memory: 64679988Ki
+    pods: "250"
+  conditions:
+  - reason: KubeletReady
+    status: "True"
+    type: Ready
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: master-2.test-cluster.test.example.com
+  labels:
+    kubernetes.io/hostname: master-2.test-cluster.test.example.com
+    kubernetes.io/os: linux
+    node-role.kubernetes.io/control-plane: ""
+    node-role.kubernetes.io/master: ""
+    node-role.kubernetes.io/worker: ""
+status:
+  # Read by policies that size from node capacity, such as master-nodes.
+  capacity:
+    cpu: "16"
+    memory: 64679988Ki
+    pods: "250"
+  conditions:
+  - reason: KubeletReady
+    status: "True"
+    type: Ready

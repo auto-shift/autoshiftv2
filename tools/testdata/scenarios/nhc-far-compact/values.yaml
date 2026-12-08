@@ -1,0 +1,47 @@
+# Compact three-node bare metal cluster: every node is a schedulable control-plane node, so Node
+# Health Check must watch the control plane and fence through Fence Agents Remediation (Redfish,
+# one BMC per node). Guards the control-plane NodeHealthCheck with the quorum-safe maxUnhealthy: 1,
+# its remediation template reference, the FAR template's per-node --ip map keyed by Node name, and
+# the nhc readiness checks: quorum (maxUnhealthy: 2 fails) and --ip coverage of every selected node
+# (drop a node from cluster/far.yaml and it fails). The BMC credentials Secret is in cluster/.
+clusters:
+  compact:
+    labels:
+      self-managed: 'false'
+      nhc: 'true'
+      far: 'true'
+    config:
+      nhc:
+        templates:
+          - name: nhc-control-plane
+            spec:
+              selector:
+                matchExpressions:
+                  - {key: node-role.kubernetes.io/control-plane, operator: Exists}
+              maxUnhealthy: 1
+              unhealthyConditions:
+                - {type: Ready, status: 'False', duration: 300s}
+                - {type: Ready, status: Unknown, duration: 300s}
+              remediationTemplate:
+                apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
+                kind: FenceAgentsRemediationTemplate
+                name: far-compact-redfish
+                namespace: openshift-workload-availability
+      far:
+        secretsMode: external
+        sharedSecretName: compact-bmc-creds
+        templates:
+          - name: far-compact-redfish
+            agent: fence_redfish
+            remediationStrategy: OutOfServiceTaint
+            retrycount: 5
+            retryinterval: '5s'
+            timeout: '60s'
+            sharedparameters:
+              '--ssl-insecure': ''
+              '--systems-uri': '/redfish/v1/Systems/System.Embedded.1'
+            nodeparameters:
+              '--ip':
+                master-0.test-cluster.test.example.com: '192.0.2.21'
+                master-1.test-cluster.test.example.com: '192.0.2.22'
+                master-2.test-cluster.test.example.com: '192.0.2.23'

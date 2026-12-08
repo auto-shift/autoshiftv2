@@ -1,0 +1,21 @@
+# fence_redfish against one BMC per node: --ip keyed by Kubernetes Node name, the Dell iDRAC
+# system path shared, and the credentials from the external Secret.
+apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
+kind: FenceAgentsRemediationTemplate
+metadata:
+  name: far-compact-redfish
+  namespace: openshift-workload-availability
+spec:
+  template:
+    spec:
+      agent: fence_redfish
+      remediationStrategy: OutOfServiceTaint
+      sharedSecretName: compact-bmc-creds
+      sharedparameters:
+        --ssl-insecure: ''
+        --systems-uri: /redfish/v1/Systems/System.Embedded.1
+      nodeparameters:
+        --ip:
+          master-0.test-cluster.test.example.com: 192.0.2.21
+          master-1.test-cluster.test.example.com: 192.0.2.22
+          master-2.test-cluster.test.example.com: 192.0.2.23
