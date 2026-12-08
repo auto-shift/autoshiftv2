@@ -383,6 +383,11 @@ Confirmed in upstream source, release 1.28:
 
 Verified on live clusters with Red Hat OpenShift Service Mesh 3.5.1:
 
+- The `servicemesh-multicluster` policy builds a single-hub mesh of two clusters from values
+  alone: the hub issues one root, an intermediate and reader certificate per member, and the
+  roster; each member brings them through the External Secrets Operator; both istiods report
+  their peer synced; and traffic flows both ways. A member can read only its own keys on the
+  hub, and istiod loads a new intermediate without restarting.
 - A `ManagedClusterView` from a middle hub returns a ConfigMap from its managed cluster, with its
   data, in `status.result`.
 - A reader without Secrets access leaves the cluster in `timeout`. After istiod restarts, the
@@ -405,8 +410,6 @@ Verified on live clusters with Red Hat OpenShift Service Mesh 3.5.1:
 
 Not yet tested:
 
-- The `servicemesh-multicluster` policy end to end on live clusters. Every object it creates matches
-  an object verified by hand, but the policy itself has not run.
 - A third level: a cluster under a middle hub, with its certificates relayed two hops and its roster
   entries read through `ManagedClusterView` objects.
 - `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false` on a Service Mesh release that carries the fix.
