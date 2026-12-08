@@ -1,0 +1,40 @@
+# The single owner of APIServer.spec.clientCA. It points the API server at autoshift-client-ca, a
+# ConfigMap merged from every ConfigMap in openshift-config labelled
+# autoshift.io/client-ca-source: 'true', so several features can each add the CA their clients
+# present without overwriting one another. Each source keeps its certificates under ca-bundle.crt.
+#
+# Sources are read on the managed cluster, in name order, so the merged bundle is stable between
+# evaluations. A source without a PEM certificate, or no source at all, fails the policy rather
+# than wiring an empty bundle.
+object-templates-raw: |
+  {{- $bundle := "" }}
+  {{- $sources := (lookup "v1" "ConfigMap" "openshift-config" "" "autoshift.io/client-ca-source=true").items | default list }}
+  {{- range $cm := $sources }}
+  {{- $pem := (index ($cm.data | default dict) "ca-bundle.crt" | default "") }}
+  {{- if not (contains "-----BEGIN CERTIFICATE-----" $pem) }}
+  {{- fail (printf "apiserver-client-ca: ConfigMap openshift-config/%s is labelled autoshift.io/client-ca-source but its ca-bundle.crt holds no PEM certificate" $cm.metadata.name) }}
+  {{- end }}
+  {{- $bundle = (printf "%s%s\n" $bundle (trim $pem)) }}
+  {{- end }}
+  {{- if not $bundle }}
+  {{- fail "apiserver-client-ca: no ConfigMap in openshift-config is labelled autoshift.io/client-ca-source: 'true', so there is no client CA to trust" }}
+  {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: autoshift-client-ca
+        namespace: openshift-config
+      data:
+        ca-bundle.crt: |
+          {{ $bundle | autoindent }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: config.openshift.io/v1
+      kind: APIServer
+      metadata:
+        name: cluster
+      spec:
+        clientCA:
+          name: autoshift-client-ca

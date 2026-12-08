@@ -1867,6 +1867,12 @@ hub. The mode selects *who mints the client cert* and *what the hub `APIServer.s
 trusts*; the serving-CA / server-trust half is identical across modes. Pick **one mode per hub** —
 `spec.clientCA` is a single field, so deployments sharing a hub must agree.
 
+Every mode writes its CA bundle to `openshift-config/hub-bootstrap-client-ca`, labeled
+`autoshift.io/client-ca-source: 'true'`. On a cluster with `autoshift.io/apiserver-client-ca: 'true'`,
+the [apiserver-client-ca](../apiserver-client-ca/README.md) policy owns `spec.clientCA` and merges
+this bundle with any other labeled source, and these policies leave `spec.clientCA` alone. Without
+that label they set `spec.clientCA` to `hub-bootstrap-client-ca` themselves.
+
 | Mode | Client cert | Hub `clientCA` trusts | RBAC subject | Hub policy |
 |---|---|---|---|---|
 | `selfSigned` *(default)* | hub mints per-cluster cert, copies to spoke | hub-minted self-signed CA | derived CN `<prefix>.<cluster>.<baseDomain>` | `…-boot-clientca-self` |

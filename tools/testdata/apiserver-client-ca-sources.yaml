@@ -1,0 +1,27 @@
+# Client CA sources that policy-apiserver-client-ca merges into openshift-config/autoshift-client-ca.
+# Two sources, so the merge loop runs more than once. Low-entropy fake PEM bodies.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hub-bootstrap-client-ca
+  namespace: openshift-config
+  labels:
+    autoshift.io/client-ca-source: 'true'
+data:
+  ca-bundle.crt: |
+    -----BEGIN CERTIFICATE-----
+    ZmFrZS1odWItYm9vdHN0cmFwLWNh
+    -----END CERTIFICATE-----
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mesh-api-client-ca
+  namespace: openshift-config
+  labels:
+    autoshift.io/client-ca-source: 'true'
+data:
+  ca-bundle.crt: |
+    -----BEGIN CERTIFICATE-----
+    ZmFrZS1tZXNoLWFwaS1jbGllbnQtY2E=
+    -----END CERTIFICATE-----

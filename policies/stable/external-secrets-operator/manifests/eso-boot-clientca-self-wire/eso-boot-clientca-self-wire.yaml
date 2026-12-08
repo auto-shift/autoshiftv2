@@ -24,14 +24,17 @@ object-templates-raw: |
           ##### teardown: EXPLICIT opt-in decommission flag — a positive flag, never inferred from config #####
           ##### absence, so a transient rendered-config read miss can never trigger a teardown. #####
           {{hub- $teardown := (dig "teardown" false $hubBootstrap) hub}}
+          {{hub- $delegateCA := (eq (index $.ManagedClusterLabels "autoshift.io/apiserver-client-ca" | default "") "true") hub}}
           {{- $mode := `{{hub $mode hub}}` }}
           {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
+          {{- $delegateCA := `{{hub if $delegateCA hub}}1{{hub end hub}}` }}
           ##### TEARDOWN (explicit config.eso.hubBootstrap.teardown): unwire the hub apiserver clientCA and #####
           ##### remove the shared clientCA ConfigMap. Ordered: the APIServer pointer is emptied BEFORE the #####
           ##### ConfigMap is deleted so the apiserver operator never sees a dangling reference. Emitted by BOTH #####
           ##### this policy and the external companion (identical objects — idempotent), so teardown converges #####
           ##### regardless of which mode was active. Unsetting clientCA is the documented disruptive rollout. #####
           {{- if eq $teardown "1" }}
+          {{- if ne $delegateCA "1" }}
           - complianceType: musthave
             objectDefinition:
               apiVersion: config.openshift.io/v1
@@ -41,6 +44,7 @@ object-templates-raw: |
               spec:
                 clientCA:
                   name: ""
+          {{- end }}
           - complianceType: mustnothave
             objectDefinition:
               apiVersion: v1
@@ -74,6 +78,8 @@ object-templates-raw: |
               metadata:
                 name: hub-bootstrap-client-ca
                 namespace: openshift-config
+                labels:
+                  autoshift.io/client-ca-source: 'true'
               data:
                 ca-bundle.crt: |
                   {{hub- if $debug hub}}
@@ -81,6 +87,7 @@ object-templates-raw: |
                   {{hub- else hub}}
                   {{ $caBundle | base64dec | autoindent }}
                   {{hub- end hub}}
+            {{- if ne $delegateCA "1" }}
           - complianceType: musthave
             objectDefinition:
               apiVersion: config.openshift.io/v1
@@ -90,6 +97,7 @@ object-templates-raw: |
               spec:
                 clientCA:
                   name: hub-bootstrap-client-ca
+            {{- end }}
             {{- end }}
           {{- end }}
   {{hub- else hub}}
@@ -109,14 +117,19 @@ object-templates-raw: |
   ##### teardown: EXPLICIT opt-in decommission flag — a positive flag, never inferred from config #####
   ##### absence, so a transient rendered-config read miss can never trigger a teardown. #####
   {{hub- $teardown := (dig "teardown" false $hubBootstrap) hub}}
+  ##### With autoshift.io/apiserver-client-ca the apiserver-client-ca policy owns APIServer.spec.clientCA #####
+  ##### and merges every labelled source ConfigMap, this one included, so this policy leaves it alone. #####
+  {{hub- $delegateCA := (eq (index $.ManagedClusterLabels "autoshift.io/apiserver-client-ca" | default "") "true") hub}}
   {{- $mode := `{{hub $mode hub}}` }}
   {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
+  {{- $delegateCA := `{{hub if $delegateCA hub}}1{{hub end hub}}` }}
   ##### TEARDOWN (explicit config.eso.hubBootstrap.teardown): unwire the hub apiserver clientCA and #####
   ##### remove the shared clientCA ConfigMap. Ordered: the APIServer pointer is emptied BEFORE the #####
   ##### ConfigMap is deleted so the apiserver operator never sees a dangling reference. Emitted by BOTH #####
   ##### this policy and the external companion (identical objects — idempotent), so teardown converges #####
   ##### regardless of which mode was active. Unsetting clientCA is the documented disruptive rollout. #####
   {{- if eq $teardown "1" }}
+  {{- if ne $delegateCA "1" }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: config.openshift.io/v1
@@ -126,6 +139,7 @@ object-templates-raw: |
       spec:
         clientCA:
           name: ""
+  {{- end }}
   - complianceType: mustnothave
     objectDefinition:
       apiVersion: v1
@@ -159,6 +173,8 @@ object-templates-raw: |
       metadata:
         name: hub-bootstrap-client-ca
         namespace: openshift-config
+        labels:
+          autoshift.io/client-ca-source: 'true'
       data:
         ca-bundle.crt: |
           {{hub- if $debug hub}}
@@ -166,6 +182,7 @@ object-templates-raw: |
           {{hub- else hub}}
           {{ $caBundle | base64dec | autoindent }}
           {{hub- end hub}}
+    {{- if ne $delegateCA "1" }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: config.openshift.io/v1
@@ -175,6 +192,7 @@ object-templates-raw: |
       spec:
         clientCA:
           name: hub-bootstrap-client-ca
+    {{- end }}
     {{- end }}
   {{- end }}
   {{hub- end hub}}

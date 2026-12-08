@@ -26,6 +26,7 @@ object-templates-raw: |
           ##### teardown: EXPLICIT opt-in decommission flag — a positive flag, never inferred from config #####
           ##### absence, so a transient rendered-config read miss can never trigger a teardown. #####
           {{hub- $teardown := (dig "teardown" false $hubBootstrap) hub}}
+          {{hub- $delegateCA := (eq (index $.ManagedClusterLabels "autoshift.io/apiserver-client-ca" | default "") "true") hub}}
           {{hub- $clientIdentity := (dig "clientIdentity" (dict) $hubBootstrap) hub}}
           {{hub- $certCNPrefix := (index $clientIdentity "certCNPrefix" | default "eso-client") hub}}
           {{hub- $certBaseDomain := (index $clientIdentity "baseDomain" | default "") hub}}
@@ -36,6 +37,7 @@ object-templates-raw: |
           ##### BRIDGE the derived settings to the runtime side #####
           {{- $mode := `{{hub $mode hub}}` }}
           {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
+          {{- $delegateCA := `{{hub if $delegateCA hub}}1{{hub end hub}}` }}
           {{- $writebackNs := `{{hub $writebackNs hub}}` }}
           ##### Collect precondition problems into $errors (no `fail`, which buries the reason under the whole #####
           ##### policy string); surfaced via the status ConfigMap + inform gate below. #####
@@ -261,9 +263,12 @@ object-templates-raw: |
               metadata:
                 name: hub-bootstrap-client-ca
                 namespace: openshift-config
+                labels:
+                  autoshift.io/client-ca-source: 'true'
               data:
                 ca-bundle.crt: |
                   {{ $extBundle | autoindent }}
+              {{- if ne $delegateCA "1" }}
           - complianceType: musthave
             objectDefinition:
               apiVersion: config.openshift.io/v1
@@ -273,6 +278,7 @@ object-templates-raw: |
               spec:
                 clientCA:
                   name: hub-bootstrap-client-ca
+              {{- end }}
               ##### PER OWNING NAMESPACE: one shared reader Role + ONE RoleBinding whose subjects are every #####
               ##### owned cluster's identity. No Certificate is minted here — the spoke presents its own / its #####
               ##### serving cert; the hub only trusts that identity (CA bundle above) and grants it Secret read. #####
@@ -474,6 +480,7 @@ object-templates-raw: |
           ##### converges regardless of which mode was active. Unsetting clientCA is the documented disruptive #####
           ##### kube-apiserver rollout. #####
           {{- if eq $teardown "1" }}
+          {{- if ne $delegateCA "1" }}
           - complianceType: musthave
             objectDefinition:
               apiVersion: config.openshift.io/v1
@@ -483,6 +490,7 @@ object-templates-raw: |
               spec:
                 clientCA:
                   name: ""
+          {{- end }}
           - complianceType: mustnothave
             objectDefinition:
               apiVersion: v1
@@ -614,6 +622,9 @@ object-templates-raw: |
   ##### teardown: EXPLICIT opt-in decommission flag — a positive flag, never inferred from config #####
   ##### absence, so a transient rendered-config read miss can never trigger a teardown. #####
   {{hub- $teardown := (dig "teardown" false $hubBootstrap) hub}}
+  ##### With autoshift.io/apiserver-client-ca the apiserver-client-ca policy owns APIServer.spec.clientCA #####
+  ##### and merges every labelled source ConfigMap, this one included, so this policy leaves it alone. #####
+  {{hub- $delegateCA := (eq (index $.ManagedClusterLabels "autoshift.io/apiserver-client-ca" | default "") "true") hub}}
   {{hub- $clientIdentity := (dig "clientIdentity" (dict) $hubBootstrap) hub}}
   {{hub- $certCNPrefix := (index $clientIdentity "certCNPrefix" | default "eso-client") hub}}
   {{hub- $certBaseDomain := (index $clientIdentity "baseDomain" | default "") hub}}
@@ -624,6 +635,7 @@ object-templates-raw: |
   ##### BRIDGE the derived settings to the runtime side #####
   {{- $mode := `{{hub $mode hub}}` }}
   {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
+  {{- $delegateCA := `{{hub if $delegateCA hub}}1{{hub end hub}}` }}
           {{- $writebackNs := `{{hub $writebackNs hub}}` }}
   ##### Collect precondition problems into $errors (no `fail`, which buries the reason under the whole #####
   ##### policy string); surfaced via the status ConfigMap + inform gate below. #####
@@ -842,9 +854,12 @@ object-templates-raw: |
       metadata:
         name: hub-bootstrap-client-ca
         namespace: openshift-config
+        labels:
+          autoshift.io/client-ca-source: 'true'
       data:
         ca-bundle.crt: |
           {{ $extBundle | autoindent }}
+      {{- if ne $delegateCA "1" }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: config.openshift.io/v1
@@ -854,6 +869,7 @@ object-templates-raw: |
       spec:
         clientCA:
           name: hub-bootstrap-client-ca
+      {{- end }}
       ##### PER OWNING NAMESPACE: one shared reader Role + ONE RoleBinding whose subjects are every #####
       ##### owned cluster's identity. No Certificate is minted here — the spoke presents its own / its #####
       ##### serving cert; the hub only trusts that identity (CA bundle above) and grants it Secret read. #####
@@ -1052,6 +1068,7 @@ object-templates-raw: |
   ##### converges regardless of which mode was active. Unsetting clientCA is the documented disruptive #####
   ##### kube-apiserver rollout. #####
   {{- if eq $teardown "1" }}
+  {{- if ne $delegateCA "1" }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: config.openshift.io/v1
@@ -1061,6 +1078,7 @@ object-templates-raw: |
       spec:
         clientCA:
           name: ""
+  {{- end }}
   - complianceType: mustnothave
     objectDefinition:
       apiVersion: v1

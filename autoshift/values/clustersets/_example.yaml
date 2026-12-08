@@ -3663,6 +3663,15 @@ hubClusterSets:
       cert-manager-ingress-cert: 'false'
 
       # =======================================================================
+      # API server client CA - policy: apiserver-client-ca
+      # =======================================================================
+      # 'true' makes policy-apiserver-client-ca the only owner of APIServer.spec.clientCA. It merges
+      # every ConfigMap in openshift-config labelled autoshift.io/client-ca-source: 'true' (the ESO
+      # hub-bootstrap client CA, the mesh API client CA) into autoshift-client-ca, and the ESO policy
+      # stops setting spec.clientCA itself. Off, ESO keeps pointing spec.clientCA at its own bundle.
+      apiserver-client-ca: 'false'
+
+      # =======================================================================
       # CloudNativePG (HA PostgreSQL)
       # =======================================================================
       cloudnative-pg: 'false'
