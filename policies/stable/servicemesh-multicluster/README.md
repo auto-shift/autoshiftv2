@@ -10,7 +10,7 @@ The design, its threat model and what is verified live are in
 
 | Policy | Where | What it does |
 |---|---|---|
-| `policy-servicemesh-mc-pki` | The hub that is a member of the mesh | Issues the workload root, the API client CA, and one intermediate, one reader certificate and one public roster entry per member, in the `mesh-pki` namespace. Grants each member read access to its own Secrets there. |
+| `policy-servicemesh-mc-pki` | The self-managed hub, when it is a member of the mesh | Issues the workload root, the API client CA, and one intermediate, one reader certificate and one public roster entry per member, in the `mesh-pki` namespace. Grants each member read access to its own Secrets there. |
 | `policy-servicemesh-mc-member` | Every member, the hub included | Merges the multi-cluster settings into the `Istio` and `ZTunnel` resources, creates the east-west gateway, brings the cluster's certificates from the hub, and connects to every peer. |
 | `policy-servicemesh-mc-member-ready` | Every member | Inform only. Reports whether the certificates have arrived and the gateway has an address. |
 
@@ -53,8 +53,9 @@ Every member needs:
   reuses its client certificate and hub address.
 - `apiserver-client-ca`, so the API server trusts the API client CA that peers authenticate with.
 
-The hub that issues the certificates must carry the same label value as its members, because it
-issues only for its own mesh. It is also a member.
+The hub that issues the certificates is the self-managed hub (`self-managed: 'true'`). It must
+carry the same label value as its members, because it issues only for its own mesh, and it is
+also a member. A managed hub that joins the mesh is an ordinary member and issues nothing.
 
 | Setting under `config.servicemesh-multicluster` | Default | Meaning |
 |---|---|---|

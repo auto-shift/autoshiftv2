@@ -4,16 +4,19 @@ metadata:
   name: placement-policy-servicemesh-mc-pki
   namespace: ${POLICY_NAMESPACE}
 spec:
-  # A hub that is itself a member of a mesh. It issues the certificate authorities for every
-  # managed cluster that carries the same mesh label value, and nothing for any other mesh.
+  # The self-managed hub, when it is a member of a mesh. It issues the certificate authorities
+  # for every cluster it manages that carries the same mesh label value. A managed hub also has
+  # cluster-type hub but is not self-managed, so joining the mesh never makes it mint a second
+  # root. The label, not the cluster name, identifies it: the hub's own ManagedCluster need not
+  # be called local-cluster.
   predicates:
     - requiredClusterSelector:
         labelSelector:
           matchExpressions:
-            - key: 'autoshift.io/cluster-type'
+            - key: 'autoshift.io/self-managed'
               operator: In
               values:
-                - 'hub'
+                - 'true'
             - key: 'autoshift.io/servicemesh-multicluster'
               operator: Exists
             - key: 'autoshift.io/servicemesh-multicluster'
