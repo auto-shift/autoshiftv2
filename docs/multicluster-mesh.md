@@ -228,17 +228,21 @@ constraints cannot restrict the organization field.
   Vault policy denies `sign-verbatim`.
 - **Delivery is hop by hop.** The External Secrets Operator relays each reader certificate down the
   tree, using the `hub-bootstrap` store between each cluster and its parent.
-- **Readers read discovery data, not Secrets.** The `istio-reader-clusterrole` that Istio ships
-  grants get, list and watch on every Secret and ConfigMap in the cluster, so a reader bound to it
-  can read all of a peer's Secrets. The policy binds readers to its own ClusterRole instead, with the
-  resources remote discovery uses, plus a Role that grants only the `istio` ConfigMap in
-  `istio-system`. istiod also watches a remote cluster's Secrets for gateway credentials, which a
-  multi-primary mesh never uses, because every proxy connects to the istiod in its own cluster.
-  `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false` turns that watch off. In Istio 1.31.4, the
-  version in Red Hat OpenShift Service Mesh 3.5.1, the setting crashes istiod when a remote cluster
-  is added; the fix is in the upstream `release-1.31` branch (upstream pull request 63122). Until a Service
-  Mesh release carries it, the policy runs readers without Secrets access, and istiod reports those
-  clusters as `timeout` while still serving their endpoints.
+- **Readers read discovery data, and Secrets only until a fix ships.** The
+  `istio-reader-clusterrole` that Istio ships grants get, list and watch on every Secret and
+  ConfigMap in the cluster, and creation of `serviceexports`, `TokenReview` and
+  `SubjectAccessReview` objects. The policy binds readers to its own cluster role instead, with only
+  the read access remote discovery uses, plus a Role that grants only the `istio` ConfigMap in
+  `istio-system`. It drops cluster-wide ConfigMaps and every create verb.
+- **Secrets stay in the reader role on Service Mesh 3.5.1.** istiod watches a remote cluster's
+  Secrets for gateway credentials, which a multi-primary mesh never uses, because every proxy
+  connects to the istiod in its own cluster. Without that permission the remote cluster never
+  finishes syncing. In ambient mode, an istiod that starts in that state publishes none of the
+  cluster's workloads, so traffic to it stops. `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false`
+  turns the watch off. In Istio 1.31.4, the version in Red Hat OpenShift Service Mesh 3.5.1, the
+  setting crashes istiod as soon as it reads a remote cluster. The fix is in the upstream
+  `release-1.31` branch (upstream pull request 63122). Until a Service Mesh release carries it, the
+  reader role includes Secrets, and a reader can read every Secret on its peers.
 - **Remote secrets are fleet credentials.** A member's remote secrets hold a reader key for every
   peer, so the policy limits read access to Secrets in `istio-system` to istiod and cluster
   administrators.
@@ -313,7 +317,8 @@ nothing removes a failed cluster from them until a primary returns.
 | Vault is unreachable | In `istioCSR` mode new pods cannot get a workload certificate and existing certificates stop renewing, so the mesh degrades within a certificate lifetime. Other modes keep working until an intermediate expires. | Run Vault highly available and close to the members, and alert on istio-csr signing errors. |
 | A roster read misses | Without care, a shorter roster deletes remote secrets. | The policy fails and keeps the last state. Peers are removed only through an explicit setting. |
 | A hub is compromised | The hub can misreport its own subtree. In `hubIssued` mode it also sees the intermediate keys it relays. | `vault` mode, where no hub handles a key. The parent rejects entries outside the mesh. The hub holds no API client CA, so it cannot mint cluster-admin certificates for any member. |
-| A member is compromised | Its intermediate can sign any identity in the mesh, and its remote secrets give read access to every peer's discovery data. | `istioCSR` mode, where the member holds no CA key. Otherwise separate meshes for separate trust and short-lived intermediates. In both cases, readers that cannot read Secrets. See [one trust domain per mesh](#one-trust-domain-and-one-root-per-mesh). |
+| A member is compromised | Its intermediate can sign any identity in the mesh, and its remote secrets give read access to every peer's discovery data and, on Service Mesh 3.5.1, every peer's Secrets. | `istioCSR` mode, where the member holds no CA key. Otherwise separate meshes for separate trust and short-lived intermediates. Readers lose Secrets access once a Service Mesh release carries the upstream fix. See [one trust domain per mesh](#one-trust-domain-and-one-root-per-mesh). |
+| A cluster restarts | A pod that survives a node restart gets a new network namespace, and on OpenShift its enrollment depends only on the Istio CNI node agent. In Istio 1.31.4 the agent does not enroll the new namespace, so the pod runs without redirection: its traffic leaves without mutual TLS, and calls to it from other clusters fail. | Istio 1.31.5 re-enrolls such pods (upstream pull request 61183). Until a Service Mesh release carries it, restart meshed workloads after a cluster restart, and check that `ztunnel` logs their connections. |
 | An east-west gateway is exposed | The gateway's load balancer is reachable from wherever its network allows. | The Service accepts only port 15008 from member networks through `loadBalancerSourceRanges`, set with the Gateway's `spec.infrastructure.parametersRef`, and uses an internal load balancer where networks are peered. |
 | The mesh grows large | Every istiod watches every peer, so API watches grow with the square of the member count. | Split the fleet into several meshes with different label values, joined at the edge through Connectivity Link. |
 | The API server client CA is rewritten | An interrupted write can leave an empty bundle on a control plane node. | The flat API client issuer keeps the bundle stable. The policy refuses to write an empty bundle. |
@@ -361,12 +366,21 @@ Confirmed in upstream source, release 1.28:
 - The `rustls` WebPKI verifier that `ztunnel` uses rejects chains with URI name constraints.
 - `istio-reader-clusterrole` grants read access to every Secret and ConfigMap in the cluster.
 
-Verified on one live cluster with Red Hat OpenShift Service Mesh 3.5.1:
+Verified on live clusters with Red Hat OpenShift Service Mesh 3.5.1:
 
 - A `ManagedClusterView` from a middle hub returns a ConfigMap from its managed cluster, with its
   data, in `status.result`.
-- A reader without Secrets access still delivers every endpoint of its cluster, while istiod reports
-  the cluster as `timeout` and logs a watch error every few seconds.
+- A reader without Secrets access leaves the cluster in `timeout`. After istiod restarts, the
+  ambient index holds none of that cluster's workloads, and every call stays local.
+- A reader role without cluster-wide ConfigMaps, `TokenReview`, `SubjectAccessReview` or
+  `serviceexports` creation, with Secrets, keeps both clusters `synced` and traffic flowing both
+  ways.
+- Traffic between clusters through an east-west gateway with port 15021 removed.
+- After a cluster restart, ambient pods that started again with the node kept the
+  `ambient.istio.io/redirection: enabled` annotation without redirection. Their traffic bypassed
+  `ztunnel` with no error, and the remote side rejected calls to them. The Istio CNI agent logged
+  `can't find netns for pod` at startup and did not retry. Restarting the workloads restored
+  redirection.
 - A Role limited by `resourceNames` to the `istio` ConfigMap satisfies the mesh watcher in istiod.
 - `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false` crashes istiod 1.31.4 when a remote cluster is
   added.
@@ -380,7 +394,6 @@ Not yet tested:
   entries read through `ManagedClusterView` objects.
 - `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false` on a Service Mesh release that carries the fix.
 - A cluster obtaining its intermediate from Vault directly.
-- Traffic between clusters through an east-west gateway with port 15021 removed.
 - `trafficDistribution: PreferClose` in ambient mode.
 - Connectivity Link delegation with client-certificate interconnection Secrets.
 - The `vault` mode end to end.
