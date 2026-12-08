@@ -1334,6 +1334,7 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (VLAN) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
+| `networking.interfaces.{id}` (MAC VLAN) | `nmstate-mac-vlan-{id}` | One per MAC VLAN |
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
 | routes + DNS + `ovnMappings` | `nmstate-network-config` | Combined |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host `nodeSelector` |
@@ -1342,7 +1343,10 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 
 | Property | Type | Required | Notes |
 |----------|------|----------|-------|
-| `type` | string | Yes | `bond`, `vlan`, or `ethernet` |
+| `type` | string | Yes | `bond`, `vlan`, `ethernet`, or `mac-vlan` |
+| `base` | string | VLAN, MAC VLAN | Parent interface |
+| `mode` | string | No | Bond mode (default `802.3ad`), or MAC VLAN mode (default `bridge`) |
+| `promiscuous` | bool | No | MAC VLAN only. Default `true` |
 | `name` | string | Yes | nmstate interface name (e.g., `bond0`) |
 | `state` | string | No | `up` (default), `down` |
 | `mtu` | int | No | maximum transmission unit size |

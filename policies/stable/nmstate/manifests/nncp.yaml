@@ -103,6 +103,12 @@ object-templates-raw: |
                 base-iface: {{hub $vlanBase hub}}
                 id: {{hub $vlanId hub}}
       {{hub- end hub}}
+      {{hub- if eq $ifaceType "mac-vlan" hub}}
+              mac-vlan:
+                base-iface: {{hub index $iface "base" | default "" hub}}
+                mode: {{hub index $iface "mode" | default "bridge" hub}}
+                promiscuous: {{hub ternary (index $iface "promiscuous") true (hasKey $iface "promiscuous") hub}}
+      {{hub- end hub}}
     {{hub- end hub}}
   {{hub- end hub}}
   {{hub- range $id, $bridge := $ovsBridges hub}}
@@ -315,6 +321,12 @@ object-templates-raw: |
               vlan:
                 base-iface: {{hub $vlanBase hub}}
                 id: {{hub $vlanId hub}}
+        {{hub- end hub}}
+        {{hub- if eq $ifaceType "mac-vlan" hub}}
+              mac-vlan:
+                base-iface: {{hub index $topoIface "base" | default "" hub}}
+                mode: {{hub index $topoIface "mode" | default "bridge" hub}}
+                promiscuous: {{hub ternary (index $topoIface "promiscuous") true (hasKey $topoIface "promiscuous") hub}}
         {{hub- end hub}}
       {{hub- end hub}}
       {{hub- end hub}}
