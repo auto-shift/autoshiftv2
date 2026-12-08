@@ -1,0 +1,55 @@
+# Objects policy-servicemesh-mc-member and policy-servicemesh-mc-pki look up. Low-entropy fake
+# values. The hub-bootstrap ClusterSecretStore they copy from is in eso-lookup-kinds.yaml.
+#
+# The roster lists every profile cluster the suite renders and one peer, so each profile passes the
+# membership check and the per-peer bindings and remote secrets render.
+---
+apiVersion: sailoperator.io/v1
+kind: Istio
+metadata:
+  name: default
+spec:
+  namespace: istio-system
+  profile: ambient
+---
+apiVersion: sailoperator.io/v1alpha1
+kind: ZTunnel
+metadata:
+  name: default
+spec:
+  namespace: ztunnel
+  profile: ambient
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mesh-roster
+  namespace: istio-system
+type: Opaque
+data:
+  # members.json: ["lint-cluster","lint-cluster-aws","lint-cluster-baremetal","lint-cluster-vmware","lint-cluster-vmware-static","lint-mesh-peer"]
+  members.json: WyJsaW50LWNsdXN0ZXIiLCJsaW50LWNsdXN0ZXItYXdzIiwibGludC1jbHVzdGVyLWJhcmVtZXRhbCIsImxpbnQtY2x1c3Rlci12bXdhcmUiLCJsaW50LWNsdXN0ZXItdm13YXJlLXN0YXRpYyIsImxpbnQtbWVzaC1wZWVyIl0=
+  # reader-ca.crt: a fake PEM block
+  reader-ca.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tClptRnJaUzF0WlhOb0xYSmxZV1JsY2kxallRPT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mesh-reader-ca
+  namespace: mesh-pki
+type: kubernetes.io/tls
+data:
+  # tls.crt: a fake PEM block
+  tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tClptRnJaUzF0WlhOb0xYSmxZV1JsY2kxallRPT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mesh-member-lint-mesh-peer
+  namespace: mesh-pki
+  labels:
+    autoshift.io/servicemesh-multicluster-member: 'true'
+type: Opaque
+data:
+  # clusterName: lint-mesh-peer
+  clusterName: bGludC1tZXNoLXBlZXI=

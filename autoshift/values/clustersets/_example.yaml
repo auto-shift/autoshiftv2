@@ -151,6 +151,27 @@ hubClusterSets:
             - '--dns01-recursive-nameservers=8.8.8.8:53,1.1.1.1:53'
             - '--dns01-recursive-nameservers-only'
       # =======================================================================
+      # Multi-cluster service mesh (DATA; the ENABLE switch is the servicemesh-multicluster
+      # label, whose value names the mesh). Inert until that label is set.
+      # =======================================================================
+      servicemesh-multicluster:
+        # One value for the whole mesh. Every member must set the same one: ztunnel rejects
+        # callers from any other trust domain. Changing it on a running mesh breaks every call.
+        trustDomain: 'cluster.local'
+        # Name of this cluster inside the mesh. Empty means the ManagedCluster name.
+        clusterName: ''
+        # Network of this cluster. Empty means clusterName. Clusters that can reach each other's
+        # pods directly may share one; otherwise traffic crosses through east-west gateways.
+        network: ''
+        pki:
+          # Only hubIssued is implemented: the hub issues each member's intermediate and reader
+          # certificate with cert-manager and delivers them through the External Secrets Operator.
+          mode: 'hubIssued'
+        eastWest:
+          # Address ranges allowed to reach the east-west gateway, as CIDRs. Empty leaves the
+          # load balancer open to its network; port 15021 is removed either way.
+          sourceRanges: []
+      # =======================================================================
       # Zero Trust Workload Identity Manager / SPIRE (DATA; the ENABLE flags are the
       # ztwim, ztwim-federation and ztwim-nested-role labels below). Every key is optional
       # for a standalone cluster -- nested SPIRE is the exception, noted below.
@@ -3107,6 +3128,12 @@ hubClusterSets:
       servicemesh3operator-source: redhat-operators
       servicemesh3operator-source-namespace: openshift-marketplace
       servicemesh3-ambient: 'false'                  # Enable Ambient mesh mode
+      # Multi-cluster mesh - policy: servicemesh-multicluster. The value NAMES the mesh: clusters
+      # with the same value form one ambient multi-primary, multi-network mesh, and a cluster with
+      # an empty value joins nothing. The hub that issues the mesh certificates carries the same
+      # value. Each member also needs servicemesh3-ambient, the External Secrets Operator hub
+      # bootstrap and apiserver-client-ca. Settings: config.servicemesh-multicluster.
+      servicemesh-multicluster: ''
 
       # =======================================================================
       # MetalLB

@@ -1,0 +1,23 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: placement-policy-servicemesh-mc-member
+  namespace: ${POLICY_NAMESPACE}
+spec:
+  # Every cluster whose mesh label is set. The value names the mesh, so it is matched with
+  # Exists rather than a fixed value.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: 'autoshift.io/servicemesh-multicluster'
+              operator: Exists
+            - key: 'autoshift.io/servicemesh-multicluster'
+              operator: NotIn
+              values:
+                - ''
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists

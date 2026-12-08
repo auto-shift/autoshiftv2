@@ -1,0 +1,51 @@
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: servicemesh-multicluster
+# Per-deployment scalars (${...}) are substituted by the repo-server CMP (envsubst/sed) BEFORE
+# `kustomize build` runs. They live here and in placement.yaml — never in manifests/, whose hub
+# templates contain `$vars` that substitution would clobber.
+#
+# Every manifest is object-templates-raw, so consolidateManifests is false and each file becomes
+# its own ConfigurationPolicy. That keeps a manifest that fails until its input exists, such as
+# the roster, from holding back the objects that produce that input.
+placementBindingDefaults:
+  name: binding-policy-servicemesh-multicluster
+policyDefaults:
+  namespace: ${POLICY_NAMESPACE}
+  # ${REMEDIATION} = inform when autoshift.dryRun, else enforce.
+  remediationAction: ${REMEDIATION}
+  severity: high
+  consolidateManifests: false
+  evaluationInterval:
+    compliant: ${EVAL_COMPLIANT}
+    noncompliant: ${EVAL_NONCOMPLIANT}
+  standards:
+    - NIST SP 800-53
+  categories:
+    - SC System and Communications Protection
+  controls:
+    - SC-8 Transmission Confidentiality and Integrity
+  placement:
+    placementPath: placement.yaml
+policies:
+  # Hub: the workload root, the API client CA, and per-member intermediates, reader certificates,
+  # roster entries and read access, for the mesh this hub belongs to.
+  - name: policy-servicemesh-mc-pki
+    placement:
+      placementPath: placement-servicemesh-mc-pki.yaml
+    manifests:
+      - path: manifests/pki
+  # Every member, the hub included: control plane, certificates from the hub, and peers.
+  # No dependency on the hub policy, which is placed on another cluster. Each manifest fails
+  # with a message naming what it waits for instead.
+  - name: policy-servicemesh-mc-member
+    manifests:
+      - path: manifests/member
+  - name: policy-servicemesh-mc-member-ready
+    remediationAction: inform
+    consolidateManifests: true
+    dependencies:
+      - name: policy-servicemesh-mc-member
+    manifests:
+      - path: test/member-ready.yaml

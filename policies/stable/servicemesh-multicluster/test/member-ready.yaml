@@ -1,0 +1,36 @@
+# inform: this cluster's mesh plumbing is working, not only present.
+#
+# The ExternalSecrets report Ready only once the hub has issued the certificate and the hub Role
+# lets this cluster read it, so a missing intermediate, a roster the hub has not published or a
+# hub-bootstrap client certificate the hub does not recognize all show up here, while
+# policy-servicemesh-mc-member reports Compliant because the ExternalSecret objects match. The
+# Gateway reports Programmed once its load balancer has an address.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cacerts
+  namespace: istio-system
+status:
+  conditions:
+    - type: Ready
+      status: 'True'
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mesh-roster
+  namespace: istio-system
+status:
+  conditions:
+    - type: Ready
+      status: 'True'
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: istio-eastwestgateway
+  namespace: istio-system
+status:
+  conditions:
+    - type: Programmed
+      status: 'True'

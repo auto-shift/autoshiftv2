@@ -1,0 +1,252 @@
+# Certificate authorities for one mesh, issued on the hub that is a member of it.
+#
+# Two separate roots in the namespace mesh-pki:
+#   mesh-root       the workload root. It signs one intermediate per member, which the member's
+#                   istiod reads from its cacerts Secret and uses to sign workload certificates.
+#   mesh-reader-ca  the API client root. It signs one short-lived client certificate per member,
+#                   which that member's istiod presents to every peer's API server. Every member
+#                   API server trusts it, and any CA an API server trusts can mint cluster-admin,
+#                   so it signs nothing else and its certificates carry no organization.
+#
+# Members are the managed clusters whose autoshift.io/servicemesh-multicluster label carries the
+# same value as this hub's. Each member reads its own Secrets here through the External Secrets
+# Operator, authenticated by its hub-bootstrap client certificate, and a Role scoped by
+# resourceNames lets it read its own intermediate and reader certificate, the roster and the
+# public entry of each member, and nothing else. The client certificate is found by the full
+# cluster name in its DNS SAN, because its name and CN can be truncated.
+#
+# A member is skipped, not failed, until it is ready to receive anything: until its ManagedCluster
+# reports an API URL and the External Secrets Operator policy has minted its client certificate.
+object-templates-raw: |
+  {{- $mesh := "{{hub index .ManagedClusterLabels "autoshift.io/servicemesh-multicluster" hub}}" }}
+  {{- $policyNs := "{{hub .PolicyMetadata.namespace hub}}" }}
+  {{- $ns := "mesh-pki" }}
+  {{- $members := list }}
+  {{- $seen := dict }}
+  {{- $trustDomain := "" }}
+  {{- $trustFrom := "" }}
+  {{- $clientCNs := dict }}
+  {{- range $c := (lookup "cert-manager.io/v1" "Certificate" "" "" "autoshift.io/hub-bootstrap-client-cert=hub-bootstrap").items }}
+  {{- range $san := ($c.spec.dnsNames | default list) }}
+  {{- $_ := set $clientCNs $san $c.spec.commonName }}
+  {{- end }}
+  {{- end }}
+  {{- $selector := (printf "autoshift.io/servicemesh-multicluster=%s" $mesh) }}
+  {{- range $mc := (lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "" $selector).items }}
+  {{- $mcName := $mc.metadata.name }}
+  {{- $rc := (lookup "v1" "ConfigMap" $policyNs (printf "%s.rendered-config" $mcName)) }}
+  {{- if not $rc.metadata }}
+  {{- fail (printf "servicemesh-mc-pki: ConfigMap %s/%s.rendered-config is missing, so the mesh settings of %s are unknown" $policyNs $mcName $mcName) }}
+  {{- end }}
+  {{- $cfg := (dig "servicemesh-multicluster" (dict) (index ($rc.data | default dict) "config" | default "" | fromYaml | default dict)) }}
+  {{- $mode := (index $cfg "pki" | default (dict) | dig "mode" "") }}
+  {{- if and $mode (ne $mode "hubIssued") }}
+  {{- fail (printf "servicemesh-mc-pki: %s sets config.servicemesh-multicluster.pki.mode to %s; only hubIssued is implemented" $mcName $mode) }}
+  {{- end }}
+  {{- $td := (index $cfg "trustDomain" | default "") }}
+  {{- if not $td }}
+  {{- fail (printf "servicemesh-mc-pki: %s has no config.servicemesh-multicluster.trustDomain; every member of mesh %s must set the same one" $mcName $mesh) }}
+  {{- end }}
+  {{- if not $trustDomain }}
+  {{- $trustDomain = $td }}
+  {{- $trustFrom = $mcName }}
+  {{- else if ne $td $trustDomain }}
+  {{- fail (printf "servicemesh-mc-pki: %s sets trustDomain %s but %s sets %s; an ambient mesh has exactly one trust domain" $mcName $td $trustFrom $trustDomain) }}
+  {{- end }}
+  {{- $clusterName := (index $cfg "clusterName" | default $mcName) }}
+  {{- if hasKey $seen $clusterName }}
+  {{- fail (printf "servicemesh-mc-pki: %s and %s both use the mesh cluster name %s" $mcName (index $seen $clusterName) $clusterName) }}
+  {{- end }}
+  {{- $_ := set $seen $clusterName $mcName }}
+  {{- $network := (index $cfg "network" | default $clusterName) }}
+  {{- $api := (first ($mc.spec.managedClusterClientConfigs | default (list)) | default (dict)) }}
+  {{- $clientCN := (index $clientCNs $mcName | default "") }}
+  {{- if and (index $api "url" | default "") (index $api "caBundle" | default "") $clientCN }}
+  {{- $members = append $members (dict "clusterName" $clusterName "network" $network "url" $api.url "caBundle" $api.caBundle "clientCN" $clientCN) }}
+  {{- end }}
+  {{- end }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {{ $ns }}
+        labels:
+          autoshift.io/servicemesh-multicluster: '{{ $mesh }}'
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Issuer
+      metadata:
+        name: mesh-selfsigned
+        namespace: {{ $ns }}
+      spec:
+        selfSigned: {}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: mesh-root
+        namespace: {{ $ns }}
+      spec:
+        isCA: true
+        commonName: 'AutoShift mesh root {{ $mesh }}'
+        subject:
+          organizations:
+            - AutoShift
+        secretName: mesh-root
+        duration: 87600h
+        renewBefore: 720h
+        privateKey:
+          algorithm: RSA
+          size: 4096
+        issuerRef:
+          kind: Issuer
+          name: mesh-selfsigned
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Issuer
+      metadata:
+        name: mesh-root
+        namespace: {{ $ns }}
+      spec:
+        ca:
+          secretName: mesh-root
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: mesh-reader-ca
+        namespace: {{ $ns }}
+      spec:
+        isCA: true
+        commonName: 'AutoShift mesh API client CA {{ $mesh }}'
+        secretName: mesh-reader-ca
+        duration: 87600h
+        renewBefore: 720h
+        privateKey:
+          algorithm: ECDSA
+          size: 256
+        issuerRef:
+          kind: Issuer
+          name: mesh-selfsigned
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Issuer
+      metadata:
+        name: mesh-reader-ca
+        namespace: {{ $ns }}
+      spec:
+        ca:
+          secretName: mesh-reader-ca
+  {{- $memberSecrets := list "mesh-roster" }}
+  {{- range $m := $members }}
+  {{- $memberSecrets = append $memberSecrets (printf "mesh-member-%s" $m.clusterName) }}
+  {{- end }}
+  {{- range $m := $members }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: mesh-ca-{{ $m.clusterName }}
+        namespace: {{ $ns }}
+      spec:
+        isCA: true
+        commonName: 'AutoShift mesh intermediate {{ $m.clusterName }}'
+        subject:
+          organizations:
+            - AutoShift
+          localities:
+            - '{{ $m.clusterName }}'
+        secretName: mesh-ca-{{ $m.clusterName }}
+        duration: 168h
+        renewBefore: 72h
+        privateKey:
+          algorithm: RSA
+          size: 4096
+          rotationPolicy: Always
+        usages:
+          - cert sign
+          - crl sign
+          - digital signature
+        issuerRef:
+          kind: Issuer
+          name: mesh-root
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: mesh-reader-{{ $m.clusterName }}
+        namespace: {{ $ns }}
+      spec:
+        commonName: 'istio-reader.{{ $m.clusterName }}.autoshift.io'
+        secretName: mesh-reader-{{ $m.clusterName }}
+        duration: 72h
+        renewBefore: 24h
+        privateKey:
+          algorithm: ECDSA
+          size: 256
+          rotationPolicy: Always
+        usages:
+          - client auth
+          - digital signature
+        issuerRef:
+          kind: Issuer
+          name: mesh-reader-ca
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: mesh-member-{{ $m.clusterName }}
+        namespace: {{ $ns }}
+        labels:
+          autoshift.io/servicemesh-multicluster-member: 'true'
+      type: Opaque
+      data:
+        clusterName: {{ $m.clusterName | b64enc }}
+        network: {{ $m.network | b64enc }}
+        server: {{ $m.url | b64enc }}
+        ca.crt: {{ $m.caBundle }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: mesh-member-{{ $m.clusterName }}
+        namespace: {{ $ns }}
+      rules:
+        - apiGroups:
+            - ''
+          resources:
+            - secrets
+          verbs:
+            - get
+          resourceNames:
+            - mesh-ca-{{ $m.clusterName }}
+            - mesh-reader-{{ $m.clusterName }}
+            {{- range $name := $memberSecrets }}
+            - {{ $name }}
+            {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: mesh-member-{{ $m.clusterName }}
+        namespace: {{ $ns }}
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: mesh-member-{{ $m.clusterName }}
+      subjects:
+        - apiGroup: rbac.authorization.k8s.io
+          kind: User
+          name: {{ $m.clientCN }}
+  {{- end }}

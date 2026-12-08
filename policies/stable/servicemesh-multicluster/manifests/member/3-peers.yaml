@@ -1,0 +1,234 @@
+# Connects this cluster to every peer in the roster, in both directions:
+#
+#   inbound   the API client CA becomes a source for policy-apiserver-client-ca, so this API server
+#             trusts peer reader certificates, and each peer's reader identity is bound to
+#             autoshift-mesh-reader, which grants only what remote discovery reads.
+#   outbound  one remote secret per peer: a kubeconfig built by the External Secrets Operator from
+#             this cluster's own reader certificate and the peer's address and CA. It is rebuilt
+#             whenever the reader certificate renews, so no token is ever involved.
+#
+# autoshift-mesh-reader still grants Secrets. In Red Hat OpenShift Service Mesh 3.5.1, istiod does
+# not finish syncing a remote cluster it cannot read Secrets on, and in ambient mode it then
+# publishes none of that cluster's workloads. The setting that removes the need,
+# PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false, crashes istiod there. Drop Secrets from the role
+# once a Service Mesh release carries the upstream fix.
+#
+# Peers are never removed here: a shorter roster leaves existing bindings and remote secrets in
+# place, so a partial read cannot cut a cluster off. Fails until mesh-roster has synced from the hub.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- $cfg := (dig "servicemesh-multicluster" (dict) ($raw | fromYaml | default dict)) hub}}
+  {{- $clusterName := "{{hub index $cfg "clusterName" | default .ManagedClusterName hub}}" }}
+  {{- $roster := (lookup "v1" "Secret" "istio-system" "mesh-roster") }}
+  {{- $rosterData := ($roster.data | default dict) }}
+  {{- if not (and (index $rosterData "members.json") (index $rosterData "reader-ca.crt")) }}
+  {{- fail "servicemesh-mc-member: Secret istio-system/mesh-roster has not synced from the hub yet; check ExternalSecret mesh-roster and policy-servicemesh-mc-pki on the hub" }}
+  {{- end }}
+  {{- $members := (index $rosterData "members.json" | b64dec | fromJson) }}
+  {{- if not (has $clusterName $members) }}
+  {{- fail (printf "servicemesh-mc-member: the hub roster does not list %s yet; the hub admits a member once its ManagedCluster reports an API URL and its hub-bootstrap client certificate exists" $clusterName) }}
+  {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: autoshift-mesh-reader-ca
+        namespace: openshift-config
+        labels:
+          autoshift.io/client-ca-source: 'true'
+      data:
+        ca-bundle.crt: |
+          {{ index $rosterData "reader-ca.crt" | b64dec | autoindent }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: autoshift-mesh-reader
+      rules:
+        - apiGroups:
+            - config.istio.io
+            - security.istio.io
+            - networking.istio.io
+            - telemetry.istio.io
+            - extensions.istio.io
+          resources:
+            - '*'
+          verbs:
+            - get
+            - list
+            - watch
+        - apiGroups:
+            - ''
+          resources:
+            - endpoints
+            - pods
+            - services
+            - nodes
+            - namespaces
+            - secrets
+          verbs:
+            - get
+            - list
+            - watch
+        - apiGroups:
+            - discovery.k8s.io
+          resources:
+            - endpointslices
+          verbs:
+            - get
+            - list
+            - watch
+        - apiGroups:
+            - apps
+          resources:
+            - replicasets
+          verbs:
+            - get
+            - list
+            - watch
+        - apiGroups:
+            - gateway.networking.k8s.io
+          resources:
+            - gateways
+          verbs:
+            - get
+            - list
+            - watch
+        - apiGroups:
+            - apiextensions.k8s.io
+          resources:
+            - customresourcedefinitions
+          verbs:
+            - get
+            - list
+            - watch
+        - apiGroups:
+            - multicluster.x-k8s.io
+          resources:
+            - serviceimports
+          verbs:
+            - get
+            - list
+            - watch
+        - apiGroups:
+            - security.openshift.io
+          resources:
+            - securitycontextconstraints
+          verbs:
+            - get
+            - list
+            - watch
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: autoshift-mesh-reader-istio-configmap
+        namespace: istio-system
+      rules:
+        - apiGroups:
+            - ''
+          resources:
+            - configmaps
+          resourceNames:
+            - istio
+          verbs:
+            - get
+            - list
+            - watch
+  {{- range $peer := $members }}
+  {{- if ne $peer $clusterName }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: autoshift-mesh-reader-{{ $peer }}
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: autoshift-mesh-reader
+      subjects:
+        - apiGroup: rbac.authorization.k8s.io
+          kind: User
+          name: istio-reader.{{ $peer }}.autoshift.io
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: autoshift-mesh-reader-{{ $peer }}
+        namespace: istio-system
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: autoshift-mesh-reader-istio-configmap
+      subjects:
+        - apiGroup: rbac.authorization.k8s.io
+          kind: User
+          name: istio-reader.{{ $peer }}.autoshift.io
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata:
+        name: istio-remote-secret-{{ $peer }}
+        namespace: istio-system
+      spec:
+        refreshInterval: 15m
+        secretStoreRef:
+          kind: ClusterSecretStore
+          name: hub-bootstrap-mesh
+        target:
+          name: istio-remote-secret-{{ $peer }}
+          creationPolicy: Owner
+          deletionPolicy: Retain
+          template:
+            engineVersion: v2
+            mergePolicy: Replace
+            metadata:
+              labels:
+                istio/multiCluster: 'true'
+              annotations:
+                networking.istio.io/cluster: '{{ $peer }}'
+            data:
+              {{ $peer }}: |
+                apiVersion: v1
+                kind: Config
+                clusters:
+                  - name: {{ $peer }}
+                    cluster:
+                      server: {{ "{{ .server }}" }}
+                      certificate-authority-data: {{ "{{ .ca | b64enc }}" }}
+                users:
+                  - name: istio-reader
+                    user:
+                      client-certificate-data: {{ "{{ .crt | b64enc }}" }}
+                      client-key-data: {{ "{{ .key | b64enc }}" }}
+                contexts:
+                  - name: {{ $peer }}
+                    context:
+                      cluster: {{ $peer }}
+                      user: istio-reader
+                current-context: {{ $peer }}
+        data:
+          - secretKey: crt
+            remoteRef:
+              key: mesh-reader-{{ $clusterName }}
+              property: tls.crt
+          - secretKey: key
+            remoteRef:
+              key: mesh-reader-{{ $clusterName }}
+              property: tls.key
+          - secretKey: server
+            remoteRef:
+              key: mesh-member-{{ $peer }}
+              property: server
+          - secretKey: ca
+            remoteRef:
+              key: mesh-member-{{ $peer }}
+              property: ca.crt
+  {{- end }}
+  {{- end }}

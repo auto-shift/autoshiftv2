@@ -1,0 +1,27 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: placement-policy-servicemesh-mc-pki
+  namespace: ${POLICY_NAMESPACE}
+spec:
+  # A hub that is itself a member of a mesh. It issues the certificate authorities for every
+  # managed cluster that carries the same mesh label value, and nothing for any other mesh.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: 'autoshift.io/cluster-type'
+              operator: In
+              values:
+                - 'hub'
+            - key: 'autoshift.io/servicemesh-multicluster'
+              operator: Exists
+            - key: 'autoshift.io/servicemesh-multicluster'
+              operator: NotIn
+              values:
+                - ''
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists

@@ -1,0 +1,116 @@
+# Joins this cluster's ambient control plane to the mesh named by its
+# autoshift.io/servicemesh-multicluster label.
+#
+# The Istio and ZTunnel resources belong to policy-servicemesh3-ambient. This policy merges only
+# the multi-cluster keys into them, with musthave, so neither policy undoes the other. It fails
+# rather than create either resource, because a partial Istio resource would install a broken
+# control plane.
+#
+# AUTO_RELOAD_PLUGIN_CERTS lets istiod pick up a renewed cluster intermediate from cacerts in
+# place. The east-west gateway accepts only HBONE on 15008: port 15021 is removed from its Service,
+# and config.servicemesh-multicluster.eastWest.sourceRanges limits who can reach it.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- $cfg := (dig "servicemesh-multicluster" (dict) ($raw | fromYaml | default dict)) hub}}
+  {{- $mesh := "{{hub index .ManagedClusterLabels "autoshift.io/servicemesh-multicluster" hub}}" }}
+  {{- $clusterName := "{{hub index $cfg "clusterName" | default .ManagedClusterName hub}}" }}
+  {{- $network := "{{hub index $cfg "network" | default "" hub}}" }}
+  {{- $trustDomain := "{{hub index $cfg "trustDomain" | default "" hub}}" }}
+  {{- $sourceRanges := ({{hub dig "eastWest" "sourceRanges" (list) $cfg | toJson | quote hub}} | fromJson) }}
+  {{- if not $network }}
+  {{- $network = $clusterName }}
+  {{- end }}
+  {{- if not $trustDomain }}
+  {{- fail (printf "servicemesh-mc-member: config.servicemesh-multicluster.trustDomain is not set; every member of mesh %s must set the same one" $mesh) }}
+  {{- end }}
+  {{- if not (lookup "sailoperator.io/v1" "Istio" "" "default").metadata }}
+  {{- fail "servicemesh-mc-member: Istio default does not exist; enable autoshift.io/servicemesh3-ambient on this cluster first" }}
+  {{- end }}
+  {{- if not (lookup "sailoperator.io/v1alpha1" "ZTunnel" "" "default").metadata }}
+  {{- fail "servicemesh-mc-member: ZTunnel default does not exist; enable autoshift.io/servicemesh3-ambient on this cluster first" }}
+  {{- end }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: sailoperator.io/v1
+      kind: Istio
+      metadata:
+        name: default
+      spec:
+        values:
+          global:
+            meshID: '{{ $mesh }}'
+            network: '{{ $network }}'
+            multiCluster:
+              clusterName: '{{ $clusterName }}'
+          meshConfig:
+            trustDomain: '{{ $trustDomain }}'
+          pilot:
+            env:
+              AMBIENT_ENABLE_MULTI_NETWORK: 'true'
+              AUTO_RELOAD_PLUGIN_CERTS: 'true'
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: sailoperator.io/v1alpha1
+      kind: ZTunnel
+      metadata:
+        name: default
+      spec:
+        values:
+          ztunnel:
+            network: '{{ $network }}'
+            multiCluster:
+              clusterName: '{{ $clusterName }}'
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: istio-system
+        labels:
+          topology.istio.io/network: '{{ $network }}'
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eastwest-gateway-options
+        namespace: istio-system
+      data:
+        service: |
+          spec:
+            {{- if $sourceRanges }}
+            loadBalancerSourceRanges:
+              {{- range $r := $sourceRanges }}
+              - '{{ $r }}'
+              {{- end }}
+            {{- end }}
+            ports:
+              - port: 15021
+                $patch: delete
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata:
+        name: istio-eastwestgateway
+        namespace: istio-system
+        labels:
+          topology.istio.io/network: '{{ $network }}'
+      spec:
+        gatewayClassName: istio-east-west
+        infrastructure:
+          parametersRef:
+            group: ''
+            kind: ConfigMap
+            name: eastwest-gateway-options
+        listeners:
+          - name: mesh
+            port: 15008
+            protocol: HBONE
+            allowedRoutes:
+              namespaces:
+                from: Same
+            tls:
+              mode: Terminate
+              options:
+                gateway.istio.io/tls-terminate-mode: ISTIO_MUTUAL

@@ -87,10 +87,9 @@ managedClusterSets:
     labels:
       servicemesh-multicluster: 'fleet-a'
     config:
-      servicemesh:
-        multicluster:
-          network: ''
-          trustDomain: 'fleet-a.mesh'
+      servicemesh-multicluster:
+        network: ''
+        trustDomain: 'fleet-a.mesh'
 ```
 
 - **One label joins a cluster.** The role label is needed only on a middle hub.
@@ -360,6 +359,10 @@ use it through `spec.conditions`, which is how the mesh store is limited to `ist
 
 ## Status and test plan
 
+The [`servicemesh-multicluster` policy](../policies/stable/servicemesh-multicluster/README.md)
+implements the single-hub design in `hubIssued` mode. The tree, the `vault` and `istioCSR` modes and
+Connectivity Link are design only.
+
 Verified on two live Red Hat OpenShift 4.22 clusters with Red Hat OpenShift Service Mesh 3.5:
 
 - Ambient multi-primary, multi-network traffic between the clusters through east-west gateways.
@@ -402,6 +405,8 @@ Verified on live clusters with Red Hat OpenShift Service Mesh 3.5.1:
 
 Not yet tested:
 
+- The `servicemesh-multicluster` policy end to end on live clusters. Every object it creates matches
+  an object verified by hand, but the policy itself has not run.
 - A third level: a cluster under a middle hub, with its certificates relayed two hops and its roster
   entries read through `ManagedClusterView` objects.
 - `PILOT_ENABLE_REMOTE_CREDENTIALS_CONTROLLER=false` on a Service Mesh release that carries the fix.

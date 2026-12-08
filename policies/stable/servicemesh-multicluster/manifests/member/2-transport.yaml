@@ -1,0 +1,110 @@
+# Brings this cluster's own certificates from the hub, through the External Secrets Operator.
+#
+# hub-bootstrap-mesh is a ClusterSecretStore that reads the hub namespace mesh-pki with the same
+# client certificate and hub address as the hub-bootstrap store the External Secrets Operator
+# policy creates. It is created here instead of through config.eso.hubBootstrap.additionalReadStores
+# because that option grants every member read access to the whole namespace, which would expose
+# every member's intermediate key. On the hub, a Role scoped by resourceNames lets this cluster
+# read only its own intermediate, its own reader certificate and the roster.
+#
+# cacerts is the Secret istiod reads its intermediate from. mesh-roster lists the peers and carries
+# the API client CA, and is consumed by peers.yaml.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- $cfg := (dig "servicemesh-multicluster" (dict) ($raw | fromYaml | default dict)) hub}}
+  {{- $clusterName := "{{hub index $cfg "clusterName" | default .ManagedClusterName hub}}" }}
+  {{- $boot := (lookup "external-secrets.io/v1" "ClusterSecretStore" "" "hub-bootstrap") }}
+  {{- $k := (dig "spec" "provider" "kubernetes" dict ($boot | default dict)) }}
+  {{- $url := (dig "server" "url" "" $k) }}
+  {{- $ca := (dig "server" "caProvider" dict $k) }}
+  {{- $cert := (dig "auth" "cert" "clientCert" dict $k) }}
+  {{- $key := (dig "auth" "cert" "clientKey" dict $k) }}
+  {{- if not (and $url (index $ca "name") (index $cert "name") (index $key "name")) }}
+  {{- fail "servicemesh-mc-member: ClusterSecretStore hub-bootstrap is missing or does not use client certificate authentication; enable the External Secrets Operator hub bootstrap on this cluster" }}
+  {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: hub-bootstrap-mesh
+      spec:
+        conditions:
+          - namespaces:
+              - istio-system
+        provider:
+          kubernetes:
+            remoteNamespace: mesh-pki
+            server:
+              url: '{{ $url }}'
+              caProvider:
+                type: '{{ index $ca "type" }}'
+                name: '{{ index $ca "name" }}'
+                namespace: '{{ index $ca "namespace" }}'
+                key: '{{ index $ca "key" }}'
+            auth:
+              cert:
+                clientCert:
+                  name: '{{ index $cert "name" }}'
+                  namespace: '{{ index $cert "namespace" }}'
+                  key: '{{ index $cert "key" }}'
+                clientKey:
+                  name: '{{ index $key "name" }}'
+                  namespace: '{{ index $key "namespace" }}'
+                  key: '{{ index $key "key" }}'
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata:
+        name: cacerts
+        namespace: istio-system
+      spec:
+        refreshInterval: 1h
+        secretStoreRef:
+          kind: ClusterSecretStore
+          name: hub-bootstrap-mesh
+        target:
+          name: cacerts
+          creationPolicy: Owner
+          deletionPolicy: Retain
+          template:
+            engineVersion: v2
+            mergePolicy: Replace
+            data:
+              ca-cert.pem: '{{ "{{ .crt }}" }}'
+              ca-key.pem: '{{ "{{ .key }}" }}'
+              root-cert.pem: '{{ "{{ .root }}" }}'
+              cert-chain.pem: '{{ "{{ .crt | trim }}{{ \"\\n\" }}{{ .root }}" }}'
+        data:
+          - secretKey: crt
+            remoteRef:
+              key: mesh-ca-{{ $clusterName }}
+              property: tls.crt
+          - secretKey: key
+            remoteRef:
+              key: mesh-ca-{{ $clusterName }}
+              property: tls.key
+          - secretKey: root
+            remoteRef:
+              key: mesh-ca-{{ $clusterName }}
+              property: ca.crt
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata:
+        name: mesh-roster
+        namespace: istio-system
+      spec:
+        refreshInterval: 5m
+        secretStoreRef:
+          kind: ClusterSecretStore
+          name: hub-bootstrap-mesh
+        target:
+          name: mesh-roster
+          creationPolicy: Owner
+          deletionPolicy: Retain
+        dataFrom:
+          - extract:
+              key: mesh-roster

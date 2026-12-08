@@ -1,0 +1,28 @@
+# The roster every member reads to find its peers: the mesh cluster name of each member that
+# authorities.yaml has admitted, plus the API client CA every member's API server must trust.
+# Both are public. Each member reads it through its own Role in mesh-pki.
+#
+# A separate ConfigurationPolicy from the authorities, because it fails until cert-manager has
+# issued mesh-reader-ca, and that failure must not hold back the objects that issue it.
+object-templates-raw: |
+  {{- $ns := "mesh-pki" }}
+  {{- $readerCA := (lookup "v1" "Secret" $ns "mesh-reader-ca") }}
+  {{- $caPem := (index ($readerCA.data | default dict) "tls.crt" | default "") }}
+  {{- if not $caPem }}
+  {{- fail "servicemesh-mc-pki: Secret mesh-pki/mesh-reader-ca has no tls.crt yet; cert-manager has not issued the API client CA" }}
+  {{- end }}
+  {{- $names := list }}
+  {{- range $s := (lookup "v1" "Secret" $ns "" "autoshift.io/servicemesh-multicluster-member=true").items }}
+  {{- $names = append $names (index $s.data "clusterName" | b64dec) }}
+  {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: mesh-roster
+        namespace: {{ $ns }}
+      type: Opaque
+      data:
+        members.json: {{ $names | sortAlpha | toJson | b64enc }}
+        reader-ca.crt: {{ $caPem }}

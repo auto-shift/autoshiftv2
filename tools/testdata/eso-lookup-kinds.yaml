@@ -51,6 +51,8 @@ spec:
   scope: Namespaced
 ---
 # Registers external-secrets.io/v1 so the store-drift and auth-ExternalSecret lookups resolve.
+# Carries the server and client certificate fields policy-servicemesh-mc-member copies into its
+# own hub-bootstrap-mesh store.
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
 metadata:
@@ -59,6 +61,23 @@ spec:
   provider:
     kubernetes:
       remoteNamespace: policies-autoshift
+      server:
+        url: https://api.lint-hub.example.com:6443
+        caProvider:
+          type: ConfigMap
+          name: hub-bootstrap-hub-ca
+          namespace: external-secrets-operator
+          key: ca.crt
+      auth:
+        cert:
+          clientCert:
+            name: hub-bootstrap-client
+            namespace: external-secrets-operator
+            key: tls.crt
+          clientKey:
+            name: hub-bootstrap-client
+            namespace: external-secrets-operator
+            key: tls.key
 ---
 apiVersion: external-secrets.io/v1
 kind: SecretStore
