@@ -1,0 +1,144 @@
+object-templates-raw: |
+  #Indentation Anchor
+  ##### DERIVE (on the hub): per-cluster mode + issuer config from rendered config #####
+  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
+  {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
+  {{hub- $autoshiftProvisioned := (dig "externalCertAuthority" "autoshiftProvisioned" true $hubBootstrap) hub}}
+  {{hub- $cmPolCompliant := "" hub}}
+  {{hub- if and (ne $mode "selfSigned") $autoshiftProvisioned hub}}
+    {{hub- $cmPol := (lookup "policy.open-cluster-management.io/v1" "Policy" "${POLICY_NAMESPACE}" "policy-cert-manager-operator-install") hub}}
+    {{hub- range $st := (dig "status" "status" (list) $cmPol) hub}}
+      {{hub- if eq (dig "clustername" "" $st) $.ManagedClusterName hub}}{{hub- $cmPolCompliant = (dig "compliant" "" $st) hub}}{{hub- end hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $spokeIssuer := (dig "externalCertAuthority" "certIssuer" (dict) $hubBootstrap) hub}}
+  {{hub- $issuerName := (index $spokeIssuer "name" | default "") hub}}
+  {{hub- $issuerKind := (index $spokeIssuer "kind" | default "ClusterIssuer") hub}}
+  {{hub- $issuerGroup := (index $spokeIssuer "group" | default "cert-manager.io") hub}}
+  ##### BRIDGE to the runtime (consumer) side — bools cross as the strings "true"/"false" #####
+  {{- $mode := `{{hub $mode hub}}` }}
+  {{- $autoshiftProvisioned := `{{hub $autoshiftProvisioned hub}}` }}
+  {{- $cmPolCompliant := `{{hub $cmPolCompliant hub}}` }}
+  {{- $issuerName := `{{hub $issuerName hub}}` }}
+  {{- $issuerKind := `{{hub $issuerKind hub}}` }}
+  {{- $issuerGroup := `{{hub $issuerGroup hub}}` }}
+  ##### ACT (on the consumer): COLLECT every readiness problem for the desired mode into $errors, #####
+  ##### then surface them ONCE at the end via the status ConfigMap — one apply shows all issues, no #####
+  ##### fail-next loop. $errors empty -> emit nothing -> Compliant. cert-manager is required only #####
+  ##### when an EXTERNAL mode is active here (not out-of-band); a selfSigned consumer mints nothing. #####
+  {{- $external := (ne $mode "selfSigned") }}
+  {{- $errors := list }}
+  {{- if $external }}
+    ##### cert-manager readiness source depends on autoshiftProvisioned: #####
+    ##### true  -> the autoshift cert-manager POLICY being Compliant for THIS cluster IS the proof #####
+    #####          cert-manager is installed + healthy, so we do NOT read the operator CSV — the ESO #####
+    #####          config never needs to know the cert-manager operator namespace. #####
+    ##### false -> out-of-band PKI: no autoshift policy to lean on, so fall back to reading the operator #####
+    #####          CSV (phase=Succeeded) directly. Name carries a version suffix (cert-manager-operator. #####
+    #####          vX.Y.Z) so match by prefix; zero matches is ALSO not-ready. #####
+    {{- if eq $autoshiftProvisioned "true" }}
+      {{- if ne $cmPolCompliant "Compliant" }}
+        {{- $errors = append $errors (printf "[spoke] autoshift cert-manager policy %q is not Compliant for this cluster (status=%q) — set config.eso.hubBootstrap.externalCertAuthority.autoshiftProvisioned=false if cert-manager is provisioned out-of-band, or ensure the policy exists and the hub-template SA can read Policies" "policy-cert-manager-operator-install" $cmPolCompliant) }}
+      {{- end }}
+    {{- else }}
+      {{- $csvReady := false }}
+      {{- range $csv := ((lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "cert-manager-operator" "").items | default list) }}
+        {{- if and (hasPrefix "cert-manager-operator" $csv.metadata.name) (eq (dig "status" "phase" "" $csv) "Succeeded") }}
+          {{- $csvReady = true }}
+        {{- end }}
+      {{- end }}
+      {{- if not $csvReady }}
+        {{- $errors = append $errors (printf "[spoke] cert-manager-operator CSV in namespace %q is not phase=Succeeded (mode %q needs cert-manager to mint the client cert)" "cert-manager-operator" $mode) }}
+      {{- end }}
+    {{- end }}
+    ##### Each dependent lookup is guarded by an else-if on its precondition so a missing input #####
+    ##### records an error instead of erroring out the template. The issuer/serving-cert checks run only #####
+    ##### when autoshiftProvisioned (out-of-band PKI is trusted, not introspected). #####
+    {{- if and (eq $mode "externalCA") (eq $autoshiftProvisioned "true") }}
+      ##### externalCA: the spoke ClusterIssuer/Issuer that boot-store mints the client cert with #####
+      ##### must be Ready. Gating on the ISSUER (not the not-yet-minted ESO cert) avoids a deadlock #####
+      ##### where boot-store waits on this gate while the gate waits on boot-store's own cert. #####
+      {{- if eq $issuerName "" }}
+        {{- $errors = append $errors "[spoke] externalCA mode but externalCertAuthority.certIssuer.name is unset — cannot verify the issuer the spoke mints its client cert with" }}
+      {{- else if ne $issuerName "" }}
+        ##### ClusterIssuer is cluster-scoped (namespace ""); Issuer lives in the ESO namespace #####
+        ##### where boot-store creates the Certificate. #####
+        {{- $issuerNs := "" }}
+        {{- if ne $issuerKind "ClusterIssuer" }}{{- $issuerNs = "external-secrets-operator" }}{{- end }}
+        {{- $issuer := (lookup (printf "%s/v1" $issuerGroup) $issuerKind $issuerNs $issuerName) }}
+        {{- if not $issuer }}
+          {{- $errors = append $errors (printf "[spoke] %s %q not found (group %s) — the externalCA spoke issuer is not provisioned yet" $issuerKind $issuerName $issuerGroup) }}
+        {{- else if $issuer }}
+          {{- $issuerReady := false }}
+          {{- range $c := (dig "status" "conditions" (list) $issuer) }}
+            {{- if and (eq (dig "type" "" $c) "Ready") (eq (dig "status" "" $c) "True") }}
+              {{- $issuerReady = true }}
+            {{- end }}
+          {{- end }}
+          {{- if not $issuerReady }}
+            {{- $errors = append $errors (printf "[spoke] %s %q is not Ready (status.conditions[type=Ready] != True) — the spoke cannot mint a client cert against it" $issuerKind $issuerName) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- else if and (eq $mode "externalCAReuseServingCert") (eq $autoshiftProvisioned "true") }}
+      ##### reuse: the apiserver serving cert (signed by the external CA) is the client cert. #####
+      ##### Discover the serving Secret the SAME way boot-store does (APIServer namedCertificates, #####
+      ##### host match then first-entry fallback) and assert it exists and carries tls.crt. #####
+      {{- $namedCerts := (dig "spec" "servingCerts" "namedCertificates" (list) ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) }}
+      {{- if not $namedCerts }}
+        {{- $errors = append $errors "[spoke] APIServer/cluster has no spec.servingCerts.namedCertificates — no external serving cert to reuse yet" }}
+      {{- else if $namedCerts }}
+        {{- $apiHost := (index (splitList ":" (replace "https://" "" (fromClusterClaim "apiserverurl.openshift.io"))) 0) }}
+        {{- $servingSecretName := "" }}
+        {{- range $nc := $namedCerts }}
+          {{- if and (eq $servingSecretName "") (has $apiHost ((index $nc "names") | default list)) }}
+            {{- $servingSecretName = (dig "servingCertificate" "name" "" $nc) }}
+          {{- end }}
+        {{- end }}
+        {{- if eq $servingSecretName "" }}{{- $servingSecretName = (dig "servingCertificate" "name" "" (index $namedCerts 0)) }}{{- end }}
+        {{- if eq $servingSecretName "" }}
+          {{- $errors = append $errors "[spoke] could not resolve servingCertificate.name from APIServer/cluster namedCertificates" }}
+        {{- else if ne $servingSecretName "" }}
+          {{- $servingSecret := (lookup "v1" "Secret" "openshift-config" $servingSecretName) }}
+          {{- if eq (dig "data" "tls.crt" "" ($servingSecret | default dict)) "" }}
+            {{- $errors = append $errors (printf "[spoke] apiserver serving cert Secret openshift-config/%q is missing or has no tls.crt — the external-CA serving cert is not materialized yet" $servingSecretName) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  ##### SURFACE results as DATA (no fail): the status-report block below emits, AS RUNTIME #####
+  ##### conditionals on $errors, the status ConfigMap (full list) when anything was collected, #####
+  ##### and mustnothave's it when $errors is empty so the signal self-heals. The companion #####
+  ##### inform gate CP below turns that ConfigMap's presence into this Policy's compliance. #####
+  {{- if $errors }}
+  ##### PRECONDITION REPORT (replaces fail): full detail in a ConfigMap. ACM emits its own compliance #####
+  ##### Events, so this carries the DETAIL only; the inform gate CP turns its presence into NonCompliant. #####
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-readiness-spoke-status
+        namespace: open-cluster-management-agent-addon
+        labels:
+          autoshift.io/eso-boot-status: "true"
+          autoshift.io/eso-boot-policy: eso-boot-readiness-spoke
+      data:
+        policy: eso-boot-readiness-spoke
+        errorCount: {{ $errors | len | quote }}
+        errors: |
+          {{- range $e := $errors }}
+          - {{ $e }}
+          {{- end }}
+  {{- else }}
+  ##### No precondition errors: clear any stale status ConfigMap so the signal self-heals. #####
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-readiness-spoke-status
+        namespace: open-cluster-management-agent-addon
+  {{- end }}

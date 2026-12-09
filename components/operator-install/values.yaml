@@ -16,6 +16,8 @@ subscription:
   source: redhat-operators
   sourceNamespace: openshift-marketplace
   startingCSV: ""
-  config: {}                   # optional Subscription spec.config (e.g. {env: [{name: FOO, value: "bar"}]}); omitted -> not rendered
+  # config is intentionally NOT defaulted so callers may omit it. Map form is the usual
+  # path (ztwim-style env literals / FAR trustClusterCA). String form (folded scalar +
+  # toRawJson|toLiteral) is also supported by the chart for advanced cases.
 # versions is intentionally NOT defaulted: it may be a list (hardcoded) OR a string (an ACM template
 # that resolves to a list). A default would force a type and break the kustomize value merge.

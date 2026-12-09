@@ -1,0 +1,122 @@
+object-templates-raw: |
+  #Indentation Anchor
+  ##### DERIVE (hub): the grant list for THIS hub — its rendered-config override when present, #####
+  ##### else the chart-baked default (JSON-inlined at Helm render; JSON is valid template input). #####
+  {{hub- $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub- $baked := (`{"rbac": [{"name":"eso-boot-policy-reader","rules":[{"apiGroups":["policy.open-cluster-management.io"],"resources":["policies"],"verbs":["get","list","watch"]}],"scope":"namespaced","serviceAccount":{"name":"autoshift-policy-service-account"}}]}` | fromJson) hub}}
+  ##### The fan-out namespace the bootstrap store reads. Created here so it exists before any #####
+  ##### credential is published into it. Skipped when it IS the policy namespace (that one is #####
+  ##### owned by policy-foundation) so this stays a no-op on the historical default. #####
+  {{hub- $sharedNs := (dig "eso" "hubBootstrap" "sharedNamespace" "eso-shared" $clusterConfig) hub}}
+  {{hub- if eq $sharedNs "" hub}}{{hub- $sharedNs = "${POLICY_NAMESPACE}" hub}}{{hub- end hub}}
+  {{hub- if ne $sharedNs "${POLICY_NAMESPACE}" hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {{hub $sharedNs hub}}
+        labels:
+          autoshift.io/createdByAutoshift: "true"
+          autoshift.io/eso-shared-namespace: "true"
+  {{hub- end hub}}
+  ##### Write-back namespace children PushSecret into. Empty disables. Skipped when it IS #####
+  ##### the policy namespace (owned by policy-foundation). #####
+  {{hub- $writebackNs := "eso-writeback" hub}}
+  {{hub- if hasKey (dig "eso" "hubBootstrap" (dict) $clusterConfig) "writebackNamespace" hub}}{{hub- $writebackNs = (printf "%v" (dig "eso" "hubBootstrap" "writebackNamespace" "" $clusterConfig)) hub}}{{hub- end hub}}
+  {{hub- if and (ne $writebackNs "") (ne $writebackNs "${POLICY_NAMESPACE}") hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {{hub $writebackNs hub}}
+        labels:
+          autoshift.io/createdByAutoshift: "true"
+          autoshift.io/eso-writeback-namespace: "true"
+  {{hub- end hub}}
+  ##### Optional additional read-store namespaces #####
+  ##### (hubBootstrap.additionalReadStores[].remoteNamespace). Skipped when empty, the #####
+  ##### policy namespace, or already created as shared/writeback. #####
+  {{hub- $seenExtraNs := dict hub}}
+  {{hub- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $clusterConfig) hub}}
+  {{hub- $es = ($es | default dict) hub}}
+  {{hub- $extraNs := (index $es "remoteNamespace" | default "") hub}}
+  {{hub- if and (ne $extraNs "") (ne $extraNs "${POLICY_NAMESPACE}") (ne $extraNs $sharedNs) (ne $extraNs $writebackNs) (not (hasKey $seenExtraNs $extraNs)) hub}}
+  {{hub- $_ := set $seenExtraNs $extraNs true hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {{hub $extraNs hub}}
+        labels:
+          autoshift.io/createdByAutoshift: "true"
+          autoshift.io/eso-additional-read-store-namespace: "true"
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $grants := (dig "eso" "bootPrereqs" "rbac" $baked.rbac $clusterConfig) hub}}
+  {{hub- range $grant := $grants hub}}
+  {{hub- $name := (dig "name" "" $grant) hub}}
+  {{hub- $saName := (dig "serviceAccount" "name" "" $grant) hub}}
+  {{hub- $saNamespace := (dig "serviceAccount" "namespace" "${POLICY_NAMESPACE}" $grant) hub}}
+  {{hub- $scope := (dig "scope" "namespaced" $grant) hub}}
+  {{hub- $rules := (dig "rules" (list) $grant) hub}}
+  ##### skip malformed grants (missing name or serviceAccount.name) rather than emit a half-formed object #####
+  {{hub- if and (ne $name "") (ne $saName "") hub}}
+  {{hub- if eq $scope "cluster" hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: {{hub $name hub}}
+      rules: {{hub $rules | toRawJson hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: {{hub $name hub}}
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: {{hub $name hub}}
+      subjects:
+        - kind: ServiceAccount
+          name: {{hub $saName hub}}
+          namespace: {{hub $saNamespace hub}}
+  {{hub- else if eq $scope "namespaced" hub}}
+  {{hub- range $ns := (dig "namespaces" (list "${POLICY_NAMESPACE}") $grant) hub}}
+  ##### Skip a grant namespace that does not exist on THIS cluster. The default is the #####
+  ##### rendering app's policy namespace, which must not be created on a managed hub. #####
+  {{- $grantNs := "{{hub $ns hub}}" }}
+  {{- if (lookup "v1" "Namespace" "" $grantNs) }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: {{hub $name hub}}
+        namespace: {{ $grantNs }}
+      rules: {{hub $rules | toRawJson hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: {{hub $name hub}}
+        namespace: {{ $grantNs }}
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: {{hub $name hub}}
+      subjects:
+        - kind: ServiceAccount
+          name: {{hub $saName hub}}
+          namespace: {{hub $saNamespace hub}}
+  {{- end }}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}

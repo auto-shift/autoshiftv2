@@ -18,6 +18,7 @@ and its managed clusters. Read [docs/architecture.md](docs/architecture.md) befo
 | `autoshift/values/clusters/` | Per-cluster overrides plus `_example*.yaml` reference files |
 | `policies/{stable,certified,community}/<name>/` | One policy per directory, auto-discovered |
 | `components/operator-install/` | Shared source-agnostic operator install interface |
+| `components/eso-secret/` | Shared ExternalSecret emitter for component-owned secrets |
 | `tools/` | Go module holding the policy validation suite |
 | `versions.yaml` | Every pinned version, what it derives from, and each file that must agree. `TestVersionPins` enforces it |
 

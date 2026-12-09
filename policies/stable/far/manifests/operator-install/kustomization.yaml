@@ -31,5 +31,26 @@ helmCharts:
           {{hub- $labelVer := (index .ManagedClusterLabels "autoshift.io/far-version" | default "") hub}}
           {{hub- $vers := (ternary $cfgVers (ternary (list) (list $labelVer) (empty $labelVer)) $isCfg) hub}}
           {{hub- (ternary (dig "startingCSV" "" $cfg) $labelVer $isCfg) hub}}
+        # trustClusterCA: mount the cluster CA bundle into the FAR operand and point
+        # REQUESTS_CA_BUNDLE / SSL_CERT_FILE at it so fence_redfish verifies BMC TLS.
+        # Map form (like ztwim): hub templates only in env values. Volume uses optional
+        # ConfigMap so the Subscription stays valid when trustClusterCA is false and
+        # far-trusted-ca is mustnothave. Enable the flag (and put the BMC CA in Proxy
+        # trustedCA) before dropping --ssl-insecure on templates.
+        config:
+          env:
+            - name: REQUESTS_CA_BUNDLE
+              value: '{{hub- $farCfg := dig "far" dict (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" | fromYaml) hub}}{{hub- if dig "trustClusterCA" false $farCfg hub}}/etc/far-ca/ca-bundle.crt{{hub- end hub}}'
+            - name: SSL_CERT_FILE
+              value: '{{hub- $farCfg := dig "far" dict (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" | fromYaml) hub}}{{hub- if dig "trustClusterCA" false $farCfg hub}}/etc/far-ca/ca-bundle.crt{{hub- end hub}}'
+          volumes:
+            - name: far-trusted-ca-vol
+              configMap:
+                name: far-trusted-ca
+                optional: true
+          volumeMounts:
+            - name: far-trusted-ca-vol
+              mountPath: /etc/far-ca
+              readOnly: true
       # versions reuses $vers set in startingCSV above (same policy, resolves after it).
       versions: '{{hub $vers | toRawJson | toLiteral hub}}'
