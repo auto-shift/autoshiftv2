@@ -1,0 +1,27 @@
+# Opt-in cluster CA bundle for fence_redfish TLS verification (config.far.trustClusterCA).
+# Empty ConfigMap + inject-trusted-cabundle; OpenShift fills data.ca-bundle.crt from the
+# cluster trust store (Proxy/cluster spec.trustedCA / user-ca-bundle). musthave without a
+# data: block so the injected cert is not wiped. When trustClusterCA is false, mustnothave
+# removes the ConfigMap.
+object-templates-raw: |
+  {{hub- $raw := fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" hub}}
+  {{hub- $far := dig "far" dict ($raw | fromYaml) hub}}
+  {{hub- if dig "trustClusterCA" false $far hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: far-trusted-ca
+        namespace: openshift-workload-availability
+        labels:
+          config.openshift.io/inject-trusted-cabundle: "true"
+  {{hub- else hub}}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: far-trusted-ca
+        namespace: openshift-workload-availability
+  {{hub- end hub}}

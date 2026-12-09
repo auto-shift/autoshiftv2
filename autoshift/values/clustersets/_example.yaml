@@ -1628,6 +1628,9 @@ hubClusterSets:
         #   - name: bmc-shared-creds
         #     # omit data/dataFrom to extract the whole Secret named `name` from the store
         #   - name: bmc-worker-0-creds
+        # trustClusterCA: mount cluster CA bundle into FAR (far-trusted-ca + REQUESTS_CA_BUNDLE).
+        # Requires BMC issuing CA already in Proxy/cluster trustedCA. When true, omit --ssl-insecure.
+        # trustClusterCA: true
         templates:
           # Redfish: per-node BMC hosts in nodeparameters.--ip
           - name: far-template-redfish

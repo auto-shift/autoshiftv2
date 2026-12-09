@@ -37,6 +37,8 @@ policies:
   - name: policy-far-operator-install
     manifests:
       - path: manifests/operator-install
+      # Opt-in: empty inject-trusted-cabundle ConfigMap for fence_redfish TLS (config.far.trustClusterCA).
+      - path: manifests/trusted-ca/far-trusted-ca.yaml
   - name: policy-far-secrets
     dependencies:
       - name: policy-far-operator-install

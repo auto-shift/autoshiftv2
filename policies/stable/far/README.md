@@ -15,8 +15,9 @@ Enable the policy with `far: 'true'` on the clusterset or cluster that should ru
 
 | You need | Where | Notes |
 |---|---|---|
-| Agent credentials | A Secret on each target cluster with `--username` / `--password` | `secretsMode=copy` copies from `sharedSecretNamespace` / `sourceSecretName` into `openshift-workload-availability`; `secretsMode=external` expects the same keys already there |
+| Agent credentials | A Secret on each target cluster with `--username` / `--password` | `secretsMode=copy` copies from `sharedSecretNamespace` / `sourceSecretName` into `openshift-workload-availability`; `secretsMode=external` expects the same keys already there; `secretsMode=eso` pulls through `hub-bootstrap-bmc` |
 | Agent parameters | `config.far.templates[].sharedparameters` and `nodeparameters` | Passed through to the FAR template; shape depends on the agent |
+| BMC TLS trust (optional) | Cluster `Proxy` trusted CA plus `config.far.trustClusterCA: true` | Lets `fence_redfish` verify BMC certificates without `--ssl-insecure` |
 | `far: 'true'` label | Clusterset or per-cluster values | Labels are defined in values only; never set `autoshift.io/*` on a `ManagedCluster` by hand |
 
 ## Enable on clusters
@@ -203,6 +204,7 @@ Use one template entry per agent configuration you need on the cluster. Agent fl
 | `secretsMode` | `copy` (default) copies FAR-shaped Secrets (`--username` / `--password`) from a source namespace; `external` expects those same keys already in `openshift-workload-availability`; `eso` has `policy-far-eso-secrets` emit ExternalSecrets from `config.far.secrets` (default store `hub-bootstrap-bmc`) |
 | `secretStoreRef` | Default `secretStoreRef` for `secretsMode: eso` (`name` / `kind`). Per-entry `storeRef` overrides it. Default name is `hub-bootstrap-bmc` (must match an `eso.hubBootstrap.additionalReadStores[].name`) |
 | `secrets` | ExternalSecret entries for `secretsMode: eso`. Always land in `openshift-workload-availability`. Same entry shape as `config.eso.secrets` (`name`, optional `data` / `dataFrom`, `refreshInterval`, `target`) |
+| `trustClusterCA` | When `true`, creates ConfigMap `far-trusted-ca` with `config.openshift.io/inject-trusted-cabundle: "true"` and sets `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` on the FAR Subscription to `/etc/far-ca/ca-bundle.crt` (volume mount is always declared with `optional: true`). Requires the BMC issuing CA (or verified BMC public certificate) to already be in the cluster trust store (`Proxy/cluster` `spec.trustedCA`). Leave `--ssl-insecure` unset on templates. Default `false` |
 | `agent` | Fence agent binary name (default `fence_redfish`) |
 | `sharedparameters` | Cluster-wide agent flags |
 | `nodeparameters` | Per-node agent flags; nested maps use Kubernetes `Node` names as keys |
@@ -242,7 +244,46 @@ templates:
       worker-0: eso-worker-0-creds
 ```
 
-### 3. Optional: auto-fill Redfish `--ip` from BareMetalHost
+### 3. Optional: trust BMC TLS without `--ssl-insecure`
+
+Redfish agents verify the BMC server certificate. When the BMC uses a private issuing CA (or a
+self-signed certificate), add that CA PEM to the cluster trust store, then enable
+`config.far.trustClusterCA`.
+
+1. Put the BMC issuing CA (public certificate only, never a private key) into the cluster
+   trusted CA bundle. Typical path: ConfigMap in `openshift-config` referenced by
+   `Proxy/cluster` `spec.trustedCA.name`. AutoShift does not manage that singleton for FAR;
+   coordinate with whatever already owns cluster proxy trust.
+2. Set `trustClusterCA: true` under `config.far`. `policy-far-operator-install` then creates
+   ConfigMap `far-trusted-ca` in `openshift-workload-availability` with
+   `config.openshift.io/inject-trusted-cabundle: "true"` (OpenShift fills `ca-bundle.crt`) and
+   sets `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` to `/etc/far-ca/ca-bundle.crt` on the FAR
+   Subscription. The volume mount is always declared with `optional: true` so install stays
+   valid when the flag is off.
+3. Remove `'--ssl-insecure': ''` from `sharedparameters` (and any per-node overrides). Keep TLS
+   verification enabled.
+4. Confirm the BMC certificate SAN covers the address FAR dials (IP in `--ip` or a DNS name).
+   After the FAR pod restarts with the mount, test `fence_redfish --action status` from that
+   pod before relying on remediation.
+
+```yaml
+config:
+  far:
+    trustClusterCA: true
+    templates:
+      - name: far-template-redfish
+        agent: fence_redfish
+        sharedparameters:
+          '--action': reboot
+          # Do not set --ssl-insecure when trustClusterCA is true.
+          '--systems-uri': '/redfish/v1/Systems/1'
+```
+
+This follows the Red Hat Workload Availability workaround of injecting the cluster CA bundle
+into the FAR operand. It is not a native FAR CA field. Turning `trustClusterCA` back to
+`false` clears the env paths and deletes `far-trusted-ca`.
+
+### 4. Optional: auto-fill Redfish `--ip` from BareMetalHost
 
 Set `autoNodeIPsFromBMH: true` when using an agent that needs per-node BMC hosts in
 `nodeparameters.--ip` and you want those values derived from `metal3.io/v1alpha1`
@@ -293,7 +334,7 @@ result does not skip the managed-cluster fallback, hub-discovered node names sta
 fallback completeness check, and a partial final result fails rather than omitting nodes
 from `--ip`. `--systems-uri` is filled only for nodes whose address includes a path.
 
-### 4. Activate remediation templates
+### 5. Activate remediation templates
 
 The FAR policy creates `FenceAgentsRemediationTemplate` objects. It does not create a remediation
 trigger. Without a trigger that references those templates, unhealthy nodes are not fenced
