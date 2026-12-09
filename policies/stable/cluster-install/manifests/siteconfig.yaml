@@ -571,6 +571,7 @@ object-templates-raw: |
             annotations:
               inspect.metal3.io: disabled
               bmac.agent-install.openshift.io/hostname: {{ $nodeHostname }}
+              bmac.agent-install.openshift.io/role: {{ index $host "role" | default "master" }}
             labels:
               infraenvs.agent-install.openshift.io: {{ $clusterName }}
           spec:
