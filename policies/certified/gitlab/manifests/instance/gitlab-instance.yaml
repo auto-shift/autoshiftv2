@@ -25,6 +25,11 @@ object-templates-raw: |
   {{- $redisStorageClass := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-redis-storage-class" | default "" hub}}" }}
   {{- $disconnected := "{{hub index .ManagedClusterLabels "autoshift.io/disconnected-mirror" | default "false" hub}}" }}
 
+  # config.gitlab.imageTagSuffix: appended to every GitLab image tag (for example -fips for GitLab's
+  # FIPS images on FIPS-mode clusters). A label cannot hold it: label values must start with a letter
+  # or digit.
+  {{- $imageTagSuffix := "{{hub (index (index (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) "gitlab" | default dict) "imageTagSuffix" | default "") hub}}" }}
+
   # Check if non-bundled services are ready by looking for their connection secrets
   # For managed mode: CNPG/Redis/NooBaa policies create these secrets
   # For external mode: user creates these secrets manually
@@ -104,12 +109,25 @@ object-templates-raw: |
             global:
               hosts:
                 domain: {{ $ingressDomain }}
+              # Chart 10.x (Operator 3.5) defaults to the Gateway API and turns Ingress off. OpenShift does
+              # not install the TCPRoute CRD the chart's Gateway API path needs, and without Ingress objects
+              # OpenShift creates no Routes. Keep the Ingress path, edge-terminated by the router, so no
+              # TLS Secret is needed (tls.enabled false: the Routes use the router's certificate).
+              gatewayApi:
+                enabled: false
               ingress:
+                enabled: true
                 annotations:
                   route.openshift.io/termination: edge
                 class: none
+                tls:
+                  enabled: false
               minio:
                 enabled: {{ eq $objStoreMode "bundled" }}
+          {{- if $imageTagSuffix }}
+              image:
+                tagSuffix: {{ $imageTagSuffix | quote }}
+          {{- end }}
           {{- if ne $objStoreMode "bundled" }}
               certificates:
                 customCAs:

@@ -5,15 +5,22 @@
 # host (StripProtocolFromJWTIssuer), so it must resolve under the cluster's *.apps wildcard. The
 # default is built from the cluster's own ingress domain.
 #
-# upstreamAuthority is OMITTED unless configured, which leaves SPIRE minting its own self-signed
-# root. It is also omitted on any cluster with a nested role, whatever config says: nesting supplies
-# its own upstream authority by patching the generated server.conf, and that patch REPLACES the
-# UpstreamAuthority block. Emitting a configured plugin here as well would leave the resource
-# claiming one authority while the running server used another. The CRD supports exactly two
-# plugins, certManager and vault. There is no aws_pca and no nested `spire` plugin, so neither can
-# be expressed here. Pointing certManager at the built-in
-# `autoshift-ca` ClusterIssuer chains this cluster's SPIRE CA under AutoShift's CA; note that
-# autoshift-ca is self-signed PER CLUSTER, so a shared fleet root additionally needs
+# upstreamAuthority DEFAULTS to the autoshift-ca ClusterIssuer whenever config.ztwim.upstreamAuthority
+# is not set and that issuer exists and is Ready. Without an upstream authority SPIRE mints its own
+# self-signed CA, valid for caValidity (24h), and a cluster that stays down longer than that comes
+# back with agents that no longer trust the server's new CA, so no workload gets an identity until
+# the agents' bundles are reset by hand. Under an upstream authority the agents trust the upstream
+# root, so a new CA minted after a long outage is trusted immediately.
+#
+# An explicit upstreamAuthority wins. An explicit empty one, `upstreamAuthority: {}`, keeps the
+# self-signed CA. A running server adopts a newly configured authority at its next CA rotation; its
+# datastore and trust domain are kept. CertificateRequests are created in the operator namespace.
+#
+# upstreamAuthority is always omitted on a cluster with a nested role, whatever config says: nesting
+# supplies its own upstream authority by patching the generated server.conf, and that patch REPLACES
+# the UpstreamAuthority block. Emitting a plugin here as well would leave the resource claiming one
+# authority while the running server used another. The CRD supports exactly two plugins, certManager
+# and vault. autoshift-ca is self-signed PER CLUSTER, so a shared fleet root additionally needs
 # config.certManager.ca.issuer set to a common signer. See the README.
 #
 # SCHEDULING AND RESOURCES. Requests are emitted, limits are not: requests are what keep the pod out
@@ -69,6 +76,7 @@ object-templates-raw: |
   {{hub- $ds := (index $cfg "datastore" | default dict) hub}}
   {{hub- $pers := (index $cfg "persistence" | default dict) hub}}
   {{hub- $ua := (index $cfg "upstreamAuthority" | default dict) hub}}
+  {{hub- $uaDefault := (and (not (hasKey $cfg "upstreamAuthority")) (eq (index .ManagedClusterLabels "autoshift.io/ztwim-nested-role" | default "") "")) hub}}
   {{hub- $nestedRole := (index .ManagedClusterLabels "autoshift.io/ztwim-nested-role" | default "") hub}}
   {{hub- $uaCertManager := (ternary dict (index $ua "certManager" | default dict) (ne $nestedRole "")) hub}}
   {{hub- $uaVault := (ternary dict (index $ua "vault" | default dict) (ne $nestedRole "")) hub}}
@@ -117,6 +125,13 @@ object-templates-raw: |
   {{- $live := (lookup "operator.openshift.io/v1alpha1" "SpireServer" "" "cluster") | default dict }}
   {{- $liveType := dig "spec" "datastore" "databaseType" "" $live }}
   {{- $wouldDowngrade := and (eq $liveType "postgres") (not $wantConn) (not $useExt) (not $usePg) }}
+  {{- $autoshiftCA := (lookup "cert-manager.io/v1" "ClusterIssuer" "" "autoshift-ca") | default dict }}
+  {{- $autoshiftCAReady := false }}
+  {{- range $c := (dig "status" "conditions" (list) $autoshiftCA) }}
+  {{- if and (eq (index $c "type") "Ready") (eq (index $c "status") "True") }}
+  {{- $autoshiftCAReady = true }}
+  {{- end }}
+  {{- end }}
   - complianceType: musthave
     # Several fields here are CEL-immutable: the bundle endpoint profile, the federation block and
     # every persistence setting. An update that touches one is rejected outright and the policy
@@ -187,6 +202,15 @@ object-templates-raw: |
         {{hub- else if $uaVault hub}}
         upstreamAuthority:
           vault: {{hub $uaVault | toRawJson | toLiteral hub}}
+        {{hub- else if $uaDefault hub}}
+        {{- if $autoshiftCAReady }}
+        upstreamAuthority:
+          certManager:
+            issuerName: autoshift-ca
+            issuerKind: ClusterIssuer
+            issuerGroup: cert-manager.io
+            namespace: zero-trust-workload-identity-manager
+        {{- end }}
         {{hub- end hub}}
         {{hub- if or $federatesWith $bundleEndpoint hub}}
         federation:

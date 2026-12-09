@@ -50,8 +50,9 @@ hubClusterSets:
       ztwim: 'true'
 ```
 
-Everything else has a working default. The trust domain becomes the cluster base domain and the
-SPIRE CA is self-signed, which is enough to start issuing SVIDs on a single cluster.
+Everything else has a working default. The trust domain becomes the cluster base domain, and the
+SPIRE CA is signed by the `autoshift-ca` ClusterIssuer when the cluster has one, or self-signed
+otherwise.
 
 ## Configuration
 
@@ -70,7 +71,7 @@ Every key is optional for a standalone cluster. Nested SPIRE is the exception: i
 | `datastore` | `sqlite3` | See the database note below. |
 | `datastore.external` | omitted | Points SPIRE at a database AutoShift does not run. Suppresses the CloudNativePG cluster. |
 | `datastore.tlsSecretName` | omitted | Client certificate authentication instead of a password. |
-| `upstreamAuthority` | omitted | Chains the SPIRE CA under an external authority. |
+| `upstreamAuthority` | `autoshift-ca` when it is Ready, otherwise none | Chains the SPIRE CA under an external authority. `{}` keeps a self-signed CA. |
 | `federatedTrustDomains` | empty | One `ClusterFederatedTrustDomain` per foreign domain. Requires the `ztwim-federation` label. |
 | `federation` | omitted | `SpireServer.spec.federation`: this server's own bundle endpoint and peers. Distinct from the row above. |
 | `federation.bundleEndpoint.profile` | `https_spiffe` | How peers authenticate this endpoint. Immutable once set. |
@@ -93,8 +94,10 @@ Every key is optional for a standalone cluster. Nested SPIRE is the exception: i
 
 ### Rooting the SPIRE CA in an upstream authority
 
-By default the SPIRE server mints its own self-signed root. To chain it under an existing authority,
-set `config.ztwim.upstreamAuthority`. The CRD supports exactly two plugins:
+On a cluster where the `autoshift-ca` ClusterIssuer exists and is Ready, the SPIRE CA is signed by
+it unless `config.ztwim.upstreamAuthority` says otherwise. `autoshift-ca` is the built-in issuer from
+the [`cert-manager`](../cert-manager/README.md) policy, which needs `cert-manager: 'true'` and
+`cert-manager-ca: 'true'` on the cluster. The default is equivalent to:
 
 ```yaml
 config:
@@ -103,12 +106,25 @@ config:
       certManager:
         issuerName: 'autoshift-ca'
         issuerKind: 'ClusterIssuer'
-        namespace: 'cert-manager'
+        issuerGroup: 'cert-manager.io'
+        namespace: 'zero-trust-workload-identity-manager'
 ```
 
-`autoshift-ca` is the built-in cert-manager issuer from the
-[`cert-manager`](../cert-manager/README.md) policy, so this needs `cert-manager: 'true'` and
-`cert-manager-ca: 'true'` on the same cluster.
+`namespace` is where SPIRE creates its CertificateRequests. Set `upstreamAuthority` to choose another
+issuer, or to `{}` to keep SPIRE's own self-signed CA. A nested role ignores this setting, because
+nesting supplies its own upstream authority.
+
+**Why the default matters: a cluster that is shut down.** A self-signed SPIRE CA lasts `caValidity`,
+24 hours by default. When a cluster stays down longer than that, the server mints a new self-signed
+root on startup, but every agent still trusts only the old one. Agents fail to attest with
+`x509: certificate signed by unknown authority`, and no workload gets an SVID until each agent's
+trust bundle is reset by hand. Under an upstream authority the agents trust the upstream root, so the
+CA minted after the outage is trusted immediately. cert-manager must be running before SPIRE can mint
+it, which it is after a normal cluster start.
+
+**Changing the authority on a running server.** The server keeps its current CA and moves to one
+signed by the new authority at its next rotation, within `caValidity`. The datastore and the trust
+domain are kept, and agents receive the new root in their bundle before it is used.
 
 > **This alone does not give you a shared fleet root.** `autoshift-ca` is self-signed **per
 > cluster**, so each cluster gets its own root and chaining to it only adds a layer. For one root

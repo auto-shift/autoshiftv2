@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-gen-ingress
+  namespace: bookinfo-demo
+  labels:
+    app: traffic-gen-ingress
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-gen-ingress
+  template:
+    metadata:
+      labels:
+        app: traffic-gen-ingress
+        istio.io/dataplane-mode: none
+    spec:
+      containers:
+        - name: curl
+          image: quay.io/curl/curl:8.23.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' "http://bookinfo-ingress-istio.bookinfo-demo/productpage" --connect-timeout 5)
+                echo "$(date +%H:%M:%S) ingress->productpage=$code"
+                sleep 5
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-gen-mesh-internal
+  namespace: bookinfo-demo
+  labels:
+    app: traffic-gen-mesh-internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-gen-mesh-internal
+  template:
+    metadata:
+      labels:
+        app: traffic-gen-mesh-internal
+    spec:
+      containers:
+        - name: curl
+          image: quay.io/curl/curl:8.23.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' "http://productpage.bookinfo-demo:9080/productpage" --connect-timeout 5)
+                echo "$(date +%H:%M:%S) mesh->productpage=$code"
+                sleep 5
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
