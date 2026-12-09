@@ -300,12 +300,15 @@ hubClusterSets:
         # CLUSTER, so this gives a chain, not a shared fleet root -- for that, also set
         # config.certManager.ca.issuer to a signer common to every cluster.
         # upstreamAuthority: EXACTLY ONE of certManager or vault may be set; the CRD rejects both.
+        # Unset, it defaults to the autoshift-ca ClusterIssuer when that issuer is Ready, so the
+        # agents trust a root that survives the cluster being down longer than caValidity.
+        # Set it to {} to keep SPIRE's own self-signed CA.
         # upstreamAuthority:
         #   certManager:
         #     issuerName: 'autoshift-ca'
         #     issuerKind: 'ClusterIssuer'
         #     issuerGroup: 'cert-manager.io'
-        #     namespace: 'cert-manager'
+        #     namespace: 'zero-trust-workload-identity-manager'
         # ---------------------------------------------------------------------------------
         #   publishEndpointRoute   'true' (default) publishes the bundle endpoint on the cluster's
         #                          default ingress, under the apps wildcard so it resolves and is
