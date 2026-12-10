@@ -4,13 +4,17 @@ metadata:
   name: placement-policy-aap
   namespace: ${POLICY_NAMESPACE}
 spec:
-  # No spec.clusterSets: selected via ManagedClusterSetBindings in this namespace + the predicate.
+  # The namespaced Operator install: aap on, aap-cluster-scoped not 'true'.
   predicates:
     - requiredClusterSelector:
         labelSelector:
           matchExpressions:
             - key: 'autoshift.io/aap'
               operator: In
+              values:
+                - 'true'
+            - key: 'autoshift.io/aap-cluster-scoped'
+              operator: NotIn
               values:
                 - 'true'
   tolerations:

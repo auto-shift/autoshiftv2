@@ -1,0 +1,24 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: placement-aap-cluster-scoped-install
+  namespace: ${POLICY_NAMESPACE}
+spec:
+  # The cluster-scoped Operator install: aap and aap-cluster-scoped both 'true'.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: 'autoshift.io/aap'
+              operator: In
+              values:
+                - 'true'
+            - key: 'autoshift.io/aap-cluster-scoped'
+              operator: In
+              values:
+                - 'true'
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists

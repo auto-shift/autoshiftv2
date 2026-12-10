@@ -2760,6 +2760,12 @@ hubClusterSets:
       aap-source: redhat-operators
       aap-source-namespace: openshift-marketplace
       aap-version: 'aap-operator.v2.7.0-0.1794269743'
+      # Install mode. 'true' installs the Operator cluster-scoped, watching every namespace, from the
+      # -cluster-scoped variant of aap-channel (stable-2.7 becomes stable-2.7-cluster-scoped).
+      aap-cluster-scoped: 'false'
+      # 'false' installs the Operator only, for platforms that create their own instance (such as
+      # OSAC); the instance, its readiness tests and the console link are not placed.
+      aap-instance: 'true'
       # Modes. Each also places a policy of its own. Instance settings live in config.aap.instance.
       aap-noobaa-s3-storage: 'false'         # 'true' creates a NooBaa bucket and backs Hub with it
       aap-custom-cabundle: 'false'           # 'true' injects the cluster CA bundle as user-ca-bundle

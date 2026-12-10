@@ -7,6 +7,29 @@ Labels in your clusterset values file (for example, `autoshift/values/clusterset
 * `aap: 'true'` → AutoShift deploys the policies and installs the operator and its controller.
 * `aap-noobaa-s3-storage: 'true'` → Creates an ODF NooBaa bucket in the AAP namespace and backs Hub content with it.
 * `aap-custom-cabundle: 'true'` → Injects the cluster CA bundle into AAP.
+* `aap-cluster-scoped: 'true'` → Installs the operator cluster-scoped. See [Install mode](#install-mode).
+* `aap-instance: 'false'` → Installs the operator only. See [Operator only](#operator-only).
+
+## Install mode
+
+By default the Operator is installed namespaced: its OperatorGroup targets
+`ansible-automation-platform`, and `policy-aap-operator-install` uses the channel in `aap-channel`.
+
+With `aap-cluster-scoped: 'true'`, `policy-aap-cluster-scoped-install` is placed instead. Its
+OperatorGroup has no target namespaces, so the Operator watches every namespace, and it uses the
+cluster-scoped variant of `aap-channel`: `stable-2.7` becomes `stable-2.7-cluster-scoped`, and a
+channel that already ends in `-cluster-scoped` is used as it is. Platforms that create
+`AnsibleAutomationPlatform` resources in their own namespaces, such as OSAC, need this mode. Choose the
+mode before the first install: the policies do not move a running Operator from one mode to the other.
+
+Everything that needs the Operator waits on `policy-aap-operator-ready`, an inform policy that reports
+the `AnsibleAutomationPlatform` resource type as established, so it works with either install.
+
+## Operator only
+
+With `aap-instance: 'false'`, only the Operator is installed. `policy-aap-instance`,
+`policy-aap-ready-test`, `policy-aap-hub-s3-test` and `policy-aap-consolelink` are not placed, so
+another owner can create the `AnsibleAutomationPlatform` resource.
 
 ## Configuring the instance
 
