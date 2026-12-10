@@ -34,7 +34,7 @@ Defaults for both `localVolumeSets` and `localVolumes` entries:
 ### When to use `localVolumes`
 
 A `LocalVolumeSet` claims every matching free disk. If some disks on a node must stay out of it,
-for example one NVMe per node kept for LVM Storage, and they're the same model and size as the
+for example one NVMe per node kept for LVM Storage, and they are the same model and size as the
 others, no `deviceInclusionSpec` can tell them apart. List the disks you want instead:
 
 ```yaml
@@ -52,7 +52,7 @@ config:
   `/dev/disk/by-id`. Kernel names such as `/dev/nvme0n1` can change between boots.
 - One entry applies to every node its `nodeSelector` matches. If the paths differ between nodes,
   use one entry per group of nodes, each with its own `nodeSelector`.
-- `devicePaths` is required. The policy fails with a message naming the entry if it's empty.
+- `devicePaths` is required. The policy fails with a message naming the entry if it is empty.
 - Setting `localVolumes` (or `localVolumeSets`) turns off the default `nvme-localvolumeset`.
 
 ## Verify
