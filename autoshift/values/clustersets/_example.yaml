@@ -1698,10 +1698,43 @@ hubClusterSets:
       #   versions:
       #     - 'node-maintenance-operator.vX.Y.Z'
       #   startingCSV: 'node-maintenance-operator.vX.Y.Z'
-      # odf:
+      odf:
       #   versions:
       #     - 'odf-operator.vX.Y.Z'
       #   startingCSV: 'odf-operator.vX.Y.Z'
+        # Ceph on Multus networks (bare metal). Data only: the odf-multus label switches it on, and
+        # without the label it is ignored. With the label, policy-odf-multus-networks creates one
+        # NetworkAttachmentDefinition per entry in openshift-storage, and the StorageCluster waits for
+        # them and selects them (spec.network.provider: multus). ODF supports macvlan with whereabouts,
+        # and recommends starting with the public network only. Every node also needs a host
+        # interface on the public network, the node shim: see the openshift-data-foundation README.
+        # Declared here (not commented out) so the validation suite renders the branch.
+        networks:
+          public:
+            name: 'public-net'                 # NAD name (default public-net / cluster-net)
+            type: 'macvlan'                    # macvlan (default, the only type ODF supports) | ipvlan | bridge
+            master: 'ens2f0'                   # parent interface, the same name on every node
+            mode: 'bridge'                     # macvlan default bridge; ipvlan default l2
+            mtu: 9000                          # optional
+            # ipam is copied into the CNI config as written; type defaults to whereabouts.
+            ipam:
+              range: '192.168.20.0/24'         # pod addresses on the public network
+              exclude:
+                - '192.168.20.0/27'            # node shim addresses and the gateway, kept out of the pod range
+              routes:
+                - dst: '192.168.20.0/27'       # required on public: pods reach the nodes' shims
+            addressRanges: ['192.168.20.0/24']  # optional: StorageCluster spec.network.addressRanges.public
+          cluster:                             # optional: OSD replication on its own network
+            master: 'ens2f1'
+            ipam:
+              range: '192.168.21.0/24'         # no routes: only OSDs attach, never the hosts
+            # A raw CNI config, as a map or a JSON string, replaces type/master/mode/mtu/ipam:
+            # config:
+            #   cniVersion: '0.3.1'
+            #   type: macvlan
+            #   master: ens2f1
+            #   mode: bridge
+            #   ipam: {type: whereabouts, range: '192.168.21.0/24'}
       #   # Config-driven StorageCluster — when set, replaces the entire label-driven
       #   # StorageCluster spec. When absent, the existing label-driven default applies.
       #   storageCluster:
@@ -2951,6 +2984,7 @@ hubClusterSets:
       odf-resource-profile: balanced         # 'lean', 'balanced', or 'performance'
       odf-default-storageclass: 'ocs-storagecluster-ceph-rbd'  # Sets as default StorageClass
       odf-csi-all-nodes: 'false'            # 'true' to run CSI plugins on all nodes (masters, infra, storage)
+      odf-multus: 'false'                   # 'true' to run Ceph on the Multus networks in config.odf.networks (bare metal)
       odf-channel: stable-4.22
       odf-source: redhat-operators
       odf-source-namespace: openshift-marketplace

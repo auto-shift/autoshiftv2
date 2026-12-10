@@ -1249,11 +1249,26 @@ Move each to the field shown.
 | `odf-resource-profile`            | string            | `balanced`                | `lean`: suitable for clusters with limited resources, `balanced`: suitable for most use cases, `performance`: suitable for clusters with high amount of resources |
 | `odf-default-storageclass`        | string            | `ocs-storagecluster-ceph-rbd` | Sets specified storage class as default and all others as non-default |
 | `odf-csi-all-nodes`              | bool              | `false`                   | `true` runs CSI plugins on all nodes (masters, infra, storage) allowing PVCs on non-storage nodes. `false` restricts CSI plugins to storage-labeled nodes only |
+| `odf-multus`                     | bool              | `false`                   | `true` runs Ceph on the Multus networks in `config.odf.networks`: their NetworkAttachmentDefinitions are created first, and the StorageCluster selects them. Bare metal. See [Multus networks](../policies/stable/openshift-data-foundation/README.md#multus-networks) |
 | `odf-channel`                     | string            | `stable-4.22`             |       |
 | `odf-version`                     | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `odf-source`                      | string            | `redhat-operators`        |       |
 | `odf-source-namespace`            | string            | `openshift-marketplace`   |       |
 | `odf-default-storageclass`        | string            | `ocs-storagecluster-ceph-rbd` | Sets specified storage class as default and all others as non-default |
+
+**Config block** (`config.odf.networks`, read only with `odf-multus: 'true'`): `public` and `cluster`, each optional, at least one required.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `name` | string | `public-net` / `cluster-net` | NetworkAttachmentDefinition name in `openshift-storage` |
+| `type` | string | `macvlan` | `macvlan`, `ipvlan` or `bridge`. ODF supports only `macvlan` without a support exception |
+| `master` | string | **(required for macvlan, ipvlan)** | Parent interface, the same name on every node |
+| `bridge` | string | **(required for bridge)** | Host Linux bridge |
+| `mode` | string | `bridge` (macvlan), `l2` (ipvlan) | CNI mode |
+| `mtu` | int | | CNI MTU |
+| `ipam` | map | **(required)** | Copied into the CNI config as written, with `type: whereabouts` when it has no type: `range`, `range_start`, `range_end`, `exclude`, `routes` |
+| `config` | map or string | | Raw CNI config. Replaces `type`, `master`, `bridge`, `mode`, `mtu` and `ipam` |
+| `addressRanges` | list | | CIDRs for StorageCluster `spec.network.addressRanges`, when Rook cannot detect them |
 
 ### OpenShift internal registry
 
@@ -1334,6 +1349,7 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (VLAN) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
+| `networking.interfaces.{id}` (MAC VLAN) | `nmstate-mac-vlan-{id}` | One per MAC VLAN |
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
 | routes + DNS + `ovnMappings` | `nmstate-network-config` | Combined |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host `nodeSelector` |
@@ -1342,7 +1358,10 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 
 | Property | Type | Required | Notes |
 |----------|------|----------|-------|
-| `type` | string | Yes | `bond`, `vlan`, or `ethernet` |
+| `type` | string | Yes | `bond`, `vlan`, `ethernet`, or `mac-vlan` |
+| `base` | string | VLAN, MAC VLAN | Parent interface |
+| `mode` | string | No | Bond mode (default `802.3ad`), or MAC VLAN mode (default `bridge`) |
+| `promiscuous` | bool | No | MAC VLAN only. Default `true` |
 | `name` | string | Yes | nmstate interface name (e.g., `bond0`) |
 | `state` | string | No | `up` (default), `down` |
 | `mtu` | int | No | maximum transmission unit size |

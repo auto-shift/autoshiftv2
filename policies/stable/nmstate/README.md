@@ -45,7 +45,7 @@ All networking configuration lives under `config.networking` in your values file
 
 ### Interface Topology
 
-`config.networking.interfaces` is a **map keyed by user-chosen ID**. Each interface has a `type` field: `bond`, `vlan`, or `ethernet`.
+`config.networking.interfaces` is a **map keyed by user-chosen ID**. Each interface has a `type` field: `bond`, `vlan`, `ethernet`, or `mac-vlan`.
 
 ```yaml
 config:
@@ -108,6 +108,26 @@ When `mac` is set on an interface, the generated NNCP includes `identifier: mac-
 ```
 
 The `name` field on MAC-identified interfaces is a logical name — nmstate uses it for internal reference (e.g., bond port lists, VLAN base interface) but matches the physical NIC by MAC.
+
+### MAC VLAN interfaces
+
+A `mac-vlan` interface is a host interface with its own MAC address on top of a parent (`base`).
+Its main use is the OpenShift Data Foundation node shim: on a Multus public network built with
+macvlan, the host cannot reach the Ceph pods through the parent interface, so each node gets a
+`mac-vlan` on the same parent with an address on that network. See
+[Multus networks](../openshift-data-foundation/README.md#multus-networks).
+
+```yaml
+    interfaces:
+      odf-public-shim:
+        type: mac-vlan
+        name: odf-pub-shim           # host interface name
+        base: eno8403                # parent interface (required)
+        mode: bridge                 # default: bridge (vepa, private, passthru, source)
+        promiscuous: true            # default: true
+        ipv4: static                 # per-host addresses in hosts.<name>.networking
+        ipv6: disabled
+```
 
 ### OVS Bridges
 
@@ -214,6 +234,7 @@ Each interface gets its own NNCP for fault isolation:
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (vlan) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
+| `networking.interfaces.{id}` (mac-vlan) | `nmstate-mac-vlan-{id}` | One per MAC VLAN |
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
 | routes + dns + ovnMappings | `nmstate-network-config` | Combined into one |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host with hostname nodeSelector |

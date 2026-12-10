@@ -437,6 +437,9 @@ object-templates-raw: |
               interfaces:
       {{- range $ifaceId, $topoIface := $netInterfaces }}
         {{- $ifaceType := (index $topoIface "type" | default "ethernet") }}
+        {{- /* mac-vlan interfaces are day-2 node shims, such as the ODF Multus public network shim,
+              created by the nmstate policy; the install-time network only needs host connectivity. */}}
+        {{- if ne $ifaceType "mac-vlan" }}
         {{- $ifaceName := (index $topoIface "name" | default "") }}
         {{- $ifaceState := (index $topoIface "state" | default "up") }}
         {{- $ifaceMtu := (index $topoIface "mtu" | default "") }}
@@ -534,6 +537,7 @@ object-templates-raw: |
                   vlan:
                     base-iface: {{ $vlanBase }}
                     id: {{ $vlanId }}
+        {{- end }}
         {{- end }}
       {{- end }}{{- $netRoutes := (index $networking "routes" | default dict) }}
       {{- $hostRoutes := (index $hostNet "routes" | default dict) }}

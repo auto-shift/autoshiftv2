@@ -1,0 +1,42 @@
+# ODF on a public Multus network only, with the StorageCluster spec written in full through
+# config.odf.storageCluster. Guards the merge: the passthrough's spec.network sets no selectors, so
+# the policy fills in provider multus and the public selector and keeps the rest of the user's
+# network block. cluster: null drops the cluster network that _example.yaml declares, which must
+# then leave no NAD and no cluster selector behind.
+clusters:
+  odf-multus-merge:
+    labels:
+      odf: 'true'
+      odf-multi-cloud-gateway: 'standard'
+      odf-multus: 'true'
+    config:
+      odf:
+        networks:
+          public:
+            name: 'storage-public'
+            master: 'eno8403'
+            ipam:
+              range: '10.10.30.0/24'
+              exclude:
+                - '10.10.30.0/26'
+              routes:
+                - dst: '10.10.30.0/26'
+          cluster: null
+        storageCluster:
+          monDataDirHostPath: /var/lib/rook
+          network:
+            connections:
+              encryption:
+                enabled: false
+          storageDeviceSets:
+            - name: ocs-deviceset
+              count: 1
+              replica: 3
+              dataPVCTemplate:
+                spec:
+                  storageClassName: local-nvme
+                  accessModes: [ReadWriteOnce]
+                  volumeMode: Block
+                  resources:
+                    requests:
+                      storage: 1
