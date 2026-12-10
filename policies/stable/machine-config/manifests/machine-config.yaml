@@ -1,0 +1,42 @@
+# MachineConfigs and Tuned profiles from config.machine-config, for node settings that no other
+# policy owns: turning chronyd off where phc2sys disciplines the clock, kernel module options, extra
+# sysctls on top of a PerformanceProfile, and so on.
+#   machineConfigs.<name>  MachineConfig <name>, labeled machineconfiguration.openshift.io/role:
+#                          <role> so it lands in that pool; spec passed through verbatim.
+#   tuned.<name>           Tuned <name> in openshift-cluster-node-tuning-operator; spec verbatim.
+# Both are mustonlyhave, so the objects match the values exactly. A MachineConfig change rolls the
+# pool's nodes (MCO drains and reboots them one at a time). pruneObjectBehavior is None: removing an
+# entry from the values leaves the object in place; delete it by hand when you mean to.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $mc := (index $cfg "machine-config" | default dict) hub}}
+  {{hub- range $name, $m := (index $mc "machineConfigs" | default dict) hub}}
+  {{hub- $role := (index ($m | default dict) "role" | default "") hub}}
+  {{hub- $spec := (index ($m | default dict) "spec" | default dict) hub}}
+  {{hub- if not $role hub}}{{hub fail (printf "machine-config: machineConfigs.%s needs a role (the MachineConfigPool, e.g. master or worker)" $name) hub}}{{hub- end hub}}
+  {{hub- if not $spec hub}}{{hub fail (printf "machine-config: machineConfigs.%s needs a spec" $name) hub}}{{hub- end hub}}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: machineconfiguration.openshift.io/v1
+      kind: MachineConfig
+      metadata:
+        name: {{hub $name hub}}
+        labels:
+          machineconfiguration.openshift.io/role: {{hub $role hub}}
+      spec:
+        {{hub $spec | toYaml | autoindent hub}}
+  {{hub- end hub}}
+  {{hub- range $name, $t := (index $mc "tuned" | default dict) hub}}
+  {{hub- if or (eq $name "default") (eq $name "rendered") hub}}{{hub fail (printf "machine-config: tuned.%s is owned by the Node Tuning Operator; pick another name" $name) hub}}{{hub- end hub}}
+  {{hub- $spec := (index ($t | default dict) "spec" | default dict) hub}}
+  {{hub- if not $spec hub}}{{hub fail (printf "machine-config: tuned.%s needs a spec (profile, recommend)" $name) hub}}{{hub- end hub}}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: tuned.openshift.io/v1
+      kind: Tuned
+      metadata:
+        name: {{hub $name hub}}
+        namespace: openshift-cluster-node-tuning-operator
+      spec:
+        {{hub $spec | toYaml | autoindent hub}}
+  {{hub- end hub}}

@@ -1,0 +1,17 @@
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-master-kvm-options
+  labels:
+    machineconfiguration.openshift.io/role: master
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+    storage:
+      files:
+        - path: /etc/modprobe.d/kvm-rt.conf
+          mode: 420
+          overwrite: true
+          contents:
+            source: data:,options%20kvm%20kvmclock_periodic_sync%3DN%0Aoptions%20kvm_intel%20ple_gap%3D0%0A

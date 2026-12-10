@@ -1915,6 +1915,42 @@ hubClusterSets:
           ols:
             logLevel: INFO
       # =======================================================================
+      # MachineConfigs and Tuned profiles (DATA; the ENABLE flag is the machine-config label)
+      # =======================================================================
+      # For node settings no other policy owns. machineConfigs.<name> becomes MachineConfig <name> in
+      # the <role> pool (a change rolls that pool's nodes); tuned.<name> becomes a Tuned in
+      # openshift-cluster-node-tuning-operator. Specs are verbatim. See
+      # policies/stable/machine-config/README.md.
+      machine-config:
+        machineConfigs:
+          99-master-chronyd-disable:          # e.g. where PTP's phc2sys owns the system clock
+            role: master
+            spec:
+              config:
+                ignition:
+                  version: 3.2.0
+                systemd:
+                  units:
+                    - name: chronyd.service
+                      enabled: false
+                      mask: true
+        tuned:
+          example-sysctl:
+            spec:
+              profile:
+                - name: example-sysctl
+                  data: |
+                    [main]
+                    summary=Extra sysctls
+                    include=openshift-node
+                    [sysctl]
+                    net.core.busy_poll=50
+              recommend:
+                - machineConfigLabels:
+                    machineconfiguration.openshift.io/role: worker
+                  priority: 25
+                  profile: example-sysctl
+      # =======================================================================
       # Workload Partitioning (CPU isolation via PerformanceProfile)
       # =======================================================================
       # Simple mode. For full mode (a performanceProfile spec passed through), see
@@ -3544,3 +3580,8 @@ hubClusterSets:
       # Red Hat's 'hosted' mode is refused by the chart: it disables the policy add-on for that hub,
       # so the hub of hubs could no longer configure it.
       global-hub-deploy-mode: ''
+
+      # =======================================================================
+      # Machine Config
+      # =======================================================================
+      machine-config: 'false'
