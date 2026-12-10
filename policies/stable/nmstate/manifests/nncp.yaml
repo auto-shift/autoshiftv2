@@ -104,8 +104,9 @@ object-templates-raw: |
                 id: {{hub $vlanId hub}}
       {{hub- end hub}}
       {{hub- if eq $ifaceType "mac-vlan" hub}}
+        {{hub- if not (index $iface "base") hub}}{{hub fail (printf "nmstate: mac-vlan interface %s has no base: set it to the parent interface the mac-vlan sits on" $ifaceName) hub}}{{hub- end hub}}
               mac-vlan:
-                base-iface: {{hub index $iface "base" | default "" hub}}
+                base-iface: {{hub index $iface "base" hub}}
                 mode: {{hub index $iface "mode" | default "bridge" hub}}
                 promiscuous: {{hub ternary (index $iface "promiscuous") true (hasKey $iface "promiscuous") hub}}
       {{hub- end hub}}
@@ -323,8 +324,9 @@ object-templates-raw: |
                 id: {{hub $vlanId hub}}
         {{hub- end hub}}
         {{hub- if eq $ifaceType "mac-vlan" hub}}
+          {{hub- if not (index $topoIface "base") hub}}{{hub fail (printf "nmstate: mac-vlan interface %s has no base: set it to the parent interface the mac-vlan sits on" $ifaceName) hub}}{{hub- end hub}}
               mac-vlan:
-                base-iface: {{hub index $topoIface "base" | default "" hub}}
+                base-iface: {{hub index $topoIface "base" hub}}
                 mode: {{hub index $topoIface "mode" | default "bridge" hub}}
                 promiscuous: {{hub ternary (index $topoIface "promiscuous") true (hasKey $topoIface "promiscuous") hub}}
         {{hub- end hub}}

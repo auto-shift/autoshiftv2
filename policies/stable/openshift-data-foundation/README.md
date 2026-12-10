@@ -1,7 +1,7 @@
 # openshift-data-foundation
 
 Installs Red Hat OpenShift Data Foundation (ODF) and creates its `StorageCluster`: full Ceph block,
-file and object storage, or the Multicloud Object Gateway alone in standalone mode. On bare metal,
+file and object storage, or the Multicloud Object Gateway alone (the standalone configuration). On bare metal,
 Ceph can run on dedicated Multus networks instead of the pod network.
 
 ## Policies
@@ -63,7 +63,7 @@ Set `odf-multus: 'true'` and describe the networks under `config.odf.networks`:
    requires the NADs before the `StorageCluster`. It sets `spec.network.provider: multus` and
    `spec.network.selectors` to `openshift-storage/<name>`.
 3. `policy-storage-cluster` is not placed on the cluster. A policy dependency cannot be
-   conditional, so the `StorageCluster` comes from one of two placements, as standalone mode does.
+   conditional, so the `StorageCluster` comes from one of two placements, as the standalone configuration does.
 
 The label switches Multus on and `config.odf.networks` holds the data. Without the label, the
 config is ignored, so the `StorageCluster` never selects NADs that no policy created. With the label

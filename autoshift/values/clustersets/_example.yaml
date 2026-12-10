@@ -1711,11 +1711,11 @@ hubClusterSets:
         # Declared here (not commented out) so the validation suite renders the branch.
         networks:
           public:
-            # name: 'public-net'               # NAD name (default public-net / cluster-net)
+            name: 'public-net'                 # NAD name (default public-net / cluster-net)
             type: 'macvlan'                    # macvlan (default, the only type ODF supports) | ipvlan | bridge
             master: 'ens2f0'                   # parent interface, the same name on every node
             mode: 'bridge'                     # macvlan default bridge; ipvlan default l2
-            # mtu: 9000
+            mtu: 9000                          # optional
             # ipam is copied into the CNI config as written; type defaults to whereabouts.
             ipam:
               range: '192.168.20.0/24'         # pod addresses on the public network
@@ -1723,7 +1723,7 @@ hubClusterSets:
                 - '192.168.20.0/27'            # node shim addresses and the gateway, kept out of the pod range
               routes:
                 - dst: '192.168.20.0/27'       # required on public: pods reach the nodes' shims
-            # addressRanges: ['192.168.20.0/24']  # optional: StorageCluster spec.network.addressRanges.public
+            addressRanges: ['192.168.20.0/24']  # optional: StorageCluster spec.network.addressRanges.public
           cluster:                             # optional: OSD replication on its own network
             master: 'ens2f1'
             ipam:
