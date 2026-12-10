@@ -1,0 +1,16 @@
+# Local Storage Operator claiming exact disks by path through config.localStorage.localVolumes,
+# with one identical disk per node left free for another consumer (for example LVM Storage).
+# Guards the LocalVolume branch of policy-local-volume-set and that the default
+# nvme-localvolumeset, which would claim the disk meant to stay free, is not rendered.
+hubClusterSets:
+  hub:
+    labels:
+      local-storage: 'true'
+    config:
+      localStorage:
+        localVolumes:
+          odf:
+            devicePaths:
+              - /dev/disk/by-path/pci-0000:01:00.0-nvme-1
+              - /dev/disk/by-path/pci-0000:02:00.0-nvme-1
+              - /dev/disk/by-path/pci-0000:03:00.0-nvme-1

@@ -1762,7 +1762,11 @@ hubClusterSets:
       #   deviceInclusionSpec → {deviceTypes: [disk], minSize: 200G}
       #   nodeSelector      → cluster.ocs.openshift.io/openshift-storage: Exists
       #   tolerations       → node.ocs.openshift.io/storage: NoSchedule
-      # When absent, a single default nvme-localvolumeset is created.
+      # localVolumes: LocalVolume CRs that claim exact disks by path, for when a size/model filter
+      # can't tell disks apart (e.g. one identical NVMe per node is kept for LVM Storage).
+      # devicePaths is required; the other keys default as for localVolumeSets.
+      # When neither localVolumeSets nor localVolumes is set, a single default
+      # nvme-localvolumeset is created.
       # =======================================================================
       # localStorage:
       #   localVolumeDiscovery:
@@ -1778,6 +1782,15 @@ hubClusterSets:
       #       deviceInclusionSpec:
       #         deviceTypes: [disk]
       #         deviceMechanicalProperties: [NonRotational]
+      #   localVolumes:
+      #     odf:                                   # -> LocalVolume odf-localvolume
+      #       storageClassName: nvme-storageclass  # what the default ODF StorageCluster consumes
+      #       volumeMode: Block
+      #       # fsType: xfs                        # only with volumeMode: Filesystem
+      #       devicePaths:                         # stable names only: by-path or by-id
+      #         - /dev/disk/by-path/pci-0000:01:00.0-nvme-1
+      #         - /dev/disk/by-path/pci-0000:02:00.0-nvme-1
+      #         - /dev/disk/by-path/pci-0000:03:00.0-nvme-1
       # =======================================================================
       # cluster-autoscaler: the ClusterAutoscaler and per-MachineSet MachineAutoscalers
       # (DATA; the ENABLE flag is the cluster-autoscaler label).
