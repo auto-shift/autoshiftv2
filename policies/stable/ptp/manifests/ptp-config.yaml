@@ -1,0 +1,34 @@
+# PTP configuration from config.ptp. Every key is optional:
+#   operatorConfig  PtpOperatorConfig/default spec (daemonNodeSelector, ptpEventConfig, ...), passed
+#                   through and applied musthave: the operator creates the object and fills in
+#                   defaults, so only the keys you set are enforced.
+#   ptpConfigs      One PtpConfig per entry, named after its key, spec passed through verbatim
+#                   (profile, recommend). mustonlyhave, so the PtpConfig matches the values exactly.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $ptp := (index $cfg "ptp" | default dict) hub}}
+  {{hub- $opCfg := (index $ptp "operatorConfig" | default dict) hub}}
+  {{hub- $ptpConfigs := (index $ptp "ptpConfigs" | default dict) hub}}
+  {{hub- if (gt (len (keys $opCfg)) 0) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: ptp.openshift.io/v1
+      kind: PtpOperatorConfig
+      metadata:
+        name: default
+        namespace: openshift-ptp
+      spec:
+        {{hub $opCfg | toYaml | autoindent hub}}
+  {{hub- end hub}}
+  {{hub- range $name, $spec := $ptpConfigs hub}}
+  {{hub- if not (index ($spec | default dict) "profile") hub}}{{hub fail (printf "ptp: config.ptp.ptpConfigs.%s needs a profile list" $name) hub}}{{hub- end hub}}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: ptp.openshift.io/v1
+      kind: PtpConfig
+      metadata:
+        name: {{hub $name hub}}
+        namespace: openshift-ptp
+      spec:
+        {{hub $spec | toYaml | autoindent hub}}
+  {{hub- end hub}}

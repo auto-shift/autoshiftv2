@@ -1,0 +1,27 @@
+apiVersion: ptp.openshift.io/v1
+kind: PtpConfig
+metadata:
+  name: boundary-clock
+  namespace: openshift-ptp
+spec:
+  profile:
+    - name: boundary-clock
+      ptp4lOpts: '-2'
+      phc2sysOpts: '-a -r -n 0'
+      ptpSchedulingPolicy: SCHED_FIFO
+      ptpSchedulingPriority: 10
+      ptp4lConf: |
+        [ens2f0]
+        masterOnly 0
+        [ens2f1]
+        masterOnly 1
+        [global]
+        domainNumber 0
+        delay_mechanism P2P
+        network_transport L2
+        boundary_clock_jbod 0
+  recommend:
+    - profile: boundary-clock
+      priority: 4
+      match:
+        - nodeLabel: example.com/ptp
