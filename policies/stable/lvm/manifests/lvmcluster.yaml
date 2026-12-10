@@ -1,20 +1,69 @@
-# Bare resource — PG wraps it into a ConfigurationPolicy. Hub-template values are quoted so the
-# manifest is valid YAML; the typed fields use toBool/toInt so ACM strips the quotes back to
-# their native YAML type (bool/int) after resolving.
-apiVersion: lvm.topolvm.io/v1alpha1
-kind: LVMCluster
-metadata:
-  name: lvmcluster
-  namespace: openshift-storage
-spec:
-  storage:
-    deviceClasses:
-      - default: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-default" | default "true" | toBool hub}}'
-        fstype: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-fstype" | default "xfs" hub}}'
-        name: vg1
-        thinPoolConfig:
-          chunkSizeCalculationPolicy: Static
-          metadataSizeCalculationPolicy: Host
-          sizePercent: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-size-percent" | default 90 | toInt hub}}'
-          name: thin-pool-1
-          overprovisionRatio: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-overprovision-ratio" | default 10 | toInt hub}}'
+# LVMCluster. Two modes:
+#   config mode: config.lvm.lvmCluster is set, and is passed through verbatim as the LVMCluster spec
+#     (device classes, deviceSelector paths, nodeSelector, tolerations, thin pool settings). Use it
+#     when LVM Storage must claim specific disks, for example next to ODF on the same nodes.
+#   label mode (default): one device class vg1 that claims every free disk, tuned by the lvm-* labels.
+# The rendered config is read with fromConfigMap, so a missing ConfigMap fails the policy instead of
+# silently falling back to label mode, whose vg1 would claim every free disk, including disks meant
+# for ODF. A cluster with no config still renders config: {} and gets label mode.
+#
+# Config mode is mustonlyhave: the spec holds only storage and tolerations, and both come from the
+# values, so an entry removed from the values (a toleration, say) is removed from the cluster.
+# musthave would keep it. Device classes are the exception: LVM Storage does not support removing
+# or renaming one, and doing so would orphan its volume group. So before anything is applied, a
+# device class on the live LVMCluster that the values do not declare fails the policy with a
+# migration message rather than being dropped. That covers moving a label-mode cluster, whose live
+# LVMCluster already has vg1, to config mode.
+#
+# The hub-template values in label mode are quoted so the manifest is valid YAML; the typed fields use
+# toBool/toInt so ACM strips the quotes back to their native YAML type (bool/int) after resolving.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "lvm: ConfigMap %s/%s.rendered-config has no config key, so the LVMCluster mode cannot be chosen" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $config := ($raw | fromYaml | default dict) hub}}
+  {{hub- $lvm := (index $config "lvm" | default dict) hub}}
+  {{hub- $lvmCluster := (index $lvm "lvmCluster" | default dict) hub}}
+  {{hub- if (gt (len (keys $lvmCluster)) 0) hub}}
+  {{hub- $names := list hub}}
+  {{hub- range $dc := (dig "storage" "deviceClasses" (list) $lvmCluster) hub}}
+  {{hub- $names = (append $names (index $dc "name")) hub}}
+  {{hub- end hub}}
+  {{- $want := (list{{hub range $n := $names hub}} {{hub $n | quote hub}}{{hub end hub}}) }}
+  {{- $live := (lookup "lvm.topolvm.io/v1alpha1" "LVMCluster" "openshift-storage" "lvmcluster") | default dict }}
+  {{- range $dc := (dig "spec" "storage" "deviceClasses" (list) $live) }}
+  {{- if not (has $dc.name $want) }}
+  {{- fail (printf "lvm: the live LVMCluster openshift-storage/lvmcluster has device class %s, which config.lvm.lvmCluster does not declare. LVM Storage cannot remove or rename a device class, so the policy will not drop it. Add %s to config.lvm.lvmCluster.storage.deviceClasses, or migrate by hand: move its workloads off, delete the LVMCluster, and wipe the disks, then let the policy recreate it. See the lvm policy README." $dc.name $dc.name) }}
+  {{- end }}
+  {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: lvm.topolvm.io/v1alpha1
+      kind: LVMCluster
+      metadata:
+        name: lvmcluster
+        namespace: openshift-storage
+      spec:
+        {{hub $lvmCluster | toYaml | autoindent hub}}
+  {{hub- else hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: lvm.topolvm.io/v1alpha1
+      kind: LVMCluster
+      metadata:
+        name: lvmcluster
+        namespace: openshift-storage
+      spec:
+        storage:
+          deviceClasses:
+            - default: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-default" | default "true" | toBool hub}}'
+              fstype: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-fstype" | default "xfs" hub}}'
+              name: vg1
+              thinPoolConfig:
+                chunkSizeCalculationPolicy: Static
+                metadataSizeCalculationPolicy: Host
+                sizePercent: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-size-percent" | default 90 | toInt hub}}'
+                name: thin-pool-1
+                overprovisionRatio: '{{hub index .ManagedClusterLabels "autoshift.io/lvm-overprovision-ratio" | default 10 | toInt hub}}'
+  {{hub- end hub}}
