@@ -353,7 +353,10 @@ object-templates-raw: |
                 base-iface: {{hub $vlanBase hub}}
                 id: {{hub $vlanId hub}}
         {{hub- end hub}}
-        {{hub- $ethtool := (index $hostOverride "ethtool" | default (index $topoIface "ethtool" | default dict)) hub}}
+        {{hub- $ethtool := (index $topoIface "ethtool" | default dict) hub}}
+        {{hub- if hasKey ($hostOverride | default dict) "ethtool" hub}}
+          {{hub- $ethtool = (index $hostOverride "ethtool" | default dict) hub}}
+        {{hub- end hub}}
         {{hub- if (gt (len (keys $ethtool)) 0) hub}}
               ethtool:
                 {{hub $ethtool | toYaml | autoindent hub}}

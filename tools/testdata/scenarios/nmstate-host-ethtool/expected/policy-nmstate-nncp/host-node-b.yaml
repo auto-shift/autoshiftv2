@@ -1,0 +1,15 @@
+# A host ethtool block replaces the topology block as a whole.
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: nmstate-host-node-b
+spec:
+  desiredState:
+    interfaces:
+      - name: ens2f0
+        type: ethernet
+        ethtool:
+          ring:
+            rx: 2048
+            tx: 2048
+          coalesce: null

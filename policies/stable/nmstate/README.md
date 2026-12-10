@@ -144,11 +144,11 @@ to through a `cnv-bridge` NetworkAttachmentDefinition. The bridge itself usually
 - `ports` entries are either an interface name or an nmstate port map (`name`, `vlan`,
   `stp-priority`, ...). Per-host `ports` overrides work as they do for bonds.
 - Linux bridges are left out of the install-time network that the `cluster-install` policy renders.
-  They're created on day 2 by this policy.
+  They are created on day 2 by this policy.
 
 ### ethtool settings
 
-Any interface can carry an `ethtool` block, passed through verbatim to nmstate. It's useful for ring
+Any interface can carry an `ethtool` block, passed through verbatim to nmstate. It is useful for ring
 buffer sizes and interrupt coalescing on NICs that carry latency-sensitive traffic:
 
 ```yaml
