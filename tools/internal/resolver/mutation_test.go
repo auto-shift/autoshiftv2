@@ -186,6 +186,22 @@ func TestPipeline_MutationSweep(t *testing.T) {
 			expectAbsentString:   "bridge-mappings",
 		},
 		{
+			// The merged profile carries networking.brEx from the ovs-bond example. An OVS
+			// bridge named br-ex there would take br-ex from the node, so the policy must fail.
+			name: "ovsBridges entry on br-ex with networking.brEx → policy resolution error",
+			mutateConfigs: func(cfg *ExampleConfigs) {
+				net := hubNetworking(cfg)
+				bridges, _ := net["ovsBridges"].(map[string]interface{})
+				if bridges == nil {
+					bridges = map[string]interface{}{}
+					net["ovsBridges"] = bridges
+				}
+				bridges["br-ex"] = map[string]interface{}{"name": "br-ex", "ports": []interface{}{"bond0"}}
+			},
+			expectAbsentInPolicy:  "stable/nmstate",
+			expectResolutionError: true,
+		},
+		{
 			name: "wrong route key (dest instead of destination) → empty destination",
 			mutateConfigs: func(cfg *ExampleConfigs) {
 				net := hubNetworking(cfg)

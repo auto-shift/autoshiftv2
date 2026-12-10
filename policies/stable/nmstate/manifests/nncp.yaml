@@ -10,6 +10,48 @@ object-templates-raw: |
   {{hub- $dns := (index $networking "dns" | default dict) hub}}
   {{hub- $ovsBridges := (index $networking "ovsBridges" | default dict) hub}}
   {{hub- $ovnMappings := (index $networking "ovnMappings" | default dict) hub}}
+  {{- /* networking.brEx (cluster-install) builds br-ex and br-phy over an OVS bond at first boot.
+         An interface or bridge here on those NICs or bridges takes them from the bond and cuts the
+         node off, so refuse it. The config is merged from global, clusterset and cluster values. */}}
+  {{hub- $brEx := (index $networking "brEx" | default dict) hub}}
+  {{hub- if $brEx hub}}
+    {{hub- $brOwned := dict "br-ex" "networking.brEx" "br-phy" "networking.brEx" hub}}
+    {{hub- range $p := (index $brEx "ports" | default list) hub}}
+      {{hub- $_ := set $brOwned (toString $p) "networking.brEx.ports" hub}}
+    {{hub- end hub}}
+    {{hub- range $h, $host := $hosts hub}}
+      {{hub- range $p := (dig "networking" "brEx" "ports" list $host) hub}}
+        {{hub- $_ := set $brOwned (toString $p) (printf "hosts.%s.networking.brEx.ports" $h) hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- $conflicts := list hub}}
+    {{hub- range $id, $iface := $interfaces hub}}
+      {{hub- range $u := (append (index $iface "ports" | default list) (index $iface "name" | default "")) hub}}
+        {{hub- if hasKey $brOwned (toString $u) hub}}
+          {{hub- $conflicts = append $conflicts (printf "networking.interfaces.%s uses %s, owned by %s" $id (toString $u) (index $brOwned (toString $u))) hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- range $h, $host := $hosts hub}}
+      {{hub- range $id, $o := (dig "networking" "interfaces" dict $host) hub}}
+        {{hub- range $u := (index $o "ports" | default list) hub}}
+          {{hub- if hasKey $brOwned (toString $u) hub}}
+            {{hub- $conflicts = append $conflicts (printf "hosts.%s.networking.interfaces.%s uses %s, owned by %s" $h $id (toString $u) (index $brOwned (toString $u))) hub}}
+          {{hub- end hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- range $id, $bridge := $ovsBridges hub}}
+      {{hub- range $u := (append (index $bridge "ports" | default list) (index $bridge "name" | default (printf "ovs-br-%s" $id))) hub}}
+        {{hub- if hasKey $brOwned (toString $u) hub}}
+          {{hub- $conflicts = append $conflicts (printf "networking.ovsBridges.%s uses %s, owned by %s" $id (toString $u) (index $brOwned (toString $u))) hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- if $conflicts hub}}
+      {{hub- fail (printf "networking.brEx owns its bond ports, br-ex and br-phy; map VM localnets to br-phy with networking.ovnMappings instead. Conflicts: %s" (join "; " $conflicts)) hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
   {{ $clusterDomain := ((lookup "config.openshift.io/v1" "DNS" "" "cluster").spec.baseDomain | default "") }}
   {{hub- $perHostIfaceIds := dict hub}}
   {{hub- range $hostname, $host := $hosts hub}}

@@ -199,10 +199,15 @@ AutoShift generates two things from it:
 
 - do not list a bond port under `networking.interfaces`
 - do not route through `br-ex` in `networking.routes`; `gateway` is the default route
+- do not name `br-ex`, `br-phy` or a bond port in `networking.interfaces` or `networking.ovsBridges`.
+  The nmstate policy builds every entry there after installation, and one that takes those ports or
+  bridges from the bond cuts the node off the network.
 
-The Helm chart rejects a configuration that breaks either rule, has fewer than two ports, leaves a
-bond port out of `hosts.<name>.interfaces`, or uses `static` without a `gateway` or without addresses
-on every host.
+These rules apply to the merged configuration: an entry inherited from the clusterset or the global
+`config` counts as much as one in the cluster's own file. The Helm chart rejects a configuration that
+breaks any of them, has fewer than two ports, leaves a bond port out of `hosts.<name>.interfaces`, or
+uses `static` without a `gateway` or without addresses on every host. The nmstate policy also fails
+rather than build an interface or bridge that breaks the third rule.
 
 This is install-time only. A host added after installation needs its own file added to the
 `MachineConfig` on the cluster. Each file is named for the node's short hostname: the first label of
@@ -270,7 +275,8 @@ address to change. AutoShift does not generate that policy.
 ##### Virtual machine networks
 
 Map virtual machine localnets with `networking.ovnMappings` from the nmstate policy after
-installation:
+installation. The bond already sits under `br-phy`, so set no `networking.ovsBridges` and no bond for
+it:
 
 - With `vlan` set, map to `br-phy`, the trunk, so a localnet's VLAN tag goes straight onto the
   bond. A localnet on `br-ex` would be inside the machine network VLAN.

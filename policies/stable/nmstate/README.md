@@ -406,6 +406,27 @@ Generates:
 - `nmstate-ovs-bridge-br1` — OVS bridge with bond1 port
 - `nmstate-network-config` — OVN bridge mapping
 
+### User-defined networks on a cluster installed with a custom br-ex
+
+A cluster installed with `networking.brEx` (see [cluster install](../../../docs/cluster-install.md))
+already has its bond under `br-phy`, a trunk. Map the localnet to `br-phy` and set no interfaces or
+bridges for it:
+
+```yaml
+config:
+  networking:
+    ovnMappings:
+      net1:
+        localnet: localnet1
+        bridge: br-phy
+```
+
+With `networking.brEx` set, the policy fails rather than build any `networking.interfaces` entry,
+per-host interface override or `networking.ovsBridges` entry that names `br-ex`, `br-phy` or a bond
+port. Building one would take those ports or bridges from the bond and cut the node off the network.
+The check runs on the merged configuration, so an entry inherited from the clusterset or the global
+`config` fails the same way.
+
 ### Per-Host Bond Port Overrides
 
 When hosts have different NIC names but the same topology:
@@ -447,6 +468,8 @@ The `_validate-cluster-install.tpl` validates at Helm render time:
 - Per-host interface references must exist in topology
 - Per-host addresses require `ip` and `prefixLength`
 - Routes require `destination`, `gateway`, and `interface`
+- With `networking.brEx`, no interface or OVS bridge in the merged configuration names `br-ex`,
+  `br-phy` or a bond port
 
 ## Testing
 

@@ -971,13 +971,51 @@ Collects all errors and reports them together.
           {{- end }}
         {{- end }}
       {{- end }}
-      {{- $claimed := dict }}
-      {{- range $ifaceId, $iface := $netInterfaces }}
-        {{- if $iface.name }}
-          {{- $_ := set $claimed (toString $iface.name) $ifaceId }}
+      {{/* The nmstate policy builds every interface and OVS bridge in the rendered config, which
+           deep-merges global config, the cluster's clusterset and the cluster. One on a bond port,
+           br-ex or br-phy takes it from br-ex and cuts the node off, wherever it was set. */}}
+      {{- $csName := (dig "config" "clusterSet" "" $cluster | toString) }}
+      {{- $cs := (index ($.Values.managedClusterSets | default dict) $csName) | default (index ($.Values.hubClusterSets | default dict) $csName) | default dict }}
+      {{- $netLayers := list (list "global config" (dig "networking" dict ($.Values.config | default dict))) (list (printf "clusterset %s" $csName) (dig "config" "networking" dict $cs)) (list "" $networking) }}
+      {{- $mergedIfaces := dict }}
+      {{- $mergedBridges := dict }}
+      {{- range $layer := $netLayers }}
+        {{- $from := ternary "" (printf " (from %s)" (index $layer 0)) (eq (index $layer 0) "") }}
+        {{- range $ifaceId, $iface := (dig "interfaces" dict (index $layer 1)) }}
+          {{- $_ := set $mergedIfaces $ifaceId (dict "from" $from "item" (merge (deepCopy $iface) (dig $ifaceId "item" dict $mergedIfaces))) }}
         {{- end }}
-        {{- range $_, $port := ($iface.ports | default list) }}
-          {{- $_ := set $claimed (toString $port) $ifaceId }}
+        {{- range $bridgeId, $bridge := (dig "ovsBridges" dict (index $layer 1)) }}
+          {{- $_ := set $mergedBridges $bridgeId (dict "from" $from "item" (merge (deepCopy $bridge) (dig $bridgeId "item" dict $mergedBridges))) }}
+        {{- end }}
+      {{- end }}
+      {{- $claimed := dict }}
+      {{- range $ifaceId, $entry := $mergedIfaces }}
+        {{- range $u := (append ($entry.item.ports | default list) ($entry.item.name | default "")) }}
+          {{- if $u }}
+            {{- $_ := set $claimed (toString $u) (printf "networking.interfaces.%s%s" $ifaceId $entry.from) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- $brOwned := list "br-ex" "br-phy" }}
+      {{- range $p := ($brEx.ports | default list) }}
+        {{- $brOwned = append $brOwned (toString $p) }}
+      {{- end }}
+      {{- range $hostname, $host := $hosts }}
+        {{- range $p := (dig "networking" "brEx" "ports" list $host) }}
+          {{- $brOwned = append $brOwned (toString $p) }}
+        {{- end }}
+      {{- end }}
+      {{- range $name := (list "br-ex" "br-phy") }}
+        {{- if hasKey $claimed $name }}
+          {{- $errors = append $errors (printf "%s: %s uses %s, which networking.brEx builds; map VM localnets to br-phy with networking.ovnMappings instead" $path (index $claimed $name) $name) }}
+        {{- end }}
+      {{- end }}
+      {{- range $bridgeId, $entry := $mergedBridges }}
+        {{- $bridge := $entry.item }}
+        {{- range $u := (append ($bridge.ports | default list) ($bridge.name | default (printf "ovs-br-%s" $bridgeId))) }}
+          {{- if has (toString $u) $brOwned }}
+            {{- $errors = append $errors (printf "%s: networking.ovsBridges.%s%s uses %s, which networking.brEx owns; map VM localnets to br-phy with networking.ovnMappings instead" $path $bridgeId $entry.from (toString $u)) }}
+          {{- end }}
         {{- end }}
       {{- end }}
       {{- range $routeId, $route := (dig "routes" dict $networking) }}
@@ -998,7 +1036,14 @@ Collects all errors and reports them together.
         {{- end }}
         {{- range $_, $port := $brPorts }}
           {{- if hasKey $claimed (toString $port) }}
-            {{- $errors = append $errors (printf "%s host %s: networking.brEx port %s is also used by networking.interfaces.%s" $path $hostname $port (index $claimed (toString $port))) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx port %s is also used by %s" $path $hostname $port (index $claimed (toString $port))) }}
+          {{- end }}
+        {{- end }}
+        {{- range $ifaceId, $override := (dig "networking" "interfaces" dict $host) }}
+          {{- range $u := ($override.ports | default list) }}
+            {{- if has (toString $u) (concat $brPorts (list "br-ex" "br-phy")) }}
+              {{- $errors = append $errors (printf "%s host %s: networking.interfaces.%s uses %s, which networking.brEx owns" $path $hostname $ifaceId (toString $u)) }}
+            {{- end }}
           {{- end }}
         {{- end }}
         {{- /* The discovery ISO maps the NMStateConfig to real NICs by hosts.<host>.interfaces, MAC to
