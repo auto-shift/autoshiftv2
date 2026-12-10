@@ -1,0 +1,16 @@
+# The internal-listener AuthPolicy exists only with tool authorization, and its CEL pattern is
+# the other place the configured claims render: a regression to the groups and
+# preferred_username defaults would authenticate against claims this issuer never sends.
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-gateway-tools
+  namespace: openshift-ingress
+spec:
+  rules:
+    authorization:
+      tool-access:
+        patternMatching:
+          patterns:
+            - predicate: |
+                'x-mcp-servername' in request.headers && 'x-mcp-toolname' in request.headers && request.headers['x-mcp-servername'] in {"team-a/b":[{"groups":["mcp-platform-admins"],"tools":["list"],"users":[]}],"team/a-b":[{"groups":["mcp-developers"],"tools":["query"],"users":[]}],"mcp-servers/openshift-mcp":[{"groups":["mcp-platform-admins"],"tools":["pods_list"],"users":[]}]} && {"team-a/b":[{"groups":["mcp-platform-admins"],"tools":["list"],"users":[]}],"team/a-b":[{"groups":["mcp-developers"],"tools":["query"],"users":[]}],"mcp-servers/openshift-mcp":[{"groups":["mcp-platform-admins"],"tools":["pods_list"],"users":[]}]}[request.headers['x-mcp-servername']].exists(e, request.headers['x-mcp-toolname'] in e.tools && (e.groups.exists(g, g in ("org-groups" in auth.identity ? auth.identity["org-groups"] : [])) || ("email" in auth.identity ? auth.identity["email"] : "") in e.users))

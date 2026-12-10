@@ -1,0 +1,14 @@
+# The public AuthPolicy must render with authorinoTLS false and keep authenticating callers with
+# a TokenReview (the example's auth.type is kubernetes).
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-gateway-mcp
+  namespace: openshift-ingress
+spec:
+  rules:
+    authentication:
+      kubernetes:
+        kubernetesTokenReview:
+          audiences:
+            - https://kubernetes.default.svc
