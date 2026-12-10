@@ -77,7 +77,7 @@ config:
 When a profile runs `phc2sys` to discipline the system clock (`-a -r`, or `-s <iface> -w`),
 chronyd must not also run on those nodes, or the two fight over the clock. Disable chronyd with a
 MachineConfig for the same nodes (OpenShift's "Disabling the chrony time service" procedure). This
-policy doesn't do it for you, because the right node selection depends on your profiles.
+policy does not do it for you, because the right node selection depends on your profiles.
 
 ## Verify
 
