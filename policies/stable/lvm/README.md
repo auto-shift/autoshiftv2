@@ -63,8 +63,18 @@ Notes:
   boots. Paths that exist only on some nodes go in `optionalPaths`.
 - **LVMS only claims empty disks.** A disk with partitions or a filesystem signature is skipped
   unless `forceWipeDevicesAndDestroyAllData: true` is set, which erases it.
-- **Device classes are effectively immutable.** Renaming or removing one isn't supported by LVMS.
-  The policy is `musthave`, so removing a class from the values doesn't delete it from the cluster.
+- **Config mode is `mustonlyhave`.** The values own the whole spec, so removing a toleration or a
+  field from `config.lvm.lvmCluster` removes it from the cluster as well.
+- **Device classes are effectively immutable.** Renaming or removing one is not supported by LVMS,
+  so the policy never drops one. If the live `LVMCluster` has a device class that
+  `config.lvm.lvmCluster` does not declare, `policy-lvmcluster` goes NonCompliant with a message
+  naming it and changes nothing. This is what happens when a cluster already running label mode,
+  with its `vg1`, is switched to config mode. Either keep `vg1` in the configured device classes, or
+  migrate by hand: move the workloads off `lvms-vg1` volumes, delete the `LVMCluster`, wipe the
+  disks it used, and let the policy recreate it from the values.
+- **A missing rendered config fails the policy.** The mode is chosen from the cluster's
+  rendered-config ConfigMap. If it is absent, the policy reports the error rather than falling back
+  to label mode, whose `vg1` would claim every free disk.
 - **Next to Local Storage Operator / ODF:** make sure the two never select the same disk. The LSO
   `LocalVolumeSet` filters by type, size, model and vendor only, so it can claim the disk you meant
   for LVMS if it gets there first. Give LSO explicit device paths, or exclude the LVMS disk another

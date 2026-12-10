@@ -1674,31 +1674,34 @@ hubClusterSets:
       #   versions:
       #     - 'loki-operator.vX.Y.Z'
       #   startingCSV: 'loki-operator.vX.Y.Z'
-      # lvm:
-      #   versions:
-      #     - 'lvms-operator.vX.Y.Z'
-      #   startingCSV: 'lvms-operator.vX.Y.Z'
-      #   # LVMCluster spec, passed through verbatim. When set, it replaces the label-driven vg1
-      #   # device class (lvm-default, lvm-fstype, lvm-size-percent, lvm-overprovision-ratio are
-      #   # ignored). Use it to claim specific disks, e.g. one NVMe per node next to ODF.
-      #   # StorageClass name: lvms-<deviceClass name>. Device classes can't be renamed later.
-      #   lvmCluster:
-      #     storage:
-      #       deviceClasses:
-      #         - name: local
-      #           default: false               # leave another StorageClass (e.g. ODF) as the default
-      #           fstype: xfs
-      #           deviceSelector:
-      #             paths:                     # stable names only: /dev/disk/by-path or by-id
-      #               - /dev/disk/by-path/pci-0000:04:00.0-nvme-1
-      #             # optionalPaths: []        # paths that may be missing on some nodes
-      #             # forceWipeDevicesAndDestroyAllData: false
-      #           thinPoolConfig:
-      #             name: thin-pool-1
-      #             sizePercent: 90
-      #             overprovisionRatio: 10
-      #           # nodeSelector: {}           # limit the device class to some nodes
-      #     # tolerations: []
+      lvm:
+        # versions:
+        #   - 'lvms-operator.vX.Y.Z'
+        # startingCSV: 'lvms-operator.vX.Y.Z'
+        # LVMCluster spec, passed through verbatim. Empty keeps label mode: the label-driven vg1
+        # device class. When set, it replaces vg1 (lvm-default, lvm-fstype, lvm-size-percent,
+        # lvm-overprovision-ratio are ignored). Use it to claim specific disks, e.g. one NVMe per
+        # node next to ODF. StorageClass name: lvms-<deviceClass name>. Device classes cannot be
+        # renamed or removed later. The tools/testdata/scenarios/lvm-cluster-config scenario covers
+        # config mode.
+        lvmCluster: {}
+        # lvmCluster:   # config mode example
+        #   storage:
+        #     deviceClasses:
+        #       - name: local
+        #         default: false               # leave another StorageClass (e.g. ODF) as the default
+        #         fstype: xfs
+        #         deviceSelector:
+        #           paths:                     # stable names only: /dev/disk/by-path or by-id
+        #             - /dev/disk/by-path/pci-0000:04:00.0-nvme-1
+        #           # optionalPaths: []        # paths that may be missing on some nodes
+        #           # forceWipeDevicesAndDestroyAllData: false
+        #         thinPoolConfig:
+        #           name: thin-pool-1
+        #           sizePercent: 90
+        #           overprovisionRatio: 10
+        #         # nodeSelector: {}           # limit the device class to some nodes
+        #   # tolerations: []
       # metallb:
       #   versions:
       #     - 'metallb-operator.vX.Y.Z'

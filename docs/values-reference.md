@@ -1144,7 +1144,7 @@ team deploys into.
 device class, which claims every free disk on every node. To choose the disks, name the device
 classes or limit them to some nodes, set `config.lvm.lvmCluster` instead: it is the LVMCluster
 spec, passed through verbatim, and replaces `vg1` and those four labels. See
-[the lvm policy README](../policies/stable/lvm/README.md).
+[the lvm policy README](https://github.com/auto-shift/autoshiftv2/blob/main/policies/stable/lvm/README.md).
 
 ### Local Storage Operator
 
