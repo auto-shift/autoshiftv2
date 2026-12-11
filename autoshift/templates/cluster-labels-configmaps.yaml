@@ -36,7 +36,16 @@ spec:
               noncompliant: {{ (((.Values.autoshift).evaluationInterval).noncompliant) | default "watch" }}
           {{- /* cluster-type is derived from which bucket the set is declared in, not from
                  values. It is emitted after the declared labels so it wins over any value a
-                 values file tries to set. */}}
+                 values file tries to set.
+                 The top-level labels become the default-labels ConfigMap, which the cluster-labels
+                 policy merges under every clusterset's labels at run time, as default-configs is
+                 for config. */}}
+          {{- with .Values.labels }}
+          labels:
+          {{-  range $labelkey, $labelvalue := . }}
+            {{ $labelkey }}: '{{ $labelvalue }}'
+          {{- end }}
+          {{- end }}
           {{- if .Values.hubClusterSets }}
           hubClusterSets:
           {{-  range $cluster, $clustervalue := .Values.hubClusterSets }}
