@@ -213,20 +213,79 @@ make install-policy-generator POLICY_GENERATOR_VERSION=<tag>
 #### The devcontainer
 
 The devcontainer in `.devcontainer/` carries the whole toolchain: Git, Helm, Go, yq, gitleaks, Vale,
-Zensical, and the OpenShift CLI. Its `postCreateCommand` points `core.hooksPath` at `.githooks` and
-runs `make install-policy-generator`, so the hooks and the plugin are ready on first open. Opening
-the repository in the devcontainer is the shortest path to running every check the build runs.
+Zensical, the OpenShift CLI, kustomize and the PolicyGenerator plugin. Opening the repository in the
+devcontainer is the shortest path to running every check the build runs.
 
-The image builds with the repository root as its context, so it reads the Go version from
-`tools/go.mod` and the Zensical version from `docs/requirements.txt` rather than pinning either a
-second time. Vale itself is in the image, but the rule package is not: run `vale sync` once in the
-workspace.
+There are two configurations:
+
+| Configuration | Image | Use it for |
+|---|---|---|
+| `.devcontainer/devcontainer.json` | the published `quay.io/autoshift/devcontainer:main`, or `AUTOSHIFT_DEVCONTAINER_IMAGE` when set | everything, connected or disconnected |
+| `.devcontainer/build/devcontainer.json` | built from `.devcontainer/Containerfile` | changing the image itself |
+
+`devfile.yaml` runs the same image in OpenShift Dev Spaces. See [OpenShift Dev Spaces](#openshift-dev-spaces).
+
+Nothing in the container downloads anything, so it also works disconnected. The image carries
+kustomize and PolicyGenerator at the `Makefile` versions, the
+validation suite's Go modules, and the Red Hat Vale style package. Its `postCreateCommand` runs
+`.devcontainer/post-create.sh`, which points `core.hooksPath` at `.githooks` and copies the Vale
+package into the workspace. The tools stay in the image rather than in `.tools/`. A container
+therefore never overwrites the binaries a host uses from the same checkout. For using it without
+internet access, see [disconnected deployments](disconnected.md#use-the-development-container-disconnected).
+
+The image builds with the repository root as its context, so it reads the Go version and modules
+from `tools/go.mod` and `tools/go.sum` and the Zensical version from `docs/requirements.txt` rather
+than pinning any of them a second time.
+
+The image builds for amd64 and arm64 from one Containerfile, so it builds natively on an Apple
+silicon Mac. `TARGETARCH`, which the builder sets, selects each tool's download.
+
+The `Devcontainer` workflow builds the image from the build configuration on an amd64 and an arm64
+runner, starts it with the
+Dev Container CLI so `postCreateCommand` runs, and runs `make verify` inside it. It then starts the
+default configuration on the same image with no network and runs `make verify` again, so a change
+that adds a download fails. It runs on every pull request that changes the image or a file
+the image reads, and weekly. A run on main also publishes the image to
+`quay.io/autoshift/devcontainer:main`, one tag for both architectures.
 
 Outside the devcontainer, enable the hooks once:
 
 ```bash
 git config core.hooksPath .githooks
 ```
+
+#### OpenShift Dev Spaces
+
+`devfile.yaml` opens the repository in OpenShift Dev Spaces, with VS Code in the browser and the
+devcontainer image as the workspace. Any cluster running Dev Spaces works. On an AutoShift cluster,
+the [dev-spaces policy](../policies/stable/dev-spaces/README.md) installs it.
+
+Find the dashboard, then open the repository through it:
+
+```bash
+oc get checluster devspaces -n openshift-devspaces -o jsonpath='{.status.cheURL}'
+```
+
+```text
+https://<dashboard>/#https://github.com/auto-shift/autoshiftv2
+https://<dashboard>/#https://github.com/<fork>/autoshiftv2/tree/<branch>
+```
+
+The workspace runs `.devcontainer/post-create.sh` when it starts, so the Git hooks and the Vale style
+package are in place, and it offers `make test` and `make verify` as devfile tasks. It asks for a
+6 GiB memory limit, which the validation suite needs.
+
+- **Sign-off.** Every commit needs `git commit -s`, so set your Git name and email under **User
+  Preferences**, **Gitconfig** in the dashboard before committing.
+- **Clusters.** The workspace is not logged in to any cluster. Run `oc login` in its terminal, as on
+  a workstation.
+- **The image.** The devfile names `quay.io/autoshift/devcontainer:main`, the image CI publishes from
+  main. Dev Spaces runs it as a random user ID in group 0, so the image gives group 0 its home
+  directory and sets `HOME` and `GOPATH` itself.
+- **Disconnected.** Mirror the image, as in
+  [disconnected deployments](disconnected.md#use-the-development-container-disconnected), and
+  redirect `quay.io/autoshift` with an ImageTagMirrorSet. Open the repository from a Git server
+  inside the network.
 
 #### Keeping versions current
 
@@ -241,6 +300,10 @@ unrelated pull request and blames the wrong change.
 | Zensical | `docs/requirements.txt` | Dependabot |
 | Helm, gitleaks, Vale | `# renovate:` annotations in the Containerfile, GitLab CI, and workflows | Renovate |
 | kustomize, PolicyGenerator | `# renovate:` annotations in the `Makefile` | Renovate |
+| Devcontainer base image | tag and digest on the Containerfile `FROM` line | Renovate |
+| Dev Container CLI | `# renovate:` annotation in `.github/workflows/devcontainer.yaml` | Renovate |
+| Runner labels such as `ubuntu-24.04` | `runner:` in the build matrix of `.github/workflows/devcontainer.yaml` | Renovate |
+| OpenShift CLI in the devcontainer | the `stable-<minor>` channel, checked against `inputs.openshift` | by hand, with the OpenShift minor |
 | Go in the devcontainer | derived from `tools/go.mod` | nothing to update |
 
 Helm is pinned in four places: the devcontainer Containerfile, GitLab CI, and the two

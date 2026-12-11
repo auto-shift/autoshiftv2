@@ -67,6 +67,45 @@ The script prints `releaseSignatures`, one entry per mirrored release, and `conf
 which is only needed when the mirror does not use oc-mirror's default paths. Set `mirrors` and
 `tagMirrors` from `idms-oc-mirror.yaml` and `itms-oc-mirror.yaml`, as a path on the mirror host.
 
+## Use the development container disconnected
+
+The development container carries every tool and dependency that `make verify` needs, so you can
+author and validate policies with no internet access. Building it does need the internet, so mirror
+the published image instead:
+
+```bash
+skopeo copy --all docker://quay.io/autoshift/devcontainer:main \
+  docker://registry.example.com:8443/autoshift/devcontainer:main
+```
+
+`--all` copies both the amd64 and the arm64 image. Then, on the disconnected workstation:
+
+1. Point the development container at the mirrored image:
+
+   ```bash
+   export AUTOSHIFT_DEVCONTAINER_IMAGE=registry.example.com:8443/autoshift/devcontainer:main
+   ```
+
+2. Open the repository in the development container from your editor. The default configuration,
+   `.devcontainer/devcontainer.json`, uses `AUTOSHIFT_DEVCONTAINER_IMAGE` when it is set.
+
+In OpenShift Dev Spaces, `devfile.yaml` names `quay.io/autoshift/devcontainer:main`. Redirect it with an
+ImageTagMirrorSet for `quay.io/autoshift`, or change the image in the devfile.
+
+The `vault` policy is the one exception: it downloads the HashiCorp Helm chart each time it renders,
+so `make test` fails on it offline. Render it on a connected machine to cache the chart in the repository,
+then carry the cached chart across with the repository:
+
+```bash
+"${KUSTOMIZE_BIN:-kustomize}" build --enable-helm --load-restrictor LoadRestrictionsNone \
+  policies/community/vault/manifests/vault > /dev/null
+```
+
+In the devcontainer, `KUSTOMIZE_BIN` points at the pinned kustomize, which is not on `PATH`. On a
+host, kustomize and Helm must be on `PATH`.
+
+kustomize caches the chart in `policies/community/vault/manifests/vault/charts/`.
+
 ## Install AutoShift without internet access
 
 The two bootstrap charts install Red Hat Advanced Cluster Management and OpenShift GitOps before
