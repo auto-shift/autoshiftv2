@@ -257,9 +257,9 @@ Collects all errors and reports them together.
 {{- define "autoshift.validate-cluster-install" -}}
 
 {{/* ===== Valid key lists — add new fields here ===== */}}
-{{- $validCiKeys := list "createCluster" "platform" "baseDomain" "openshiftVersion" "cpuArch" "clusterImageSet" "openshiftChannel" "controlPlaneAgents" "workerAgents" "apiVip" "ingressVip" "mastersSchedulable" "cpuPartitioning" "fips" "installAttemptsLimit" "pullSecretRef" "bmcCredentialRef" "bmcEndpoint" "secretSourceNamespace" "sshPublicKey" "sshPublicKeyRef" "ntpSources" "klusterletAddons" "diskPartitions" }}
-{{- $validHostKeys := list "role" "bmcIP" "bmcPrefix" "bmcEndpoint" "bmcCredentialRef" "bootMACAddress" "primaryMac" "rootDeviceHints" "interfaces" "networking" }}
-{{- $validNetworkingKeys := list "clusterNetwork" "machineNetwork" "serviceNetwork" "interfaces" "routes" "dns" "ovsBridges" "ovnMappings" "nodeSelector" }}
+{{- $validCiKeys := list "createCluster" "platform" "baseDomain" "openshiftVersion" "cpuArch" "clusterImageSet" "openshiftChannel" "controlPlaneAgents" "workerAgents" "apiVip" "ingressVip" "mastersSchedulable" "cpuPartitioning" "imageType" "fips" "installAttemptsLimit" "pullSecretRef" "bmcCredentialRef" "bmcEndpoint" "hostnameFormat" "secretSourceNamespace" "sshPublicKey" "sshPublicKeyRef" "ntpSources" "klusterletAddons" "diskPartitions" "extraManifests" }}
+{{- $validHostKeys := list "role" "hostname" "bmcIP" "bmcPrefix" "bmcEndpoint" "bmcCredentialRef" "bootMACAddress" "primaryMac" "rootDeviceHints" "interfaces" "networking" }}
+{{- $validNetworkingKeys := list "clusterNetwork" "machineNetwork" "serviceNetwork" "interfaces" "routes" "dns" "ovsBridges" "ovnMappings" "nodeSelector" "brEx" }}
 {{- $validInterfaceKeys := list "type" "name" "state" "mode" "mtu" "mac" "miimon" "ports" "ipv4" "ipv6" "id" "base" }}
 {{- $validRouteKeys := list "destination" "gateway" "interface" "metric" "tableId" }}
 {{- $validSshRefKeys := list "name" "key" "namespace" }}
@@ -290,6 +290,13 @@ Collects all errors and reports them together.
       {{- $errors = append $errors (printf "%s: clusterInstall.platform must be one of: %s (got: %s)" $path (join ", " $validPlatforms) $platform) }}
     {{- end }}
 
+    {{/* Validate imageType (bare metal InfraEnv) */}}
+    {{- $validImageTypes := list "full-iso" "minimal-iso" }}
+    {{- $imageType := ($ci.imageType | default "" | toString) }}
+    {{- if and $imageType (not (has $imageType $validImageTypes)) }}
+      {{- $errors = append $errors (printf "%s: clusterInstall.imageType must be one of: %s (got: %s)" $path (join ", " $validImageTypes) $imageType) }}
+    {{- end }}
+
     {{/* ===== Validate unexpected keys (only sections this policy owns) ===== */}}
     {{- range $key, $_ := $ci }}
       {{- if not (has $key $validCiKeys) }}
@@ -306,6 +313,17 @@ Collects all errors and reports them together.
         {{- if not (has $key $validHostKeys) }}
           {{- $errors = append $errors (printf "%s host %s: %s is not a recognized field (valid: %s)" $path $hostname $key (join ", " $validHostKeys)) }}
         {{- end }}
+      {{- end }}
+      {{- if hasKey $host "hostname" }}
+        {{- $hn := (toString $host.hostname) }}
+        {{- if or (gt (len $hn) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $hn)) }}
+          {{- $errors = append $errors (printf "%s host %s: hostname must be a lowercase DNS name, such as master-0 or master-0.example.com" $path $hostname) }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if hasKey $ci "hostnameFormat" }}
+      {{- if not (has (toString $ci.hostnameFormat) (list "fqdn" "short")) }}
+        {{- $errors = append $errors (printf "%s: clusterInstall.hostnameFormat must be fqdn or short" $path) }}
       {{- end }}
     {{- end }}
 
@@ -365,6 +383,30 @@ Collects all errors and reports them together.
         {{- $hint := (dig "rootDeviceHints" "deviceName" "" $host) }}
         {{- if and $hint (ne $hint $dpDevice) }}
           {{- $errors = append $errors (printf "%s host %s: rootDeviceHints.deviceName is %s but clusterInstall.diskPartitions.device is %s; the partition would be created on a different disk from the one the OS installs to" $path $hostname $hint $dpDevice) }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+
+    {{/* extraManifests become keys of an install ConfigMap, so each key must be a valid ConfigMap
+         key. The autoshift- prefix is reserved: on AWS and VMware the partition MachineConfigs
+         share that ConfigMap. The installer applies each value as an object, so it needs the
+         fields every object has. */}}
+    {{- $extraManifests := (dig "config" "clusterInstall" "extraManifests" dict $cluster) }}
+    {{- if not (kindIs "map" $extraManifests) }}
+      {{- $errors = append $errors (printf "%s: clusterInstall.extraManifests must be a map of file name to manifest" $path) }}
+    {{- else }}
+      {{- range $emKey, $emObj := $extraManifests }}
+        {{- $emPath := (printf "%s: clusterInstall.extraManifests.%s" $path $emKey) }}
+        {{- if not (regexMatch "^[-._a-zA-Z0-9]+$" $emKey) }}
+          {{- $errors = append $errors (printf "%s: the key becomes a ConfigMap key and may contain only letters, digits, '-', '_' and '.'" $emPath) }}
+        {{- end }}
+        {{- if hasPrefix "autoshift-" $emKey }}
+          {{- $errors = append $errors (printf "%s: keys starting with autoshift- are reserved for manifests AutoShift generates" $emPath) }}
+        {{- end }}
+        {{- if not (kindIs "map" $emObj) }}
+          {{- $errors = append $errors (printf "%s: the value must be a Kubernetes object" $emPath) }}
+        {{- else if not (and (dig "apiVersion" "" $emObj) (dig "kind" "" $emObj) (dig "metadata" "name" "" $emObj)) }}
+          {{- $errors = append $errors (printf "%s: the manifest needs apiVersion, kind and metadata.name" $emPath) }}
         {{- end }}
       {{- end }}
     {{- end }}
@@ -813,6 +855,257 @@ Collects all errors and reports them together.
       {{- end }}
       {{- if not $route.interface }}
         {{- $errors = append $errors (printf "%s route %s: interface is required" $path $routeId) }}
+      {{- end }}
+    {{- end }}
+
+    {{/* networking.brEx builds a custom br-ex on an OVS bond. The bond ports leave the install
+         network once br-ex exists, so no topology interface may claim them, and no route may name
+         br-ex because the install network has no br-ex yet. */}}
+    {{- $brEx := (dig "brEx" dict $networking) }}
+    {{- if $brEx }}
+      {{- $validBrExKeys := list "mode" "ports" "mtu" "portMtu" "ipv4" "gateway" "bondOtherConfig" "vlan" "hostVlans" }}
+      {{- $validHostBrExKeys := list "ports" "ipv4" "hostVlans" }}
+      {{- range $key, $_ := $brEx }}
+        {{- if not (has $key $validBrExKeys) }}
+          {{- $errors = append $errors (printf "%s: networking.brEx.%s is not a recognized field (valid: %s)" $path $key (join ", " $validBrExKeys)) }}
+        {{- end }}
+      {{- end }}
+      {{- $brMode := ($brEx.mode | default "" | toString) }}
+      {{- if not (has $brMode (list "balance-slb" "active-backup")) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.mode is required and must be balance-slb or active-backup (got: '%s')" $path $brMode) }}
+      {{- end }}
+      {{- $brIpv4 := ($brEx.ipv4 | default "" | toString) }}
+      {{- if not (has $brIpv4 (list "static" "dhcp")) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.ipv4 is required and must be static or dhcp (got: '%s')" $path $brIpv4) }}
+      {{- end }}
+      {{- if and (eq $brIpv4 "static") (not $brEx.gateway) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.gateway is required when networking.brEx.ipv4 is static; it becomes the default route on br-ex" $path) }}
+      {{- end }}
+      {{- if hasKey $brEx "vlan" }}
+        {{- $brVlan := (toString $brEx.vlan) }}
+        {{- if or (not (regexMatch "^[1-9][0-9]*$" $brVlan)) (gt (atoi $brVlan) 4094) }}
+          {{- $errors = append $errors (printf "%s: networking.brEx.vlan must be a decimal VLAN ID from 1 to 4094 with no leading zeros (got: '%s')" $path $brVlan) }}
+        {{- else }}
+          {{/* At install the host address sits on <first port>.<vlan>; Linux caps interface names at 15 characters. */}}
+          {{- range $hostname, $host := $hosts }}
+            {{- $firstPort := (toString (first ((dig "networking" "brEx" "ports" list $host) | default ($brEx.ports | default (list ""))))) }}
+            {{- $vlanIface := (printf "%s.%s" $firstPort $brVlan) }}
+            {{- if gt (len $vlanIface) 15 }}
+              {{- $errors = append $errors (printf "%s host %s: the install VLAN interface %s is longer than the 15 characters Linux allows; use a shorter first bond port name" $path $hostname $vlanIface) }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{/* The first-boot br-ex state is one file per role, named for the node's short hostname, so
+           two hosts of one role with the same short name would share a file. */}}
+      {{- $shortSeen := dict }}
+      {{- range $hostname, $host := $hosts }}
+        {{- $short := (toString ($host.hostname | default $hostname) | splitList "." | first) }}
+        {{- $seenKey := printf "%s/%s" (toString ($host.role | default "master")) $short }}
+        {{- if hasKey $shortSeen $seenKey }}
+          {{- $errors = append $errors (printf "%s host %s: short hostname %s is also used by host %s of the same role; networking.brEx writes one file per short hostname" $path $hostname $short (index $shortSeen $seenKey)) }}
+        {{- else }}
+          {{- $_ := set $shortSeen $seenKey $hostname }}
+        {{- end }}
+      {{- end }}
+      {{/* brEx.hostVlans: host interfaces on further VLANs over the bond, each an OVS internal
+           interface on br-phy. Names are Linux interface names and must avoid the ones OpenShift
+           and OVN-Kubernetes reserve. */}}
+      {{- $hostVlans := ($brEx.hostVlans | default dict) }}
+      {{- if not (kindIs "map" $hostVlans) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.hostVlans must be a map keyed by interface name" $path) }}
+        {{- $hostVlans = dict }}
+      {{- end }}
+      {{- $hvSeenIds := dict }}
+      {{/* mtu sets br-ex, portMtu the bond ports (default mtu). A port MTU below br-ex's, or below a
+           hostVlans interface's, would drop the larger frames. */}}
+      {{- $brMtuStr := (toString ($brEx.mtu | default "")) }}
+      {{- $brPortMtuStr := (toString ($brEx.portMtu | default $brMtuStr)) }}
+      {{- range $key := list "mtu" "portMtu" }}
+        {{- if hasKey $brEx $key }}
+          {{- $m := (toString (index $brEx $key)) }}
+          {{- if or (not (regexMatch "^[1-9][0-9]*$" $m)) (lt (atoi $m) 576) (gt (atoi $m) 65536) }}
+            {{- $errors = append $errors (printf "%s: networking.brEx.%s must be an integer from 576 to 65536 (got: '%s')" $path $key $m) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- if and (regexMatch "^[1-9][0-9]*$" $brMtuStr) (regexMatch "^[1-9][0-9]*$" $brPortMtuStr) (gt (atoi $brMtuStr) (atoi $brPortMtuStr)) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.mtu %s is larger than networking.brEx.portMtu %s" $path $brMtuStr $brPortMtuStr) }}
+      {{- end }}
+      {{- range $hvName, $hv := $hostVlans }}
+        {{- $hvAt := printf "%s: networking.brEx.hostVlans.%s" $path $hvName }}
+        {{- if or (gt (len $hvName) 15) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $hvName)) }}
+          {{- $errors = append $errors (printf "%s: the name must be a lowercase interface name of 15 characters or fewer" $hvAt) }}
+        {{- else if or (has $hvName (list "br-ex" "br-phy" "br-int" "br-ext" "br-local" "br-nexthop" "br0" "ext" "int" "tun0" "ext-vxlan" "ovs-bond")) (regexMatch "^(patch-|k8s-|ovn-k8s-|genev_sys_|vxlan_sys_)" $hvName) }}
+          {{- $errors = append $errors (printf "%s: '%s' is reserved by OpenShift or used by br-ex" $hvAt $hvName) }}
+        {{- end }}
+        {{- $bondPorts := ($brEx.ports | default list) }}
+        {{- range $_, $host := $hosts }}
+          {{- $bondPorts = concat $bondPorts (dig "networking" "brEx" "ports" list $host) }}
+        {{- end }}
+        {{- if has $hvName (without $bondPorts "") }}
+          {{- $errors = append $errors (printf "%s: '%s' is a networking.brEx bond port; a host VLAN interface needs its own name" $hvAt $hvName) }}
+        {{- end }}
+        {{- if not (kindIs "map" $hv) }}
+          {{- $errors = append $errors (printf "%s must be a map with id, and optionally mtu and routes" $hvAt) }}
+          {{- continue }}
+        {{- end }}
+        {{- range $key, $_ := $hv }}
+          {{- if not (has $key (list "id" "mtu" "routes")) }}
+            {{- $errors = append $errors (printf "%s.%s is not a recognized field (valid: id, mtu, routes)" $hvAt $key) }}
+          {{- end }}
+        {{- end }}
+        {{- $hvId := (toString ($hv.id | default "")) }}
+        {{- if or (not (regexMatch "^[1-9][0-9]*$" $hvId)) (gt (atoi $hvId) 4094) }}
+          {{- $errors = append $errors (printf "%s.id must be a decimal VLAN ID from 1 to 4094 with no leading zeros" $hvAt) }}
+        {{- else if eq $hvId (toString ($brEx.vlan | default "")) }}
+          {{- $errors = append $errors (printf "%s.id %s is the machine network VLAN, networking.brEx.vlan" $hvAt $hvId) }}
+        {{- else if hasKey $hvSeenIds $hvId }}
+          {{- $errors = append $errors (printf "%s.id %s is already used by hostVlans.%s" $hvAt $hvId (index $hvSeenIds $hvId)) }}
+        {{- end }}
+        {{- $_ := set $hvSeenIds $hvId $hvName }}
+        {{- if hasKey $hv "mtu" }}
+          {{- $hvMtu := (toString $hv.mtu) }}
+          {{- if not (regexMatch "^[1-9][0-9]*$" $hvMtu) }}
+            {{- $errors = append $errors (printf "%s.mtu must be a decimal integer with no leading zeros" $hvAt) }}
+          {{- else if and (regexMatch "^[1-9][0-9]*$" $brPortMtuStr) (gt (atoi $hvMtu) (atoi $brPortMtuStr)) }}
+            {{- $errors = append $errors (printf "%s.mtu %s is larger than %s, the bond ports' MTU" $hvAt $hvMtu (ternary (printf "networking.brEx.portMtu %s" $brPortMtuStr) (printf "networking.brEx.mtu %s" $brPortMtuStr) (hasKey $brEx "portMtu"))) }}
+          {{- end }}
+        {{- end }}
+        {{- range $ri, $r := ($hv.routes | default list) }}
+          {{- if not (and (kindIs "map" $r) $r.destination $r.gateway) }}
+            {{- $errors = append $errors (printf "%s.routes[%d] needs destination and gateway" $hvAt $ri) }}
+          {{- end }}
+        {{- end }}
+        {{- range $hostname, $host := $hosts }}
+          {{- if not (dig "networking" "brEx" "hostVlans" $hvName "ipv4" "addresses" list $host) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx.hostVlans.%s.ipv4.addresses is required" $path $hostname $hvName) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- range $hostname, $host := $hosts }}
+        {{- range $hvName, $_ := (dig "networking" "brEx" "hostVlans" dict $host) }}
+          {{- if not (hasKey $hostVlans $hvName) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx.hostVlans.%s is not defined in networking.brEx.hostVlans" $path $hostname $hvName) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{/* The nmstate policy builds every interface and OVS bridge in the rendered config, which
+           deep-merges global config, the cluster's clusterset and the cluster. One on a bond port,
+           br-ex or br-phy takes it from br-ex and cuts the node off, wherever it was set. */}}
+      {{- $csName := (dig "config" "clusterSet" "" $cluster | toString) }}
+      {{- $cs := (index ($.Values.managedClusterSets | default dict) $csName) | default (index ($.Values.hubClusterSets | default dict) $csName) | default dict }}
+      {{- $netLayers := list (list "global config" (dig "networking" dict ($.Values.config | default dict))) (list (printf "clusterset %s" $csName) (dig "config" "networking" dict $cs)) (list "" $networking) }}
+      {{- $mergedIfaces := dict }}
+      {{- $mergedBridges := dict }}
+      {{- range $layer := $netLayers }}
+        {{- $from := ternary "" (printf " (from %s)" (index $layer 0)) (eq (index $layer 0) "") }}
+        {{- range $ifaceId, $iface := (dig "interfaces" dict (index $layer 1)) }}
+          {{- $_ := set $mergedIfaces $ifaceId (dict "from" $from "item" (merge (deepCopy $iface) (dig $ifaceId "item" dict $mergedIfaces))) }}
+        {{- end }}
+        {{- range $bridgeId, $bridge := (dig "ovsBridges" dict (index $layer 1)) }}
+          {{- $_ := set $mergedBridges $bridgeId (dict "from" $from "item" (merge (deepCopy $bridge) (dig $bridgeId "item" dict $mergedBridges))) }}
+        {{- end }}
+      {{- end }}
+      {{- $claimed := dict }}
+      {{- range $ifaceId, $entry := $mergedIfaces }}
+        {{- range $u := (append ($entry.item.ports | default list) ($entry.item.name | default "")) }}
+          {{- if $u }}
+            {{- $_ := set $claimed (toString $u) (printf "networking.interfaces.%s%s" $ifaceId $entry.from) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- $brOwned := list "br-ex" "br-phy" }}
+      {{- range $p := ($brEx.ports | default list) }}
+        {{- $brOwned = append $brOwned (toString $p) }}
+      {{- end }}
+      {{- range $hostname, $host := $hosts }}
+        {{- range $p := (dig "networking" "brEx" "ports" list $host) }}
+          {{- $brOwned = append $brOwned (toString $p) }}
+        {{- end }}
+      {{- end }}
+      {{- range $name := (list "br-ex" "br-phy") }}
+        {{- if hasKey $claimed $name }}
+          {{- $errors = append $errors (printf "%s: %s uses %s, which networking.brEx builds; map VM localnets to br-phy with networking.ovnMappings instead" $path (index $claimed $name) $name) }}
+        {{- end }}
+      {{- end }}
+      {{- range $bridgeId, $entry := $mergedBridges }}
+        {{- $bridge := $entry.item }}
+        {{- range $u := (append ($bridge.ports | default list) ($bridge.name | default (printf "ovs-br-%s" $bridgeId))) }}
+          {{- if has (toString $u) $brOwned }}
+            {{- $errors = append $errors (printf "%s: networking.ovsBridges.%s%s uses %s, which networking.brEx owns; map VM localnets to br-phy with networking.ovnMappings instead" $path $bridgeId $entry.from (toString $u)) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- $mergedRoutes := dict }}
+      {{- range $layer := $netLayers }}
+        {{- $from := ternary "" (printf " (from %s)" (index $layer 0)) (eq (index $layer 0) "") }}
+        {{- range $routeId, $route := (dig "routes" dict (index $layer 1)) }}
+          {{- $_ := set $mergedRoutes $routeId (dict "from" $from "item" (merge (deepCopy $route) (dig $routeId "item" dict $mergedRoutes))) }}
+        {{- end }}
+      {{- end }}
+      {{- range $routeId, $entry := $mergedRoutes }}
+        {{- if eq (toString ($entry.item.interface | default "")) "br-ex" }}
+          {{- $errors = append $errors (printf "%s route %s%s: interface br-ex does not exist on the install network; networking.brEx.gateway sets the default route on br-ex" $path $routeId $entry.from) }}
+        {{- end }}
+      {{- end }}
+      {{- range $hostname, $host := $hosts }}
+        {{- $hostBrEx := (dig "networking" "brEx" dict $host) }}
+        {{- range $key, $_ := $hostBrEx }}
+          {{- if not (has $key $validHostBrExKeys) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx.%s is not a recognized field (valid: %s)" $path $hostname $key (join ", " $validHostBrExKeys)) }}
+          {{- end }}
+        {{- end }}
+        {{- $brPorts := ($hostBrEx.ports | default $brEx.ports | default list) }}
+        {{- if lt (len $brPorts) 2 }}
+          {{- $errors = append $errors (printf "%s host %s: networking.brEx.ports needs at least two interfaces for the OVS bond" $path $hostname) }}
+        {{- end }}
+        {{- range $_, $port := $brPorts }}
+          {{- if hasKey $claimed (toString $port) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx port %s is also used by %s" $path $hostname $port (index $claimed (toString $port))) }}
+          {{- end }}
+        {{- end }}
+        {{- $hostOverrides := dict }}
+        {{- range $layer := (list (dig "hosts" $hostname "networking" "interfaces" dict ($.Values.config | default dict)) (dig "config" "hosts" $hostname "networking" "interfaces" dict $cs) (dig "networking" "interfaces" dict $host)) }}
+          {{- range $ifaceId, $override := $layer }}
+            {{- $_ := set $hostOverrides $ifaceId (merge (deepCopy $override) (index $hostOverrides $ifaceId | default dict)) }}
+          {{- end }}
+        {{- end }}
+        {{- range $ifaceId, $override := $hostOverrides }}
+          {{- range $u := ($override.ports | default list) }}
+            {{- if has (toString $u) (concat $brPorts (list "br-ex" "br-phy")) }}
+              {{- $errors = append $errors (printf "%s host %s: networking.interfaces.%s uses %s, which networking.brEx owns" $path $hostname $ifaceId (toString $u)) }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+        {{- /* The discovery ISO maps the NMStateConfig to real NICs by hosts.<host>.interfaces, MAC to
+               name. A bond port missing there, or there under another name, is never configured, so
+               the host never comes up on the machine network. */}}
+        {{- $hwNames := list }}
+        {{- range $_, $hw := ($host.interfaces | default list) }}
+          {{- $hwNames = append $hwNames (toString (index $hw "name" | default "")) }}
+        {{- end }}
+        {{- range $_, $port := $brPorts }}
+          {{- if not (has (toString $port) $hwNames) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx port %s is not named in hosts.%s.interfaces; add it with the NIC's macAddress and name: %s" $path $hostname $port $hostname $port) }}
+          {{- end }}
+        {{- end }}
+        {{- if eq $brIpv4 "static" }}
+          {{- $brAddrs := (dig "ipv4" "addresses" list $hostBrEx) }}
+          {{- if not $brAddrs }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx.ipv4 is static but the host has no networking.brEx.ipv4.addresses" $path $hostname) }}
+          {{- end }}
+          {{- range $idx, $addr := $brAddrs }}
+            {{- if not (and (index $addr "ip") (index $addr "prefixLength")) }}
+              {{- $errors = append $errors (printf "%s host %s: networking.brEx.ipv4.addresses[%d] needs ip and prefixLength" $path $hostname $idx) }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+        {{- range $routeId, $route := (dig "networking" "routes" dict $host) }}
+          {{- if eq (toString ($route.interface | default "")) "br-ex" }}
+            {{- $errors = append $errors (printf "%s host %s route %s: interface br-ex does not exist on the install network; networking.brEx.gateway sets the default route on br-ex" $path $hostname $routeId) }}
+          {{- end }}
+        {{- end }}
       {{- end }}
     {{- end }}
 

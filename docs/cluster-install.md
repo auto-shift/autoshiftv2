@@ -136,9 +136,168 @@ networking:
 
 See `policies/stable/nmstate/README.md` for the full interface config reference.
 
+#### br-ex on an OVS bond
+
+On bare metal, `networking.brEx` runs the cluster network on a custom `br-ex` bridge over an
+Open vSwitch bond, the `balance-slb` layout in
+[Network bonding considerations](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/advanced_networking/network-bonding-considerations):
+`br-ex` patched to an auxiliary `br-phy` bridge that owns the bond. OpenShift supports two OVS bond
+modes, `balance-slb` and `active-backup`; for LACP, use a kernel bond under `networking.interfaces`. `balance-slb` balances virtual machine
+traffic across the bond ports with no negotiation with the switch. The full example is
+`autoshift/values/clusters/_example-cluster-install-baremetal-ovs-bond.yaml`.
+
+```yaml
+networking:
+  brEx:
+    mode: 'balance-slb'          # required: 'balance-slb' or 'active-backup'
+    ports:                       # required: at least two bond ports
+      - 'enp1s0'
+      - 'enp7s0'
+    mtu: 1500                    # optional: br-ex and the install network; unset keeps the interface MTU
+    portMtu: 9000                # optional: the bond ports, which also carry hostVlans and VMs; default mtu
+    ipv4: 'static'               # required: 'static' or 'dhcp'
+    gateway: '192.168.12.1'      # required for static: the default route on br-ex
+    bondOtherConfig:             # optional: OVS other_config on the bond
+      bond-rebalance-interval: '0'
+    vlan: 100                    # optional: machine network VLAN, tagged on the bond
+  dns:
+    servers:
+      - '192.168.12.53'
+hosts:
+  ctrl-0:
+    interfaces:                  # required: every bond port, by MAC and name
+      - macAddress: 'aa:bb:cc:dd:ef:01'
+        name: 'enp1s0'
+      - macAddress: 'aa:bb:cc:dd:ef:02'
+        name: 'enp7s0'
+    networking:
+      brEx:
+        # ports: [...]           # optional per-host override
+        ipv4:
+          addresses:
+            - ip: '192.168.12.120'
+              prefixLength: 24
+```
+
+The port names are the kernel names on the installed node. The `br-ex` file uses them as written.
+Each host lists every one of its bond ports under `hosts.<name>.interfaces` with that same name and
+the port's MAC address. The discovery image matches its network configuration to the real interfaces
+through that list. A port that is missing from it, or listed under another name, is never
+configured, and the host does not come up on the machine network.
+
+AutoShift generates two things from it:
+
+- **Install network.** `br-ex` does not exist until the installed node first boots, so each host's
+  `NMStateConfig` brings up the bond ports directly. The first port carries the host address and the
+  default route, and the others come up with no address.
+- **`br-ex` itself.** One `MachineConfig` per role, `10-br-ex-master` and `10-br-ex-worker`, holds a
+  file per host at `/etc/nmstate/openshift/<short hostname>.yml`. On first boot each node applies its
+  own file and builds `br-ex`, `br-phy`, the patch ports and the bond. The machine configs travel in
+  the `autoshift-extra-manifests` ConfigMap, under keys starting with `autoshift-br-ex-`.
+
+`networking.dns` goes into both. Nothing else in `networking` reaches the `br-ex` file, so:
+
+- do not list a bond port under `networking.interfaces`
+- do not route through `br-ex` in `networking.routes`; `gateway` is the default route
+- do not name `br-ex`, `br-phy` or a bond port in `networking.interfaces` or `networking.ovsBridges`.
+  The nmstate policy builds every entry there after installation, and one that takes those ports or
+  bridges from the bond cuts the node off the network.
+
+These rules apply to the merged configuration: an entry inherited from the clusterset or the global
+`config` counts as much as one in the cluster's own file. The Helm chart rejects a configuration that
+breaks any of them, has fewer than two ports, leaves a bond port out of `hosts.<name>.interfaces`, or
+uses `static` without a `gateway` or without addresses on every host. The nmstate policy also fails
+rather than build an interface or bridge that breaks the third rule.
+
+This is install-time only. A host added after installation needs its own file added to the
+`MachineConfig` on the cluster. Each file is named for the node's short hostname: the first label of
+`hosts.<name>.hostname` when it is set, otherwise the host key.
+
+##### Tagged machine network
+
+`vlan` puts the machine network on a tagged VLAN over the bond, for switch ports where that VLAN
+cannot be native. `br-phy`'s end of the patch port becomes an access port on that VLAN, so all
+traffic that leaves `br-ex` is tagged: the node's own and OVN-Kubernetes gateway traffic for pods,
+ingress and node ports. `br-phy` stays a trunk. At install, the host address and default route sit
+on `<first port>.<vlan>`, which must fit the 15-character Linux interface name limit. That interface
+carries over into the installed system, so the `br-ex` file sets it to `absent`, and `br-ex` takes
+the address.
+
+Red Hat's balance-slb documentation shows only an untagged `br-ex`; the tagged layout follows a
+community-tested configuration. Confirm support with Red Hat before relying on it in production.
+
+##### Host interfaces on other VLANs
+
+`hostVlans` gives each host an address on further VLANs over the same bond, such as storage
+networks for Trident, whose node plugin mounts NFS or logs in to iSCSI from the host. Add one entry
+per VLAN, keyed by the interface name, and give every host an address on each:
+
+```yaml
+networking:
+  brEx:
+    hostVlans:
+      storage-a:                 # interface name, 15 characters or fewer
+        id: 200
+        mtu: 9000                # optional: no larger than brEx.portMtu
+      storage-b:
+        id: 201
+        routes:                  # optional: subnets reached through this VLAN
+          - destination: '10.31.0.0/24'
+            gateway: '10.21.0.1'
+hosts:
+  ctrl-0:
+    networking:
+      brEx:
+        hostVlans:
+          storage-a:
+            ipv4:
+              addresses:
+                - ip: '10.20.0.120'
+                  prefixLength: 24
+          storage-b:
+            ipv4:
+              addresses:
+                - ip: '10.21.0.120'
+                  prefixLength: 24
+```
+
+Each entry becomes an OVS internal interface with its own MAC, plugged into `br-phy` as an access
+port on its VLAN, so balance-slb can carry it on a different link from `br-ex`. No entry carries the
+default route. The Helm chart rejects an `id` outside 1-4094, an `id` used twice or equal to `vlan`,
+a name OpenShift reserves or that `br-ex` already uses, an `mtu` larger than `brEx.portMtu` (or `brEx.mtu` when `portMtu` is unset), and a host without
+an address on every entry.
+
+As with the rest of `brEx`, `hostVlans` takes effect at installation only. Red Hat documents changing a
+customized `br-ex` after installation with a `NodeNetworkConfigurationPolicy` per node that holds the
+complete configuration and the OVN-Kubernetes masquerade address, and does not allow the primary IP
+address to change. AutoShift does not generate that policy.
+
+##### Virtual machine networks
+
+Map virtual machine localnets with `networking.ovnMappings` from the nmstate policy after
+installation. The bond already sits under `br-phy`, so set no `networking.ovsBridges` and no bond for
+it:
+
+- With `vlan` set, map to `br-phy`, the trunk, so a localnet's VLAN tag goes straight onto the
+  bond. A localnet on `br-ex` would be inside the machine network VLAN.
+- Without `vlan`, map to `br-ex`.
+
 ### hosts
 
-Per-host hardware and networking configuration. Each key is the short hostname (siteconfig constructs the FQDN as `{key}.{clusterName}.{baseDomain}`).
+Per-host hardware and networking configuration. Each key names the host. The node hostname is,
+in order:
+
+1. `hostname` on the host, used as given
+2. `{key}` when `clusterInstall.hostnameFormat` is `short`
+3. `{key}.{clusterName}.{baseDomain}`, the default (`hostnameFormat: fqdn`)
+
+The nmstate policy selects each per-host `NodeNetworkConfigurationPolicy` by the same name.
+
+Set `hostnameFormat` and any `hostname` before the cluster installs. OpenShift does not support
+changing a node hostname after installation; the node has to be re-created, as the
+[Red Hat Knowledgebase solution on node hostnames](https://access.redhat.com/solutions/6966864) describes.
+Changing either value on an installed cluster renames nothing: it changes only the nmstate
+selectors, so the per-host policies stop matching their nodes.
 
 ```yaml
 hosts:
@@ -147,6 +306,7 @@ hosts:
     bmcIP: '192.168.1.10'
     bmcPrefix: 'redfish-virtualmedia'      # BMC protocol prefix
     bmcEndpoint: '/redfish/v1/Systems/1'   # optional, overrides cluster-level
+    # hostname: 'master-0.example.com'     # optional node hostname, overrides hostnameFormat
     bootMACAddress: '00:00:00:00:00:01'
     primaryMac: '00:00:00:00:00:02'        # MAC for bond, defaults to first interface
     rootDeviceHints:                        # optional, disk selection for OS install
@@ -275,6 +435,7 @@ clusterInstall:
   createCluster: 'true'              # Required - triggers provisioning
   platform: baremetal                 # 'baremetal' (default), 'aws', or 'vmware'
   baseDomain: example.com
+  hostnameFormat: fqdn               # bare metal: 'fqdn' (default) or 'short', see hosts
   openshiftVersion: '4.22.8'
   cpuArch: x86_64                    # default: x86_64
   openshiftChannel: stable           # ClusterImageSet channel label (default: stable)
@@ -285,6 +446,7 @@ clusterInstall:
   ingressVip: '10.0.0.2'            # required for multi-node
   mastersSchedulable: false          # default: false, bare metal multi-node only
   cpuPartitioning: 'None'            # 'None' (default) or 'AllNodes' — install-time only, see docs/workload-partitioning.md
+  imageType: 'full-iso'              # bare metal only: 'full-iso' or 'minimal-iso'; default: full-iso with mirrors, else the InfraEnv default
   pullSecretRef: 'default-pull-secret'
   bmcCredentialRef: 'default-bmc-cred'
   bmcEndpoint: '/redfish/v1/Systems/1'
@@ -302,6 +464,76 @@ clusterInstall:
     - certPolicyController
     - policyController
 ```
+
+### Extra install manifests
+
+`clusterInstall.extraManifests` adds your own manifests to the installation, applied before the
+first boot. Use it for a `MachineConfig` that must be in place from the start, such as NTP servers,
+kernel arguments or a systemd unit. The nodes then do not reboot to apply it after the installation.
+It works on every platform.
+
+The value is a map from a file name to a complete Kubernetes object. Each entry becomes
+`<key>.yaml` in an install ConfigMap. This example is the chrony configuration from
+[Customizing nodes](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/installation_configuration/installing-customizing)
+in the OpenShift documentation, which sets the NTP servers for compute nodes:
+
+```yaml
+clusterInstall:
+  extraManifests:
+    99-worker-chrony:
+      apiVersion: 'machineconfiguration.openshift.io/v1'
+      kind: 'MachineConfig'
+      metadata:
+        name: '99-worker-chrony'
+        labels:
+          machineconfiguration.openshift.io/role: 'worker'
+      spec:
+        config:
+          ignition:
+            version: '3.2.0'
+          storage:
+            files:
+              - path: '/etc/chrony.conf'
+                mode: 420
+                overwrite: true
+                contents:
+                  source: 'data:text/plain;charset=utf-8;base64,cG9vbCAwLnJoZWwucG9vbC5udHAub3JnIGlidXJzdApkcmlmdGZpbGUgL3Zhci9saWIvY2hyb255L2RyaWZ0Cm1ha2VzdGVwIDEuMCAzCnJ0Y3N5bmMKbG9nZGlyIC92YXIvbG9nL2Nocm9ueQo='
+```
+
+Add a second entry with the `master` role for the control plane nodes.
+
+Each value is a finished `MachineConfig`, not a Butane config. Ignition takes file content as a data
+URL, so encode it first: `base64 -w0 chrony.conf` on Linux, `base64 -i chrony.conf` on macOS. Or
+write a Butane config and paste in the `MachineConfig` that `butane` produces, which does the
+encoding for you.
+
+On bare metal, `clusterInstall.ntpSources` sets the NTP servers of the discovery image. A chrony
+`MachineConfig` replaces the whole `/etc/chrony.conf`, so do not combine the two without checking the
+result on an installed node. AWS nodes use the Amazon Time Sync Service by default.
+
+A map rather than a list lets a clusterset define shared manifests and a cluster add or override
+one by name.
+
+| Platform | ConfigMap | How the installation program receives it |
+|---|---|---|
+| Bare metal | `autoshift-extra-manifests` | `ClusterInstance.extraManifestsRefs`, next to the IDMS and partition ConfigMaps |
+| AWS, vSphere | `autoshift-install-manifests`, shared with the `diskPartitions` `MachineConfig` objects | `ClusterDeployment.spec.provisioning.manifestsConfigMapRef`, which takes a single ConfigMap |
+
+The policy enforces the ConfigMap with `mustonlyhave`, so removing an entry from values also removes it from
+the ConfigMap.
+
+On AWS and vSphere, `manifestsConfigMapRef` cannot change after the `ClusterDeployment` exists. A
+cluster provisioned before this setting existed keeps its original ConfigMap name, which is
+`autoshift-partitions-config` when it used `diskPartitions`.
+
+These are install-time manifests only. Changing `extraManifests` after the installation has no effect on
+the nodes; manage changes after installation with a policy.
+
+The Helm chart rejects an entry when:
+
+- the key has characters other than letters, digits, `-`, `_` and `.`
+- the key starts with `autoshift-`, a prefix reserved for the manifests AutoShift generates
+- the value has no `apiVersion`, `kind` or `metadata.name`
 
 ## Step-by-step guide
 

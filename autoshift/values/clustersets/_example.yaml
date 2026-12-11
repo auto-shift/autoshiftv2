@@ -1986,21 +1986,34 @@ hubClusterSets:
               - eno2
             ipv4: dhcp
             ipv6: disabled
+          vm:                              # VM traffic on its own NICs, kept off the node network
+            type: bond
+            name: bond1
+            state: up
+            mode: active-backup
+            ports:
+              - eno3
+              - eno4
+            ipv4: disabled
+            ipv6: disabled
         routes:
           datacenter:
             destination: '10.0.0.0/8'
             gateway: '192.168.1.1'
             interface: bond0
             metric: '100'
+        # An OVS bridge here must not be br-ex or take the node network's bond: OpenShift builds
+        # br-ex on that bond, and an NNCP that claims either cuts the node off. On a cluster
+        # installed with networking.brEx, set no ovsBridges and map localnets to br-phy.
         ovsBridges:
-          br-ex:
-            name: br-ex
+          vm:
+            name: ovs-br1
             ports:
-              - bond0
+              - bond1
         ovnMappings:
           physnet1:
             localnet: physnet1
-            bridge: br-ex
+            bridge: ovs-br1
         dns:
           servers:
             - '10.0.0.1'

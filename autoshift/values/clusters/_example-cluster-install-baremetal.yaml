@@ -131,8 +131,9 @@ clusters:
       # =====================================================================
       # Hosts — per-host hardware config, shared with other policies
       # =====================================================================
-      # Each key is the short hostname. Siteconfig constructs the FQDN as
-      # {key}.{clusterName}.{baseDomain} for the BareMetalHost and ClusterInstance.
+      # Each key names the host. The node hostname is the host's hostname when set, otherwise
+      # {key}.{clusterName}.{baseDomain} (clusterInstall.hostnameFormat: fqdn, the default) or
+      # {key} (hostnameFormat: short). The nmstate policy selects per-host NNCPs by the same name.
       hosts:
         master-0:
           role: master                              # 'master' (default) or 'worker'
@@ -161,6 +162,7 @@ clusters:
                       prefixLength: 25
         master-1:
           role: master
+          hostname: 'master-1.example.com'          # optional, the node hostname as given
           bmcIP: '192.168.1.11'
           bmcPrefix: 'redfish-virtualmedia'
           bootMACAddress: 'aa:bb:cc:dd:ee:11'
@@ -349,6 +351,7 @@ clusters:
         createCluster: 'true'                       # Required — triggers provisioning
         platform: baremetal                          # 'baremetal', 'aws', or 'vmware'
         baseDomain: example.com
+        hostnameFormat: fqdn                        # 'fqdn' (default): {key}.{cluster}.{baseDomain}; 'short': {key}
         openshiftVersion: '4.22.8'
         cpuArch: x86_64                             # default: x86_64
         openshiftChannel: stable                    # ClusterImageSet channel label (default: stable)
@@ -361,6 +364,7 @@ clusters:
         ingressVip: '10.0.0.3'                      # required for multi-node
         # mastersSchedulable: false                 # default: false
         # cpuPartitioning: 'AllNodes'               # 'None' (default) or 'AllNodes' — install-time only
+        imageType: 'full-iso'                       # 'full-iso' or 'minimal-iso'; default: full-iso with mirrors, else InfraEnv default
 
         # --- Day 1 disk partitioning ---
         # Partitioning Red Hat CoreOS is an install-time operation. The partition has to exist before
@@ -432,7 +436,33 @@ clusters:
         #       mountPath: '/var'
         #       startMiB: 41000
         #       sizeMiB: 0
+
         # fips: true                                # Enable FIPS mode (requires ECDSA/RSA SSH keys, not Ed25519)
+
+        # --- Extra install manifests ---
+        # Manifests the installer applies before the first boot, keyed by file name. Use this for
+        # MachineConfigs that must be in place from the start, such as kernel arguments, rather than
+        # rolling every node through a reboot after install. Install time only: changing this after
+        # the cluster exists has no effect on its nodes, so manage Day 2 changes with a policy.
+        # Each key becomes <key>.yaml; keys starting with autoshift- are reserved.
+        extraManifests:
+          99-worker-kdump:
+            apiVersion: 'machineconfiguration.openshift.io/v1'
+            kind: 'MachineConfig'
+            metadata:
+              name: '99-worker-kdump'
+              labels:
+                machineconfiguration.openshift.io/role: 'worker'
+            spec:
+              config:
+                ignition:
+                  version: '3.2.0'
+                systemd:
+                  units:
+                    - name: 'kdump.service'
+                      enabled: true
+              kernelArguments:
+                - 'crashkernel=256M'
 
         # --- SSH Key (inline or ConfigMap ref) ---
         sshPublicKey: 'ssh-rsa AAAAB3...'

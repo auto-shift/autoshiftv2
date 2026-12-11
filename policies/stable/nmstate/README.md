@@ -200,10 +200,15 @@ Each host can override interface properties from the topology. Per-host override
 
 Per-host NNCPs use `kubernetes.io/hostname` as the nodeSelector. The hostname is resolved in this order:
 
-1. **`hosts.*.hostname`** — if set, uses that value as-is (for non-standard node names)
-2. **Auto-constructed** — `{mapKey}.{clusterDomain}` where `clusterDomain` is looked up from `dns.config.openshift.io/cluster` on the managed cluster
+1. **`hosts.*.hostname`**: if set, uses that value as given (for non-standard node names)
+2. **`{mapKey}`**: when `clusterInstall.hostnameFormat` is `short`
+3. **Auto-constructed**: `{mapKey}.{clusterDomain}`, where `clusterDomain` comes from `dns.config.openshift.io/cluster` on the managed cluster
 
-For cluster-install clusters, the FQDN is constructed in siteconfig as `{mapKey}.{clusterName}.{baseDomain}`.
+The cluster-install siteconfig names nodes by the same rule, so the selectors match the nodes it installs.
+
+Set `hostnameFormat` or `hostname` before the cluster installs. Changing either one later renames no
+node, because OpenShift does not support changing a node hostname after installation, so the
+per-host NNCPs stop matching. See [hosts](../../../docs/cluster-install.md#hosts).
 
 ## Generated NNCPs
 
@@ -401,6 +406,27 @@ Generates:
 - `nmstate-ovs-bridge-br1` — OVS bridge with bond1 port
 - `nmstate-network-config` — OVN bridge mapping
 
+### User-defined networks on a cluster installed with a custom br-ex
+
+A cluster installed with `networking.brEx` (see [cluster install](../../../docs/cluster-install.md))
+already has its bond under `br-phy`, a trunk. Map the localnet to `br-phy` and set no interfaces or
+bridges for it:
+
+```yaml
+config:
+  networking:
+    ovnMappings:
+      net1:
+        localnet: localnet1
+        bridge: br-phy
+```
+
+With `networking.brEx` set, the policy fails rather than build any `networking.interfaces` entry,
+per-host interface override or `networking.ovsBridges` entry that names `br-ex`, `br-phy` or a bond
+port. Building one would take those ports or bridges from the bond and cut the node off the network.
+The check runs on the merged configuration, so an entry inherited from the clusterset or the global
+`config` fails the same way.
+
 ### Per-Host Bond Port Overrides
 
 When hosts have different NIC names but the same topology:
@@ -442,6 +468,8 @@ The `_validate-cluster-install.tpl` validates at Helm render time:
 - Per-host interface references must exist in topology
 - Per-host addresses require `ip` and `prefixLength`
 - Routes require `destination`, `gateway`, and `interface`
+- With `networking.brEx`, no interface or OVS bridge in the merged configuration names `br-ex`,
+  `br-phy` or a bond port
 
 ## Testing
 

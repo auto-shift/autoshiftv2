@@ -203,6 +203,104 @@ clusters:
 		}
 	})
 
+	// The nmstate policy builds every interface and OVS bridge in the merged config. On a brEx
+	// cluster, one inherited from the clusterset or global config that takes a bond port, br-ex or
+	// br-phy cuts the node off, so the validator must check the merged networking, not only the
+	// cluster's own. The base is the ovs-bond example, whose cluster joins clusterset "managed".
+	ovsBond := filepath.Join(root, "autoshift", "values", "clusters", "_example-cluster-install-baremetal-ovs-bond.yaml")
+	brExRefused := []struct {
+		name, values, want string
+	}{
+		{
+			name: "clusterset-bond-on-brex-ports",
+			values: `
+managedClusterSets:
+  managed:
+    config:
+      networking:
+        interfaces:
+          mgmt:
+            type: bond
+            name: bond0
+            mode: active-backup
+            ports:
+              - enp1s0
+              - enp7s0
+`,
+			want: "networking.brEx port enp1s0 is also used by networking.interfaces.mgmt (from clusterset managed)",
+		},
+		{
+			name: "global-ovs-bridge-on-br-ex",
+			values: `
+config:
+  networking:
+    ovsBridges:
+      br-ex:
+        name: br-ex
+        ports:
+          - bond0
+`,
+			want: "networking.ovsBridges.br-ex (from global config) uses br-ex, which networking.brEx owns",
+		},
+		{
+			name: "host-override-on-brex-port",
+			values: `
+clusters:
+  my-ovs-bond-cluster:
+    config:
+      networking:
+        interfaces:
+          data:
+            type: bond
+            name: bond1
+            mode: active-backup
+            ports:
+              - eno3
+              - eno4
+      hosts:
+        ctrl-0:
+          networking:
+            interfaces:
+              data:
+                ports:
+                  - enp7s0
+                  - eno4
+`,
+			want: "host ctrl-0: networking.interfaces.data uses enp7s0, which networking.brEx owns",
+		},
+	}
+	for _, tc := range brExRefused {
+		t.Run("brex/"+tc.name, func(t *testing.T) {
+			vf := mustWriteFile(t, t.TempDir(), "values.yaml", tc.values)
+			_, err := HelmTemplate(chartDir, globalValues, ovsBond, vf)
+			if err == nil {
+				t.Fatal("helm template succeeded; want the validator to refuse networking that takes br-ex's ports or bridges")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("helm template error does not contain %q:\n%v", tc.want, err)
+			}
+		})
+	}
+
+	// An interface on other NICs is fine alongside brEx, wherever it is set.
+	t.Run("brex/clusterset-bond-on-other-nics", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+managedClusterSets:
+  managed:
+    config:
+      networking:
+        interfaces:
+          data:
+            type: bond
+            name: bond1
+            mode: active-backup
+            ports:
+              - eno3
+              - eno4
+`)
+		renderChart(t, chartDir, globalValues, ovsBond, vf)
+	})
+
 	// A per-cluster override is a delta layered on a clusterset, never a whole configuration, so it
 	// is rendered on top of the reference profile. _example.yaml declares every option, which makes
 	// it the strictest base to layer onto.

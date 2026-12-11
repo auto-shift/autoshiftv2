@@ -24,6 +24,10 @@ object-templates-raw: |
       {{- $hubDNS := (lookup "config.openshift.io/v1" "DNS" "" "cluster") | default dict }}
       {{- $baseDomain = (splitList "." (dig "spec" "baseDomain" "" $hubDNS) | rest | join ".") }}
       {{- end }}{{- $fips := (eq (printf "%v" (index $ci "fips" | default false)) "true") }}
+      {{- /* Node hostname: hosts.<key>.hostname when set, otherwise <key> with hostnameFormat
+             short, or <key>.<cluster>.<baseDomain> with fqdn, the default. The nmstate policy
+             applies the same rule to its per-host nodeSelector. */ -}}
+      {{- $hostnameFormat := (index $ci "hostnameFormat" | default "fqdn") }}
       {{- /* config.versionTag pins the clusterset to a specific release; otherwise this
              deployment's own suffix is used. cluster-set-assignment applies the identical rule. */ -}}
       {{- $versionTag := (printf "%v" (index $config "versionTag" | default "")) }}
@@ -55,6 +59,14 @@ object-templates-raw: |
         {{- if not $caTrustBundle }}
         {{- fail (printf "config.disconnected.mirrorRegistry.caRef: ConfigMap %s/%s has no key %s" $refNs (index $caRef "name") (index $caRef "key")) }}
         {{- end }}
+      {{- end }}
+      {{- /* InfraEnv image type: explicit value wins; otherwise full-iso when mirrors are set, else the InfraEnv default. */ -}}
+      {{- $imageType := (index $ci "imageType" | default "") }}
+      {{- if and (not $imageType) (gt (len $mirrors) 0) }}
+      {{- $imageType = "full-iso" }}
+      {{- end }}
+      {{- if and $imageType (ne $imageType "full-iso") (ne $imageType "minimal-iso") }}
+      {{- fail (printf "config.clusterInstall.imageType for %s must be full-iso or minimal-iso, got %s" $clusterName $imageType) }}
       {{- end }}
       {{- $bmcEndpoint := (index $ci "bmcEndpoint" | default "/redfish/v1/Systems/1") }}
       {{- $clusterNetwork := (index $networking "clusterNetwork") }}
@@ -198,6 +210,173 @@ object-templates-raw: |
       {{- end }}
       {{- end }}
 
+      {{- $extraManifests := (index $ci "extraManifests" | default dict) }}
+  {{- /* networking.brEx: a custom br-ex on an OVS bond, the layout the OpenShift documentation gives
+         for balance-slb. On first boot a node applies /etc/nmstate/openshift/<short hostname>.yml,
+         so each host's nmstate is written into one MachineConfig per role. */}}
+      {{- $brEx := (index $networking "brEx" | default dict) }}
+      {{- $brExMtu := (index $brEx "mtu" | default "") }}
+  {{- /* brEx.portMtu sets the bond ports, which carry br-ex, hostVlans and VM traffic alike, so it
+         can be larger than mtu, which sets br-ex and the install VLAN interface. Defaults to mtu. */}}
+      {{- $brExPortMtu := (index $brEx "portMtu" | default $brExMtu) }}
+      {{- $brExIpv4 := (index $brEx "ipv4" | default "") }}
+  {{- /* brEx.vlan tags the machine network: br-phy's end of the patch port is an access port on
+         that VLAN, so everything that leaves br-ex, node and OVN gateway traffic alike, is tagged,
+         and br-phy stays a trunk for VM localnets. At install the host address sits on
+         <first port>.<vlan>. */}}
+      {{- $brExVlan := (index $brEx "vlan" | default 0 | toInt) }}
+      {{- $brExFiles := dict }}
+      {{- if $brEx }}
+      {{- $brOther := dict }}
+      {{- range $k, $v := (index $brEx "bondOtherConfig" | default dict) }}
+      {{- $_ := set $brOther $k (printf "%v" $v) }}
+      {{- end }}
+      {{- $brDns := (index $networking "dns" | default dict) }}
+      {{- range $hostname, $host := $hosts }}
+      {{- $hostBrEx := (dig "networking" "brEx" dict $host) }}
+      {{- $brPorts := (index $hostBrEx "ports" | default (index $brEx "ports")) }}
+      {{- $bondPorts := list }}
+      {{- $portIfaces := list }}
+      {{- range $_, $port := $brPorts }}
+      {{- $bondPorts = append $bondPorts (dict "name" $port) }}
+      {{- $portIface := (dict "name" $port "type" "ethernet" "state" "up" "ipv4" (dict "enabled" false) "ipv6" (dict "enabled" false)) }}
+      {{- if $brExPortMtu }}
+      {{- $_ := set $portIface "mtu" $brExPortMtu }}
+      {{- end }}
+      {{- $portIfaces = append $portIfaces $portIface }}
+      {{- end }}
+      {{- $lag := (dict "mode" (index $brEx "mode") "port" $bondPorts) }}
+      {{- if $brOther }}
+      {{- $_ := set $lag "ovs-db" (dict "other_config" $brOther) }}
+      {{- end }}
+      {{- $brIpv4 := (dict "enabled" true "dhcp" true "auto-route-metric" 48) }}
+      {{- if eq $brExIpv4 "static" }}
+      {{- $brAddrs := list }}
+      {{- range $_, $addr := (dig "ipv4" "addresses" list $hostBrEx) }}
+      {{- $brAddrs = append $brAddrs (dict "ip" (index $addr "ip") "prefix-length" (index $addr "prefixLength" | toInt)) }}
+      {{- end }}
+      {{- $brIpv4 = (dict "enabled" true "dhcp" false "address" $brAddrs) }}
+      {{- end }}
+      {{- $phyPatchPort := (dict "name" "patch-phy-to-ex") }}
+      {{- if gt $brExVlan 0 }}
+      {{- $_ := set $phyPatchPort "vlan" (dict "mode" "access" "tag" $brExVlan) }}
+      {{- end }}
+      {{- /* brEx.hostVlans: host interfaces on further VLANs over the same bond, such as a storage
+             network for Trident. Each is an OVS internal interface with its own MAC, plugged into
+             br-phy as an access port on its VLAN, with the host's static address. */}}
+      {{- $hvPorts := list }}
+      {{- $hvIfaces := list }}
+      {{- $hvRoutes := list }}
+      {{- range $hvName, $hv := (index $brEx "hostVlans" | default dict) }}
+      {{- $hvPorts = append $hvPorts (dict "name" $hvName "vlan" (dict "mode" "access" "tag" (index $hv "id" | toInt))) }}
+      {{- $hvAddrs := list }}
+      {{- range $_, $addr := (dig "hostVlans" $hvName "ipv4" "addresses" list $hostBrEx) }}
+      {{- $hvAddrs = append $hvAddrs (dict "ip" (index $addr "ip") "prefix-length" (index $addr "prefixLength" | toInt)) }}
+      {{- end }}
+      {{- $hvIface := (dict "name" $hvName "type" "ovs-interface" "state" "up" "ipv4" (dict "enabled" true "dhcp" false "address" $hvAddrs) "ipv6" (dict "enabled" false "dhcp" false)) }}
+      {{- if (index $hv "mtu") }}
+      {{- $_ := set $hvIface "mtu" (index $hv "mtu" | toInt) }}
+      {{- end }}
+      {{- $hvIfaces = append $hvIfaces $hvIface }}
+      {{- range $_, $route := (index $hv "routes" | default list) }}
+      {{- $hvRoutes = append $hvRoutes (dict "destination" (index $route "destination") "next-hop-address" (index $route "gateway") "next-hop-interface" $hvName "table-id" 254) }}
+      {{- end }}
+      {{- end }}
+      {{- $brIfaces := (list
+          (dict "name" "br-ex" "type" "ovs-bridge" "state" "up"
+              "bridge" (dict "allow-extra-patch-ports" true "port" (list (dict "name" "br-ex") (dict "name" "patch-ex-to-phy")))
+              "ovs-db" (dict "external_ids" (dict "bridge-uplink" "patch-ex-to-phy")))
+          (dict "name" "br-ex" "type" "ovs-interface" "state" "up" "copy-mac-from" (first $brPorts)
+              "ipv4" $brIpv4 "ipv6" (dict "enabled" false "dhcp" false))
+          (dict "name" "br-phy" "type" "ovs-bridge" "state" "up"
+              "ipv4" (dict "enabled" false) "ipv6" (dict "enabled" false)
+              "bridge" (dict "allow-extra-patch-ports" true "port" (concat (list $phyPatchPort (dict "name" "ovs-bond" "link-aggregation" $lag)) $hvPorts)))
+          (dict "name" "patch-ex-to-phy" "type" "ovs-interface" "state" "up" "patch" (dict "peer" "patch-phy-to-ex"))
+          (dict "name" "patch-phy-to-ex" "type" "ovs-interface" "state" "up" "patch" (dict "peer" "patch-ex-to-phy"))
+      ) }}
+      {{- if $brExMtu }}
+      {{- $_ := set (index $brIfaces 1) "mtu" $brExMtu }}
+      {{- end }}
+      {{- /* The install network's <first port>.<vlan> carries over into the installed system with the
+             host address on it. br-ex takes that address, so the file removes the VLAN interface. */}}
+      {{- $installVlan := list }}
+      {{- if gt $brExVlan 0 }}
+      {{- $installVlan = list (dict "name" (printf "%s.%d" (first $brPorts) $brExVlan) "type" "vlan" "state" "absent") }}
+      {{- end }}
+      {{- $brState := (dict "interfaces" (concat $installVlan $brIfaces $portIfaces $hvIfaces)) }}
+      {{- $brRoutes := list }}
+      {{- if eq $brExIpv4 "static" }}
+      {{- $brRoutes = append $brRoutes (dict "destination" "0.0.0.0/0" "next-hop-address" (index $brEx "gateway") "next-hop-interface" "br-ex" "table-id" 254) }}
+      {{- end }}
+      {{- $brRoutes = concat $brRoutes $hvRoutes }}
+      {{- if $brRoutes }}
+      {{- $_ := set $brState "routes" (dict "config" $brRoutes) }}
+      {{- end }}
+      {{- if (index $brDns "servers") }}
+      {{- $brResolver := (dict "server" (index $brDns "servers")) }}
+      {{- if (index $brDns "search") }}
+      {{- $_ := set $brResolver "search" (index $brDns "search") }}
+      {{- end }}
+      {{- $_ := set $brState "dns-resolver" (dict "config" $brResolver) }}
+      {{- end }}
+      {{- $brRole := (index $host "role" | default "master") }}
+      {{- /* The node reads the file named for its own short hostname: the first label of
+             hosts.<key>.hostname when set, else the key, as hostnameFormat builds both forms. */}}
+      {{- $brShort := (index $host "hostname" | default $hostname | splitList "." | first) }}
+      {{- $roleFiles := (index $brExFiles $brRole | default dict) }}
+      {{- $_ := set $roleFiles $brShort ($brState | toYaml | base64enc) }}
+      {{- $_ := set $brExFiles $brRole $roleFiles }}
+      {{- end }}
+      {{- end }}
+      {{- if or $extraManifests $brExFiles }}
+  {{- /* Install-time manifests from config, such as MachineConfigs that must be in place before
+         the first boot. mustonlyhave, so a manifest removed from config also leaves the ConfigMap. */}}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: autoshift-extra-manifests
+        namespace: {{ $clusterName }}
+      data:
+      {{- range $emKey, $emObj := $extraManifests }}
+        {{ $emKey }}.yaml: |
+          {{ $emObj | toYaml | autoindent }}
+      {{- end }}
+      {{- range $brRole, $files := $brExFiles }}
+        autoshift-br-ex-{{ $brRole }}.yaml: |
+          apiVersion: machineconfiguration.openshift.io/v1
+          kind: MachineConfig
+          metadata:
+            name: 10-br-ex-{{ $brRole }}
+            labels:
+              machineconfiguration.openshift.io/role: {{ $brRole }}
+          spec:
+            config:
+              ignition:
+                version: 3.2.0
+              storage:
+                files:
+          {{- range $shortName, $b64 := $files }}
+                  - path: /etc/nmstate/openshift/{{ $shortName }}.yml
+                    mode: 420
+                    overwrite: true
+                    contents:
+                      source: data:text/plain;charset=utf-8;base64,{{ $b64 }}
+          {{- end }}
+      {{- end }}
+      {{- end }}
+      {{- $manifestRefs := list }}
+      {{- if (gt (len $mirrors) 0) }}
+      {{- $manifestRefs = append $manifestRefs "autoshift-idms-config" }}
+      {{- end }}
+      {{- if $partList }}
+      {{- $manifestRefs = append $manifestRefs "autoshift-partitions-config" }}
+      {{- end }}
+      {{- if or $extraManifests $brExFiles }}
+      {{- $manifestRefs = append $manifestRefs "autoshift-extra-manifests" }}
+      {{- end }}
+
   {{- /* The ClusterInstance extraManifestsRefs reach the installer only through this template:
          the SiteConfig operator renders them into manifestsConfigMapRefs here, nowhere else. */}}
   - complianceType: musthave
@@ -254,13 +433,10 @@ object-templates-raw: |
               - {{ $network }}
           {{- end }}
             sshPublicKey: {{ $sshPublicKey }}
-          {{- if or (gt (len $mirrors) 0) $partList }}
+          {{- if $manifestRefs }}
             manifestsConfigMapRefs:
-          {{- if (gt (len $mirrors) 0) }}
-              - name: autoshift-idms-config
-          {{- end }}
-          {{- if $partList }}
-              - name: autoshift-partitions-config
+          {{- range $_, $ref := $manifestRefs }}
+              - name: {{ $ref }}
           {{- end }}
           {{- end }}
 
@@ -318,8 +494,10 @@ object-templates-raw: |
           spec:
             agentLabels:
               agentBareMetal-generated-infraenv-ai-flow: {{ printf "%s-%s" $clusterName $clusterName }}
+          {{- if $imageType }}
+            imageType: {{ $imageType }}
+          {{- end }}
           {{- if (gt (len $mirrors) 0) }}
-            imageType: full-iso
             mirrorRegistryRef:
               name: mirror-registry-config
               namespace: {{ $clusterName }}
@@ -366,7 +544,14 @@ object-templates-raw: |
             hubAcceptsClient: true
 
       {{- range $hostname, $host := $hosts }}
-        {{ $hostFQDN := (printf "%s.%s.%s" $hostname $clusterName $baseDomain) }}
+        {{ $nodeHostname := (index $host "hostname" | default "") }}
+        {{- if not $nodeHostname }}
+          {{- if eq $hostnameFormat "short" }}
+            {{- $nodeHostname = $hostname }}
+          {{- else }}
+            {{- $nodeHostname = (printf "%s.%s.%s" $hostname $clusterName $baseDomain) }}
+          {{- end }}
+        {{- end }}
         {{ $hostBmcEndpoint := (index $host "bmcEndpoint" | default $bmcEndpoint) }}
         {{ $bmcAddress := (printf "%s://%s%s" (index $host "bmcPrefix") (index $host "bmcIP") $hostBmcEndpoint) }}
   - complianceType: musthave
@@ -385,7 +570,8 @@ object-templates-raw: |
             namespace: {{ $clusterName }}
             annotations:
               inspect.metal3.io: disabled
-              bmac.agent-install.openshift.io/hostname: {{ $hostFQDN }}
+              bmac.agent-install.openshift.io/hostname: {{ $nodeHostname | quote }}
+              bmac.agent-install.openshift.io/role: {{ index $host "role" | default "master" }}
             labels:
               infraenvs.agent-install.openshift.io: {{ $clusterName }}
           spec:
@@ -406,6 +592,7 @@ object-templates-raw: |
       {{- $netInterfaces := (index $networking "interfaces" | default dict) }}
       {{- $hostNet := (index $host "networking" | default dict) }}
       {{- $hostNetIfaces := (index $hostNet "interfaces" | default dict) }}
+      {{- $hostBrEx := (index $hostNet "brEx" | default dict) }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -435,6 +622,69 @@ object-templates-raw: |
       {{- end }}
       {{- end }}
               interfaces:
+      {{- if $brEx }}
+  {{- /* br-ex does not exist until the installed node first boots, so the install network uses
+         the bond ports directly: the first port carries the host address, as in the documented
+         install-config networkConfig for balance-slb. */}}
+        {{- range $idx, $port := (index $hostBrEx "ports" | default (index $brEx "ports")) }}
+                - name: {{ $port }}
+                  type: ethernet
+                  state: up
+          {{- /* Untagged, the first port carries the host address on the machine network, so it takes
+                 brEx.mtu; the other ports and a tagged parent take portMtu. */}}
+          {{- $installPortMtu := ternary $brExMtu $brExPortMtu (and (eq $idx 0) (eq $brExVlan 0)) }}
+          {{- if $installPortMtu }}
+                  mtu: {{ $installPortMtu }}
+          {{- end }}
+          {{- if or (ne $idx 0) (gt $brExVlan 0) }}
+                  ipv4:
+                    enabled: false
+          {{- else if eq $brExIpv4 "static" }}
+                  ipv4:
+                    enabled: true
+                    dhcp: false
+                    address:
+            {{- range $_, $addr := (dig "ipv4" "addresses" list $hostBrEx) }}
+                      - ip: {{ index $addr "ip" }}
+                        prefix-length: {{ index $addr "prefixLength" }}
+            {{- end }}
+          {{- else }}
+                  ipv4:
+                    enabled: true
+                    dhcp: true
+          {{- end }}
+                  ipv6:
+                    enabled: false
+        {{- end }}
+        {{- if gt $brExVlan 0 }}
+        {{- $brFirstPort := (first (index $hostBrEx "ports" | default (index $brEx "ports"))) }}
+                - name: {{ printf "%s.%d" $brFirstPort $brExVlan }}
+                  type: vlan
+                  state: up
+                  vlan:
+                    base-iface: {{ $brFirstPort }}
+                    id: {{ $brExVlan }}
+          {{- if $brExMtu }}
+                  mtu: {{ $brExMtu }}
+          {{- end }}
+          {{- if eq $brExIpv4 "static" }}
+                  ipv4:
+                    enabled: true
+                    dhcp: false
+                    address:
+            {{- range $_, $addr := (dig "ipv4" "addresses" list $hostBrEx) }}
+                      - ip: {{ index $addr "ip" }}
+                        prefix-length: {{ index $addr "prefixLength" }}
+            {{- end }}
+          {{- else }}
+                  ipv4:
+                    enabled: true
+                    dhcp: true
+          {{- end }}
+                  ipv6:
+                    enabled: false
+        {{- end }}
+      {{- end }}
       {{- range $ifaceId, $topoIface := $netInterfaces }}
         {{- $ifaceType := (index $topoIface "type" | default "ethernet") }}
         {{- $ifaceName := (index $topoIface "name" | default "") }}
@@ -537,9 +787,20 @@ object-templates-raw: |
         {{- end }}
       {{- end }}{{- $netRoutes := (index $networking "routes" | default dict) }}
       {{- $hostRoutes := (index $hostNet "routes" | default dict) }}
-      {{- if or (gt (len (keys $netRoutes)) 0) (gt (len (keys $hostRoutes)) 0) }}
+      {{- $brExGateway := "" }}
+      {{- if $brEx }}
+      {{- if eq $brExIpv4 "static" }}
+      {{- $brExGateway = (index $brEx "gateway") }}
+      {{- end }}
+      {{- end }}
+      {{- if or (gt (len (keys $netRoutes)) 0) (gt (len (keys $hostRoutes)) 0) $brExGateway }}
               routes:
                 config:
+        {{- if $brExGateway }}
+                  - destination: 0.0.0.0/0
+                    next-hop-address: {{ $brExGateway }}
+                    next-hop-interface: {{ ternary (printf "%s.%d" (first (index $hostBrEx "ports" | default (index $brEx "ports"))) $brExVlan) (first (index $hostBrEx "ports" | default (index $brEx "ports"))) (gt $brExVlan 0) }}
+        {{- end }}
         {{- range $_, $route := $netRoutes }}
                   - destination: {{ index $route "destination" }}
                     next-hop-address: {{ index $route "gateway" }}
@@ -575,10 +836,17 @@ object-templates-raw: |
       {{- end }}
         nodes:
       {{- range $hostname, $host := $hosts }}
-        {{ $hostFQDN := (printf "%s.%s.%s" $hostname $clusterName $baseDomain) }}
+        {{ $nodeHostname := (index $host "hostname" | default "") }}
+        {{- if not $nodeHostname }}
+          {{- if eq $hostnameFormat "short" }}
+            {{- $nodeHostname = $hostname }}
+          {{- else }}
+            {{- $nodeHostname = (printf "%s.%s.%s" $hostname $clusterName $baseDomain) }}
+          {{- end }}
+        {{- end }}
         {{ $hostBmcEndpoint := (index $host "bmcEndpoint" | default $bmcEndpoint) }}
         {{ $bmcAddress := (printf "%s://%s%s" (index $host "bmcPrefix") (index $host "bmcIP") $hostBmcEndpoint) }}
-          - hostName: {{ $hostFQDN }}
+          - hostName: {{ $nodeHostname | quote }}
             role: {{ index $host "role" | default "master" }}
             bmcAddress: {{ $bmcAddress }}
             bmcCredentialsName:
@@ -593,13 +861,10 @@ object-templates-raw: |
         pullSecretRef:
           name: {{ printf "%s-pull-secret" $clusterName }}
         sshPublicKey: {{ $sshPublicKey }}
-      {{- if or (gt (len $mirrors) 0) $partList }}
+      {{- if $manifestRefs }}
         extraManifestsRefs:
-      {{- if (gt (len $mirrors) 0) }}
-          - name: autoshift-idms-config
-      {{- end }}
-      {{- if $partList }}
-          - name: autoshift-partitions-config
+      {{- range $_, $ref := $manifestRefs }}
+          - name: {{ $ref }}
       {{- end }}
       {{- end }}
         templateRefs:
