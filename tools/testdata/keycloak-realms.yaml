@@ -1,0 +1,25 @@
+# Stubs for the spoke-side reads in the keycloak realm policies, for the example realm "apps":
+#   apps-realm             the realm export realm-import.yaml reads with fromConfigMap
+#   apps-web-app-client    the client Secret client-secrets.yaml generates; realm-import.yaml waits
+#                          for it and client-copies.yaml copies it
+#
+# Values are deliberately low-entropy placeholders — tools/testdata/ is intentionally NOT allowlisted
+# in .gitleaks.toml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: apps-realm
+  namespace: keycloak-system
+data:
+  realm.json: |
+    {"realm": "apps", "enabled": false, "clients": [{"clientId": "web-app", "publicClient": false}, {"clientId": "web-ui", "publicClient": true}]}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: apps-web-app-client
+  namespace: keycloak-system
+type: Opaque
+data:
+  client-id: d2ViLWFwcA==
+  client-secret: dGVzdHRlc3Q=

@@ -1,0 +1,95 @@
+# One KeycloakRealmImport per entry in config.keycloak.realms. The realm representation is built on
+# the target, in order, later sources winning:
+#   1. fromConfigMap: a full realm export (JSON) in a ConfigMap on the cluster, for realms too large
+#      for values, such as one another policy ships
+#   2. realm: an inline realm representation, merged key by key; lists replace whole
+#   3. clients: each listed client's spec is merged over the client of that clientId, or the client is
+#      added as a confidential client when the realm does not have it
+# Each listed client's secret is the one policy-keycloak-client-secrets generated. The realm carries
+# only a placeholder, ${KC_CLIENT_<CLIENTID>}, that the import fills from the Secret, so no secret
+# value is stored in the KeycloakRealmImport.
+#
+# The import is one-shot: Keycloak creates the realm and keeps it, and a later change to the import
+# does not update an existing realm. So every listed client's Secret must exist before the import is
+# written; until then the policy fails, naming the missing Secrets.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $ns := (dig "keycloak" "namespace" "keycloak-system" $cfg) hub}}
+  {{hub- $realms := (dig "keycloak" "realms" (list) $cfg) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {{hub $ns hub}}
+  {{hub- range $r := $realms hub}}
+  {{hub- $name := (index $r "name" | default "") hub}}
+  {{hub- if not $name hub}}
+  {{hub- fail "config.keycloak.realms: every realm needs a name" hub}}
+  {{hub- end hub}}
+  {{hub- $gen := dict hub}}
+  {{hub- range $c := (index $r "clients" | default list) hub}}
+  {{hub- $id := (index $c "clientId" | default "") hub}}
+  {{hub- if not $id hub}}
+  {{hub- fail (printf "config.keycloak.realms[%s].clients: every client needs a clientId" $name) hub}}
+  {{hub- end hub}}
+  {{hub- $secretName := (printf "%s-%s-client" $name $id | lower | replace "_" "-") hub}}
+  {{hub- $placeholder := (printf "KC_CLIENT_%s" ($id | upper | replace "-" "_" | replace "." "_")) hub}}
+  {{hub- $_ := set $gen $id (dict "secretName" $secretName "placeholder" $placeholder "spec" (index $c "spec" | default dict)) hub}}
+  {{hub- end hub}}
+  {{hub- $ref := (index $r "fromConfigMap" | default dict) hub}}
+  {{- $realm := dict }}
+  {{hub- if index $ref "name" hub}}
+  {{- $realm = (fromConfigMap "{{hub index $ref "namespace" | default $ns hub}}" "{{hub index $ref "name" hub}}" "{{hub index $ref "key" | default "realm.json" hub}}" | fromJson) }}
+  {{hub- end hub}}
+  {{- $realm = (mergeOverwrite $realm (`{{hub index $r "realm" | default dict | toRawJson hub}}` | fromJson)) }}
+  {{- $_ := set $realm "realm" "{{hub $name hub}}" }}
+  {{- $gen := (`{{hub $gen | toRawJson hub}}` | fromJson) }}
+  {{- $missing := list }}
+  {{- range $id, $g := $gen }}
+  {{-   if not (lookup "v1" "Secret" "{{hub $ns hub}}" (index $g "secretName")) }}
+  {{-     $missing = append $missing (index $g "secretName") }}
+  {{-   end }}
+  {{- end }}
+  {{- if $missing }}
+  {{-   fail (printf "The {{hub $name hub}} realm import waits for its client Secrets. Missing in {{hub $ns hub}}, from policy-keycloak-client-secrets: %s" (join ", " $missing)) }}
+  {{- end }}
+  {{- $seen := dict }}
+  {{- $clients := list }}
+  {{- range $cl := (index $realm "clients" | default list) }}
+  {{-   $id := (index $cl "clientId" | default "") }}
+  {{-   if hasKey $gen $id }}
+  {{-     $cl = (mergeOverwrite $cl (index (index $gen $id) "spec" | default dict)) }}
+  {{-     $_ := set $cl "secret" (printf "${%s}" (index (index $gen $id) "placeholder")) }}
+  {{-     $_ := set $seen $id true }}
+  {{-   end }}
+  {{-   $clients = append $clients $cl }}
+  {{- end }}
+  {{- range $id, $g := $gen }}
+  {{-   if not (hasKey $seen $id) }}
+  {{-     $cl := (mergeOverwrite (dict "clientId" $id "enabled" true "publicClient" false "clientAuthenticatorType" "client-secret") (index $g "spec" | default dict)) }}
+  {{-     $_ := set $cl "secret" (printf "${%s}" (index $g "placeholder")) }}
+  {{-     $clients = append $clients $cl }}
+  {{-   end }}
+  {{- end }}
+  {{- $_ := set $realm "clients" $clients }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: k8s.keycloak.org/v2beta1
+      kind: KeycloakRealmImport
+      metadata:
+        name: {{hub $name | lower | replace "_" "-" hub}}
+        namespace: {{hub $ns hub}}
+      spec:
+        keycloakCRName: keycloak
+        {{- if $gen }}
+        placeholders:
+        {{- range $id, $g := $gen }}
+          {{ index $g "placeholder" }}:
+            secret:
+              name: {{ index $g "secretName" }}
+              key: client-secret
+        {{- end }}
+        {{- end }}
+        realm: {{ $realm | toRawJson }}
+  {{hub- end hub}}

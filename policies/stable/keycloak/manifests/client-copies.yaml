@@ -1,0 +1,37 @@
+# Copies each client Secret from the Keycloak namespace into the namespaces listed in its client's
+# copyTo, for applications that read their OIDC client credentials from their own namespace. The
+# copy keeps the name and carries client-id and client-secret.
+#
+# fromSecret runs on the target and fails until policy-keycloak-client-secrets has written the
+# source, which is why this is a separate policy that depends on it.
+#
+# The Keycloak namespace is asserted too, so the policy checks something when no client has copyTo
+# (a ConfigurationPolicy with nothing in it reports Compliant).
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $ns := (dig "keycloak" "namespace" "keycloak-system" $cfg) hub}}
+  {{hub- $realms := (dig "keycloak" "realms" (list) $cfg) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {{hub $ns hub}}
+  {{hub- range $r := $realms hub}}
+  {{hub- range $c := (index $r "clients" | default list) hub}}
+  {{hub- $secretName := (printf "%s-%s-client" (index $r "name") (index $c "clientId") | lower | replace "_" "-") hub}}
+  {{hub- range $target := (index $c "copyTo" | default list) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: {{hub $secretName hub}}
+        namespace: {{hub $target hub}}
+      type: Opaque
+      data:
+        client-id: '{{ fromSecret "{{hub $ns hub}}" "{{hub $secretName hub}}" "client-id" }}'
+        client-secret: '{{ fromSecret "{{hub $ns hub}}" "{{hub $secretName hub}}" "client-secret" }}'
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}

@@ -1,0 +1,81 @@
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: keycloak
+# Layout convention:
+#   manifests/ — desired state to APPLY; respects dry-run via remediationAction: ${REMEDIATION}
+#   test/      — assertions to OBSERVE (readiness/status); ALWAYS remediationAction: inform
+# A policy's path points at a single FILE, or a DIRECTORY when it has 2+ manifests (a dir is a
+# wildcard: drop a file in, no config edit). Keep placement.yaml at the dir root, NOT inside a
+# wildcarded manifests dir. Per-deployment scalars (${...}) live here and in placement.yaml only —
+# never in manifests/, whose hub templates contain $vars that substitution would clobber.
+#
+# The Keycloak PostgreSQL DB has three modes (config.keycloak.db.mode): cnpg (default, needs
+# the cloudnative-pg operator — enable autoshift.io/cloudnative-pg), simple, external. The database
+# policy has NO hard dependency on the CNPG operator policy so simple/external work without it.
+placementBindingDefaults:
+  name: binding-policy-keycloak
+policyDefaults:
+  namespace: ${POLICY_NAMESPACE}
+  # ${REMEDIATION} = inform when autoshift.dryRun, else enforce.
+  remediationAction: ${REMEDIATION}
+  severity: high
+  consolidateManifests: false
+  evaluationInterval:
+    compliant: ${EVAL_COMPLIANT}
+    noncompliant: ${EVAL_NONCOMPLIANT}
+  standards:
+    - NIST SP 800-53
+  categories:
+    - CM Configuration Management
+  controls:
+    - CM-2 Baseline Configuration
+  placement:
+    placementPath: placement.yaml
+policies:
+  # Operator install through the shared components/operator-install chart: namespace + OperatorPolicy.
+  - name: policy-keycloak-operator-install
+    manifests:
+      - path: manifests/operator-install
+  # PostgreSQL database (cnpg / simple / external, from config.keycloak.db).
+  - name: policy-keycloak-database
+    dependencies:
+      - name: policy-keycloak-operator-install
+    manifests:
+      - path: manifests/database.yaml
+  # Keycloak CR + TLS Service.
+  - name: policy-keycloak-instance
+    dependencies:
+      - name: policy-keycloak-database
+    manifests:
+      - path: manifests/instance.yaml
+  # Readiness gate (inform): Keycloak CR reports Ready.
+  - name: policy-keycloak-instance-test
+    remediationAction: inform
+    dependencies:
+      - name: policy-keycloak-instance
+    manifests:
+      - path: test/keycloak-ready.yaml
+  # A generated secret for every confidential client in config.keycloak.realms[].clients.
+  - name: policy-keycloak-client-secrets
+    dependencies:
+      - name: policy-keycloak-operator-install
+    manifests:
+      - path: manifests/client-secrets.yaml
+  # One KeycloakRealmImport per realm in config.keycloak.realms.
+  - name: policy-keycloak-realm-import
+    dependencies:
+      - name: policy-keycloak-instance-test
+      - name: policy-keycloak-client-secrets
+    # The template fails with the client Secrets it is waiting for. Keep only that reason, not the
+    # template-error wrapper.
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
+    manifests:
+      - path: manifests/realm-import.yaml
+  # Copies of client Secrets into the namespaces in each client's copyTo.
+  - name: policy-keycloak-client-copies
+    dependencies:
+      - name: policy-keycloak-client-secrets
+    manifests:
+      - path: manifests/client-copies.yaml
