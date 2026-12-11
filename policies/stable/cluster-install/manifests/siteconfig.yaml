@@ -570,7 +570,7 @@ object-templates-raw: |
             namespace: {{ $clusterName }}
             annotations:
               inspect.metal3.io: disabled
-              bmac.agent-install.openshift.io/hostname: {{ $nodeHostname }}
+              bmac.agent-install.openshift.io/hostname: {{ $nodeHostname | quote }}
               bmac.agent-install.openshift.io/role: {{ index $host "role" | default "master" }}
             labels:
               infraenvs.agent-install.openshift.io: {{ $clusterName }}
@@ -630,8 +630,11 @@ object-templates-raw: |
                 - name: {{ $port }}
                   type: ethernet
                   state: up
-          {{- if $brExPortMtu }}
-                  mtu: {{ $brExPortMtu }}
+          {{- /* Untagged, the first port carries the host address on the machine network, so it takes
+                 brEx.mtu; the other ports and a tagged parent take portMtu. */}}
+          {{- $installPortMtu := ternary $brExMtu $brExPortMtu (and (eq $idx 0) (eq $brExVlan 0)) }}
+          {{- if $installPortMtu }}
+                  mtu: {{ $installPortMtu }}
           {{- end }}
           {{- if or (ne $idx 0) (gt $brExVlan 0) }}
                   ipv4:
@@ -843,7 +846,7 @@ object-templates-raw: |
         {{- end }}
         {{ $hostBmcEndpoint := (index $host "bmcEndpoint" | default $bmcEndpoint) }}
         {{ $bmcAddress := (printf "%s://%s%s" (index $host "bmcPrefix") (index $host "bmcIP") $hostBmcEndpoint) }}
-          - hostName: {{ $nodeHostname }}
+          - hostName: {{ $nodeHostname | quote }}
             role: {{ index $host "role" | default "master" }}
             bmcAddress: {{ $bmcAddress }}
             bmcCredentialsName:

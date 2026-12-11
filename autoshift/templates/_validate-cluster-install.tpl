@@ -883,8 +883,8 @@ Collects all errors and reports them together.
       {{- end }}
       {{- if hasKey $brEx "vlan" }}
         {{- $brVlan := (toString $brEx.vlan) }}
-        {{- if or (not (regexMatch "^[0-9]+$" $brVlan)) (lt (atoi $brVlan) 1) (gt (atoi $brVlan) 4094) }}
-          {{- $errors = append $errors (printf "%s: networking.brEx.vlan must be a VLAN ID from 1 to 4094 (got: '%s')" $path $brVlan) }}
+        {{- if or (not (regexMatch "^[1-9][0-9]*$" $brVlan)) (gt (atoi $brVlan) 4094) }}
+          {{- $errors = append $errors (printf "%s: networking.brEx.vlan must be a decimal VLAN ID from 1 to 4094 with no leading zeros (got: '%s')" $path $brVlan) }}
         {{- else }}
           {{/* At install the host address sits on <first port>.<vlan>; Linux caps interface names at 15 characters. */}}
           {{- range $hostname, $host := $hosts }}
@@ -894,6 +894,18 @@ Collects all errors and reports them together.
               {{- $errors = append $errors (printf "%s host %s: the install VLAN interface %s is longer than the 15 characters Linux allows; use a shorter first bond port name" $path $hostname $vlanIface) }}
             {{- end }}
           {{- end }}
+        {{- end }}
+      {{- end }}
+      {{/* The first-boot br-ex state is one file per role, named for the node's short hostname, so
+           two hosts of one role with the same short name would share a file. */}}
+      {{- $shortSeen := dict }}
+      {{- range $hostname, $host := $hosts }}
+        {{- $short := (toString ($host.hostname | default $hostname) | splitList "." | first) }}
+        {{- $seenKey := printf "%s/%s" (toString ($host.role | default "master")) $short }}
+        {{- if hasKey $shortSeen $seenKey }}
+          {{- $errors = append $errors (printf "%s host %s: short hostname %s is also used by host %s of the same role; networking.brEx writes one file per short hostname" $path $hostname $short (index $shortSeen $seenKey)) }}
+        {{- else }}
+          {{- $_ := set $shortSeen $seenKey $hostname }}
         {{- end }}
       {{- end }}
       {{/* brEx.hostVlans: host interfaces on further VLANs over the bond, each an OVS internal
@@ -927,6 +939,13 @@ Collects all errors and reports them together.
         {{- else if or (has $hvName (list "br-ex" "br-phy" "br-int" "br-ext" "br-local" "br-nexthop" "br0" "ext" "int" "tun0" "ext-vxlan" "ovs-bond")) (regexMatch "^(patch-|k8s-|ovn-k8s-|genev_sys_|vxlan_sys_)" $hvName) }}
           {{- $errors = append $errors (printf "%s: '%s' is reserved by OpenShift or used by br-ex" $hvAt $hvName) }}
         {{- end }}
+        {{- $bondPorts := ($brEx.ports | default list) }}
+        {{- range $_, $host := $hosts }}
+          {{- $bondPorts = concat $bondPorts (dig "networking" "brEx" "ports" list $host) }}
+        {{- end }}
+        {{- if has $hvName (without $bondPorts "") }}
+          {{- $errors = append $errors (printf "%s: '%s' is a networking.brEx bond port; a host VLAN interface needs its own name" $hvAt $hvName) }}
+        {{- end }}
         {{- if not (kindIs "map" $hv) }}
           {{- $errors = append $errors (printf "%s must be a map with id, and optionally mtu and routes" $hvAt) }}
           {{- continue }}
@@ -937,8 +956,8 @@ Collects all errors and reports them together.
           {{- end }}
         {{- end }}
         {{- $hvId := (toString ($hv.id | default "")) }}
-        {{- if or (not (regexMatch "^[0-9]+$" $hvId)) (lt (atoi $hvId) 1) (gt (atoi $hvId) 4094) }}
-          {{- $errors = append $errors (printf "%s.id must be a VLAN ID from 1 to 4094" $hvAt) }}
+        {{- if or (not (regexMatch "^[1-9][0-9]*$" $hvId)) (gt (atoi $hvId) 4094) }}
+          {{- $errors = append $errors (printf "%s.id must be a decimal VLAN ID from 1 to 4094 with no leading zeros" $hvAt) }}
         {{- else if eq $hvId (toString ($brEx.vlan | default "")) }}
           {{- $errors = append $errors (printf "%s.id %s is the machine network VLAN, networking.brEx.vlan" $hvAt $hvId) }}
         {{- else if hasKey $hvSeenIds $hvId }}
@@ -947,8 +966,8 @@ Collects all errors and reports them together.
         {{- $_ := set $hvSeenIds $hvId $hvName }}
         {{- if hasKey $hv "mtu" }}
           {{- $hvMtu := (toString $hv.mtu) }}
-          {{- if not (regexMatch "^[0-9]+$" $hvMtu) }}
-            {{- $errors = append $errors (printf "%s.mtu must be an integer" $hvAt) }}
+          {{- if not (regexMatch "^[1-9][0-9]*$" $hvMtu) }}
+            {{- $errors = append $errors (printf "%s.mtu must be a decimal integer with no leading zeros" $hvAt) }}
           {{- else if and (regexMatch "^[1-9][0-9]*$" $brPortMtuStr) (gt (atoi $hvMtu) (atoi $brPortMtuStr)) }}
             {{- $errors = append $errors (printf "%s.mtu %s is larger than %s, the bond ports' MTU" $hvAt $hvMtu (ternary (printf "networking.brEx.portMtu %s" $brPortMtuStr) (printf "networking.brEx.mtu %s" $brPortMtuStr) (hasKey $brEx "portMtu"))) }}
           {{- end }}
@@ -1018,9 +1037,16 @@ Collects all errors and reports them together.
           {{- end }}
         {{- end }}
       {{- end }}
-      {{- range $routeId, $route := (dig "routes" dict $networking) }}
-        {{- if eq (toString ($route.interface | default "")) "br-ex" }}
-          {{- $errors = append $errors (printf "%s route %s: interface br-ex does not exist on the install network; networking.brEx.gateway sets the default route on br-ex" $path $routeId) }}
+      {{- $mergedRoutes := dict }}
+      {{- range $layer := $netLayers }}
+        {{- $from := ternary "" (printf " (from %s)" (index $layer 0)) (eq (index $layer 0) "") }}
+        {{- range $routeId, $route := (dig "routes" dict (index $layer 1)) }}
+          {{- $_ := set $mergedRoutes $routeId (dict "from" $from "item" (merge (deepCopy $route) (dig $routeId "item" dict $mergedRoutes))) }}
+        {{- end }}
+      {{- end }}
+      {{- range $routeId, $entry := $mergedRoutes }}
+        {{- if eq (toString ($entry.item.interface | default "")) "br-ex" }}
+          {{- $errors = append $errors (printf "%s route %s%s: interface br-ex does not exist on the install network; networking.brEx.gateway sets the default route on br-ex" $path $routeId $entry.from) }}
         {{- end }}
       {{- end }}
       {{- range $hostname, $host := $hosts }}
@@ -1039,7 +1065,13 @@ Collects all errors and reports them together.
             {{- $errors = append $errors (printf "%s host %s: networking.brEx port %s is also used by %s" $path $hostname $port (index $claimed (toString $port))) }}
           {{- end }}
         {{- end }}
-        {{- range $ifaceId, $override := (dig "networking" "interfaces" dict $host) }}
+        {{- $hostOverrides := dict }}
+        {{- range $layer := (list (dig "hosts" $hostname "networking" "interfaces" dict ($.Values.config | default dict)) (dig "config" "hosts" $hostname "networking" "interfaces" dict $cs) (dig "networking" "interfaces" dict $host)) }}
+          {{- range $ifaceId, $override := $layer }}
+            {{- $_ := set $hostOverrides $ifaceId (merge (deepCopy $override) (index $hostOverrides $ifaceId | default dict)) }}
+          {{- end }}
+        {{- end }}
+        {{- range $ifaceId, $override := $hostOverrides }}
           {{- range $u := ($override.ports | default list) }}
             {{- if has (toString $u) (concat $brPorts (list "br-ex" "br-phy")) }}
               {{- $errors = append $errors (printf "%s host %s: networking.interfaces.%s uses %s, which networking.brEx owns" $path $hostname $ifaceId (toString $u)) }}

@@ -32,11 +32,23 @@ object-templates-raw: |
         {{hub- end hub}}
       {{hub- end hub}}
     {{hub- end hub}}
+    {{- /* A per-host override reaches only that host, so check it against that host's own bond:
+           its brEx.ports override, else the cluster's brEx.ports. */}}
     {{hub- range $h, $host := $hosts hub}}
+      {{hub- $hostOwned := dict "br-ex" "networking.brEx" "br-phy" "networking.brEx" hub}}
+      {{hub- $hostPorts := (dig "networking" "brEx" "ports" list $host) hub}}
+      {{hub- $portsFrom := printf "hosts.%s.networking.brEx.ports" $h hub}}
+      {{hub- if not $hostPorts hub}}
+        {{hub- $hostPorts = (index $brEx "ports" | default list) hub}}
+        {{hub- $portsFrom = "networking.brEx.ports" hub}}
+      {{hub- end hub}}
+      {{hub- range $p := $hostPorts hub}}
+        {{hub- $_ := set $hostOwned (toString $p) $portsFrom hub}}
+      {{hub- end hub}}
       {{hub- range $id, $o := (dig "networking" "interfaces" dict $host) hub}}
         {{hub- range $u := (index $o "ports" | default list) hub}}
-          {{hub- if hasKey $brOwned (toString $u) hub}}
-            {{hub- $conflicts = append $conflicts (printf "hosts.%s.networking.interfaces.%s uses %s, owned by %s" $h $id (toString $u) (index $brOwned (toString $u))) hub}}
+          {{hub- if hasKey $hostOwned (toString $u) hub}}
+            {{hub- $conflicts = append $conflicts (printf "hosts.%s.networking.interfaces.%s uses %s, owned by %s" $h $id (toString $u) (index $hostOwned (toString $u))) hub}}
           {{hub- end hub}}
         {{hub- end hub}}
       {{hub- end hub}}

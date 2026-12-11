@@ -194,7 +194,10 @@ object-templates-raw: |
   {{- /* provisioning.manifestsConfigMapRef is immutable once the ClusterDeployment exists, so an
          installed cluster keeps the ConfigMap name it was created with. */}}
       {{- $manifestsCM := (dig "spec" "provisioning" "manifestsConfigMapRef" "name" "autoshift-install-manifests" $existingCD) }}
-      {{- if or $partList $extraManifests }}
+  {{- /* Once the ClusterDeployment references the ConfigMap it stays enforced, empty when the last
+         partition and manifest are removed, so stale install input does not linger. */}}
+      {{- $cmReferenced := (dig "spec" "provisioning" "manifestsConfigMapRef" "name" "" $existingCD) }}
+      {{- if or $partList $extraManifests $cmReferenced }}
   {{- /* Install-time manifests: the Day 1 disk partitioning for the partition-for-var-log* rules,
          and the extraManifests from config. Hive takes extra install manifests from one ConfigMap,
          provisioning.manifestsConfigMapRef, which is this cluster's equivalent of the SiteConfig
@@ -208,7 +211,7 @@ object-templates-raw: |
       metadata:
         name: {{ $manifestsCM }}
         namespace: {{ $clusterName }}
-      data:
+      data:{{ if not (or $partList $extraManifests) }} {}{{ end }}
       {{- if $partList }}
       {{- range $_, $role := (index $parts "roles" | default (list "master" "worker")) }}
         autoshift-partitions-{{ $role }}.yaml: |
@@ -301,7 +304,7 @@ object-templates-raw: |
               name: {{ $clusterName }}-aws-creds
             region: {{ $region }}
         provisioning:
-        {{- if or $partList $extraManifests }}
+        {{- if or $partList $extraManifests $cmReferenced }}
           manifestsConfigMapRef:
             name: {{ $manifestsCM }}
         {{- end }}
