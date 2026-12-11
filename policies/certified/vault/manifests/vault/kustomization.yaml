@@ -1,0 +1,232 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Production HashiCorp Vault: HA (raft, 3 nodes) + persistence + TLS (cert-manager) + injector.
+# Per-cluster values (version, storage size) are visible ACM lookups.
+# NOTE: Vault must be one-time initialized + unsealed after first deploy — an imperative op that
+# declarative policy can't express (see README). With Shamir (default) that is manual; configure a
+# KMS `seal` stanza in the raft config below for auto-unseal.
+#
+# Deploying a third-party Helm chart: two ways.
+#
+# Vendored (used here). chart/autoshift-vault is a local wrapper chart whose only dependency is the
+# Red Hat certified HashiCorp Vault chart, stored as the archive in chart/autoshift-vault/charts/.
+# The policy renders without network access, so it works on a disconnected hub. Values for the
+# wrapped chart go under `vault:`; `global:` stays at the top. The chart defaults to the certified
+# UBI images on registry.connect.redhat.com.
+#
+# From a Helm repository. Drop helmGlobals and the wrapper, name the chart itself, and move the
+# values under `vault:` up one level:
+#
+#   helmCharts:
+#     - name: vault
+#       repo: https://charts.openshift.io   # any Helm repository, or oci://<registry>/<path>
+#       version: 0.35.0
+#       releaseName: vault
+#       namespace: vault
+#
+# The OpenShift GitOps repo server then downloads the chart on every render, on every hub, whether
+# or not the policy is placed anywhere, so every hub needs network access to that repository.
+helmGlobals:
+  chartHome: chart
+helmCharts:
+  - name: autoshift-vault
+    releaseName: vault
+    namespace: vault
+    skipTests: true
+    valuesInline:
+      global:
+        # OpenShift: drop the chart's fixed runAsUser/fsGroup so the restricted-v2 SCC assigns UIDs.
+        openshift: true
+        tlsDisable: false
+      vault:
+        injector:
+          enabled: true
+          resources:
+            requests: {memory: 128Mi, cpu: 100m}
+            limits: {memory: 256Mi, cpu: 250m}
+        server:
+          # The image is set per cluster by a patch below. The chart's own tag stays literal because it
+          # also derives the app.kubernetes.io/version label from it, which a hub template would mangle.
+          # The certified values switch the readiness probe to an HTTP check that reports an
+          # uninitialized Vault ready. An empty path keeps the chart's default `vault status` probe,
+          # which existing installs already run: a musthave update cannot remove the old exec handler,
+          # and a probe with both is rejected.
+          readinessProbe:
+            path: ''
+          # Auto-unseal token for the transit seal (Component A). Absent on non-transit clusters, so the
+          # env's secretKeyRef is patched optional below; the transit-token sync policy creates it on
+          # transit spokes. VAULT_TOKEN is read by the transit seal at startup.
+          extraSecretEnvironmentVars:
+            - envName: VAULT_TOKEN
+              secretName: vault-transit-token
+              secretKey: token
+          resources:
+            requests: {memory: 256Mi, cpu: 250m}
+            limits: {memory: 1Gi, cpu: 1}
+          dataStorage:
+            # size is set via the patch below (the chart emits size UNQUOTED, so an ACM {{hub}} value
+            # would break the YAML; a kustomize patch on the rendered PVC serializes it QUOTED).
+            # storageClass stays cluster-default (omit) — patch it the same way for a per-cluster class.
+            enabled: true
+            size: 10Gi
+          extraVolumes:
+            - type: secret
+              name: vault-tls
+            # Hub CA public cert for the transit seal (transit spokes only; patched optional below so
+            # non-transit clusters, which don't have this secret, still start).
+            - type: secret
+              name: vault-transit-ca
+          # Passthrough Route so transit spokes on OTHER clusters can reach this Vault (the in-cluster
+          # Service is not reachable cross-cluster). Host is set per-cluster via the patch below.
+          route:
+            enabled: true
+            activeService: true
+            tls:
+              termination: passthrough
+          ha:
+            enabled: true
+            replicas: 3
+            raft:
+              enabled: true
+              setNodeId: true
+              config: |
+                ui = true
+                listener "tcp" {
+                  address = "[::]:8200"
+                  cluster_address = "[::]:8201"
+                  tls_cert_file = "/vault/userconfig/vault-tls/tls.crt"
+                  tls_key_file  = "/vault/userconfig/vault-tls/tls.key"
+                  tls_client_ca_file = "/vault/userconfig/vault-tls/ca.crt"
+                }
+                storage "raft" {
+                  path = "/vault/data"
+                  retry_join { leader_api_addr = "https://vault-0.vault-internal:8200" leader_ca_cert_file = "/vault/userconfig/vault-tls/ca.crt" }
+                  retry_join { leader_api_addr = "https://vault-1.vault-internal:8200" leader_ca_cert_file = "/vault/userconfig/vault-tls/ca.crt" }
+                  retry_join { leader_api_addr = "https://vault-2.vault-internal:8200" leader_ca_cert_file = "/vault/userconfig/vault-tls/ca.crt" }
+                }
+                service_registration "kubernetes" {}
+                {{ `{{hub- $vault := (dig "vault" (dict) (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml)) hub}}` }}
+                {{ `{{hub- $labels := .ManagedClusterLabels hub}}` }}
+                {{ `{{hub- $sealType := (index $labels "autoshift.io/vault-seal-type" | default "shamir") hub}}` }}
+                {{ `{{hub- $kmsKeyId := (dig "kms" "keyId" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-key-id")) hub}}` }}
+                {{ `{{hub- if eq $sealType "transit" hub}}` }}
+                {{ `{{hub- $transitAddress := (dig "transit" "address" "" $vault | default (index $labels "autoshift.io/vault-transit-address")) hub}}` }}
+                {{ `{{hub- if not $transitAddress hub}}` }}
+                {{ `{{hub- $transitHost := (dig "spec" "host" "" (lookup "route.openshift.io/v1" "Route" "vault" "vault" | default dict)) hub}}` }}
+                {{ `{{hub- if not $transitHost hub}}` }}
+                {{ `{{hub- fail "vault-seal-type transit needs config.vault.transit.address, or the hub Vault Route vault/vault to discover it from" hub}}` }}
+                {{ `{{hub- end hub}}` }}
+                {{ `{{hub- $transitAddress = printf "https://%s" $transitHost hub}}` }}
+                {{ `{{hub- end hub}}` }}
+                seal "transit" {
+                  address     = "{{ `{{hub $transitAddress hub}}` }}"
+                  key_name    = "{{ `{{hub dig "transit" "key" "" $vault | default (index $labels "autoshift.io/vault-transit-key") | default "autoshift-unseal" hub}}` }}"
+                  mount_path  = "{{ `{{hub dig "transit" "mount" "" $vault | default (index $labels "autoshift.io/vault-transit-mount") | default "transit/" hub}}` }}"
+                  tls_ca_cert = "/vault/userconfig/vault-transit-ca/ca.crt"
+                }
+                {{ `{{hub- end hub}}` }}
+                {{ `{{hub- if eq $sealType "awskms" hub}}` }}
+                {{ `{{hub- if not $kmsKeyId hub}}` }}
+                {{ `{{hub- fail "vault-seal-type awskms needs config.vault.kms.keyId" hub}}` }}
+                {{ `{{hub- end hub}}` }}
+                seal "awskms" {
+                  region     = "{{ `{{hub dig "kms" "region" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-region") | default "us-east-1" hub}}` }}"
+                  kms_key_id = "{{ `{{hub $kmsKeyId hub}}` }}"
+                }
+                {{ `{{hub- end hub}}` }}
+                {{ `{{hub- if eq $sealType "gcpckms" hub}}` }}
+                {{ `{{hub- $kmsProject := (dig "kms" "project" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-project")) hub}}` }}
+                {{ `{{hub- $kmsKeyRing := (dig "kms" "keyRing" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-key-ring")) hub}}` }}
+                {{ `{{hub- if not (and $kmsProject $kmsKeyRing $kmsKeyId) hub}}` }}
+                {{ `{{hub- fail "vault-seal-type gcpckms needs config.vault.kms.project, keyRing and keyId" hub}}` }}
+                {{ `{{hub- end hub}}` }}
+                seal "gcpckms" {
+                  project    = "{{ `{{hub $kmsProject hub}}` }}"
+                  region     = "{{ `{{hub dig "kms" "region" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-region") | default "global" hub}}` }}"
+                  key_ring   = "{{ `{{hub $kmsKeyRing hub}}` }}"
+                  crypto_key = "{{ `{{hub $kmsKeyId hub}}` }}"
+                }
+                {{ `{{hub- end hub}}` }}
+                {{ `{{hub- if eq $sealType "azurekeyvault" hub}}` }}
+                {{ `{{hub- $kmsTenantId := (dig "kms" "tenantId" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-tenant-id")) hub}}` }}
+                {{ `{{hub- $kmsVaultName := (dig "kms" "vaultName" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-vault-name")) hub}}` }}
+                {{ `{{hub- if not (and $kmsTenantId $kmsVaultName $kmsKeyId) hub}}` }}
+                {{ `{{hub- fail "vault-seal-type azurekeyvault needs config.vault.kms.tenantId, vaultName and keyId" hub}}` }}
+                {{ `{{hub- end hub}}` }}
+                seal "azurekeyvault" {
+                  tenant_id  = "{{ `{{hub $kmsTenantId hub}}` }}"
+                  vault_name = "{{ `{{hub $kmsVaultName hub}}` }}"
+                  key_name   = "{{ `{{hub $kmsKeyId hub}}` }}"
+                }
+                {{ `{{hub- end hub}}` }}
+# Patch the rendered PVC's storage with a per-cluster ACM lookup (kustomize quotes it -> valid YAML).
+patches:
+  - target:
+      kind: StatefulSet
+      name: vault
+    patch: |-
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: '{{hub dig "vault" "storageSize" "" (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml) | default (index .ManagedClusterLabels "autoshift.io/vault-storage-size") | default "10Gi" hub}}'
+  # The injected agent runs the same Vault release as the server. Patched rather than set in values:
+  # the chart writes the image inside a quoted string, which a hub template's own quotes would break.
+  - target:
+      kind: Deployment
+      name: vault-agent-injector
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: vault-agent-injector
+      spec:
+        template:
+          spec:
+            containers:
+              - name: sidecar-injector
+                env:
+                  - name: AGENT_INJECT_VAULT_IMAGE
+                    value: 'registry.connect.redhat.com/hashicorp/vault:{{hub index .ManagedClusterLabels "autoshift.io/vault-version" | default "2.2.2" hub}}-ubi'
+  # The chart's injector NetworkPolicy omits metadata.namespace (doesn't template .Release.Namespace),
+  # so it renders namespace-less and ACM can't place it -> policy NonCompliant. Stamp it explicitly.
+  - target:
+      kind: NetworkPolicy
+      name: vault-agent-injector
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: vault
+  # Set the Route host per-cluster (chart emits host: unquoted, so an ACM {{hub}} would break YAML;
+  # patch it quoted). Empty -> OpenShift auto-assigns; the transit provider sets config.vault.externalHostname.
+  - target:
+      kind: Route
+      name: vault
+    patch: |-
+      - op: add
+        path: /spec/host
+        value: '{{hub dig "vault" "externalHostname" "" (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml) | default (index .ManagedClusterLabels "autoshift.io/vault-external-hostname") hub}}'
+  # The server image, from autoshift.io/vault-version. Also makes the transit secrets optional so
+  # non-transit clusters (no vault-transit-token / vault-transit-ca) still start: the VAULT_TOKEN env
+  # ref and the vault-transit-ca volume.
+  - target:
+      kind: StatefulSet
+      name: vault
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: vault
+      spec:
+        template:
+          spec:
+            volumes:
+              - name: userconfig-vault-transit-ca
+                secret:
+                  optional: true
+            containers:
+              - name: vault
+                image: 'registry.connect.redhat.com/hashicorp/vault:{{hub index .ManagedClusterLabels "autoshift.io/vault-version" | default "2.2.2" hub}}-ubi'
+                env:
+                  - name: VAULT_TOKEN
+                    valueFrom:
+                      secretKeyRef:
+                        optional: true
