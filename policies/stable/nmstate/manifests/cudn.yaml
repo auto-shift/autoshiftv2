@@ -1,7 +1,7 @@
 # ClusterUserDefinedNetwork resources for secondary localnet (OpenShift Virtualization).
 # physicalNetworkName must match networking.ovnMappings.*.localnet (NNCP bridge-mappings).
-# Fail loudly when namespaceSelector or physicalNetworkName is missing — an empty CUDN
-# would report Compliant while attaching nothing useful.
+# Per-VLAN CUDNs auto-select namespaces labeled vlan-<id>: "" (projects join by that label).
+# Untagged CUDNs (no vlans list) still require an explicit namespaceSelector.
 object-templates-raw: |
   {{hub $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) hub}}
   {{hub- $config := (index ($cm.data | default dict) "config" | default "" | fromYaml) hub}}
@@ -19,14 +19,14 @@ object-templates-raw: |
       {{hub fail (printf "networking.cudns.%s.physicalNetworkName is required (must match an ovnMappings localnet)" $cudnId) hub}}
     {{hub- end hub}}
     {{hub- $nsSelector := (dig "namespaceSelector" (dict) $cudn) hub}}
-    {{hub- if or (empty $nsSelector) (eq (len (keys $nsSelector)) 0) hub}}
-      {{hub fail (printf "networking.cudns.%s.namespaceSelector is required (label or name selector for projects that join this localnet)" $cudnId) hub}}
-    {{hub- end hub}}
     {{hub- $vlans := (index $cudn "vlans" | default list) hub}}
     {{hub- $mtu := (index $cudn "mtu" | default "") hub}}
     {{hub- $ipamMode := (index $cudn "ipamMode" | default "Disabled") hub}}
     {{hub- $role := (index $cudn "role" | default "Secondary") hub}}
     {{hub- if eq (len $vlans) 0 hub}}
+      {{hub- if or (empty $nsSelector) (eq (len (keys $nsSelector)) 0) hub}}
+        {{hub fail (printf "networking.cudns.%s.namespaceSelector is required when vlans is empty (untagged localnet); per-VLAN CUDNs auto-select vlan-<id>: \"\"" $cudnId) hub}}
+      {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: k8s.ovn.org/v1
@@ -60,6 +60,12 @@ object-templates-raw: |
         {{hub- if or (eq (printf "%v" $vlanId) "0") (eq (printf "%v" $vlanId) "") hub}}
           {{hub fail (printf "networking.cudns.%s.vlans entries require a non-zero id" $cudnId) hub}}
         {{hub- end hub}}
+        {{hub- $vlanLabel := (printf "vlan-%v" $vlanId) hub}}
+        {{hub- $autoLabels := (dict $vlanLabel "") hub}}
+        {{hub- $extraLabels := (dig "matchLabels" (dict) $nsSelector) hub}}
+        {{hub- range $lk, $lv := $extraLabels hub}}
+          {{hub- $_ := set $autoLabels $lk $lv hub}}
+        {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: k8s.ovn.org/v1
@@ -68,7 +74,8 @@ object-templates-raw: |
         name: {{hub $vlanName hub}}
       spec:
         namespaceSelector:
-          {{hub $nsSelector | toYaml | autoindent hub}}
+          matchLabels:
+            {{hub $autoLabels | toYaml | autoindent hub}}
         network:
           topology: Localnet
           localnet:

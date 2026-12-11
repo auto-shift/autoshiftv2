@@ -2035,9 +2035,8 @@ hubClusterSets:
         cudns:
           vm:
             physicalNetworkName: physnet-vm
-            namespaceSelector:
-              matchLabels:
-                example.com/vm-net: 'true'
+            # Per VLAN, CUDN auto-selects namespaces labeled vlan-<id>: ''
+            # (for example vlan-100: ''). Label the project accordingly.
             vlans:
               - id: 100
         dns:

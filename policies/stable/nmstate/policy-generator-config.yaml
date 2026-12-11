@@ -64,5 +64,6 @@ policies:
       noncompliant: >
         {{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}.
         networking.cudns.<id> requires physicalNetworkName (matching an ovnMappings
-        localnet) and namespaceSelector. Optional vlans[].id emits one Access-mode
-        ClusterUserDefinedNetwork per VLAN.
+        localnet). Optional vlans[].id emits one Access-mode ClusterUserDefinedNetwork
+        per VLAN with namespaceSelector matchLabels vlan-<id>: "". Untagged CUDNs (no
+        vlans) still require namespaceSelector.

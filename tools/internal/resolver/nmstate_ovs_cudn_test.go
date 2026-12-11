@@ -110,9 +110,6 @@ func TestNMState_CUDN_EmitsAccessVLAN(t *testing.T) {
 		"cudns": map[string]interface{}{
 			"vm": map[string]interface{}{
 				"physicalNetworkName": "physnet-vm",
-				"namespaceSelector": map[string]interface{}{
-					"matchLabels": map[string]interface{}{"example.com/vm-net": "true"},
-				},
 				"vlans": []interface{}{
 					map[string]interface{}{"id": 100},
 				},
@@ -137,7 +134,7 @@ func TestNMState_CUDN_EmitsAccessVLAN(t *testing.T) {
 		"kind: ClusterUserDefinedNetwork",
 		"name: vm-vlan-100",
 		"physicalNetworkName: physnet-vm",
-		"example.com/vm-net",
+		"vlan-100",
 		"mode: Access",
 		"id: 100",
 	} {
@@ -147,7 +144,7 @@ func TestNMState_CUDN_EmitsAccessVLAN(t *testing.T) {
 	}
 }
 
-func TestNMState_CUDN_RequiresNamespaceSelector(t *testing.T) {
+func TestNMState_CUDN_UntaggedRequiresNamespaceSelector(t *testing.T) {
 	raw, err := KustomizeBuild(filepath.Join(repoRoot(t), nmstateChart))
 	if err != nil {
 		t.Fatalf("KustomizeBuild: %v", err)
@@ -156,7 +153,6 @@ func TestNMState_CUDN_RequiresNamespaceSelector(t *testing.T) {
 		"cudns": map[string]interface{}{
 			"vm": map[string]interface{}{
 				"physicalNetworkName": "physnet-vm",
-				"vlans":               []interface{}{map[string]interface{}{"id": 100}},
 			},
 		},
 	}))
@@ -166,6 +162,6 @@ func TestNMState_CUDN_RequiresNamespaceSelector(t *testing.T) {
 	res := r.ResolvePolicy(raw, nmstateHubContext(t))
 	joined := strings.Join(res.Errors, "\n")
 	if !strings.Contains(joined, "namespaceSelector is required") {
-		t.Fatalf("expected fail for missing namespaceSelector; got errors=%v", res.Errors)
+		t.Fatalf("expected fail for missing namespaceSelector on untagged CUDN; got errors=%v", res.Errors)
 	}
 }

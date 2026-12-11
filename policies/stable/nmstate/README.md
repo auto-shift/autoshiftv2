@@ -152,26 +152,27 @@ uplinks should use OVS `balance-slb` (or LACP) on the bridge rather than Linux b
 
 ### ClusterUserDefinedNetwork (secondary localnet)
 
-Emits `ClusterUserDefinedNetwork` objects for OpenShift Virtualization VMs. Projects join by
-label via `namespaceSelector` (see project-onboarding). `physicalNetworkName` must match an
-`ovnMappings` `localnet`.
+Emits `ClusterUserDefinedNetwork` objects for OpenShift Virtualization VMs.
+`physicalNetworkName` must match an `ovnMappings` `localnet`.
+
+Each `vlans[].id` creates one Access-mode CUDN whose `namespaceSelector` is set automatically to
+`vlan-<id>: ''` (for example `vlan-100: ''`). Label the project Namespace with that key (see
+project-onboarding). Extra `namespaceSelector.matchLabels` from values are merged in.
 
 ```yaml
     cudns:
       vm:
         physicalNetworkName: physnet-vm
-        namespaceSelector:
-          matchLabels:
-            example.com/vm-net: 'true'
         vlans:
-          - id: 100                  # optional; one CUDN per id (Access VLAN)
+          - id: 100                  # -> CUDN selects namespaces with vlan-100: ''
         # mtu: 9000                  # optional
         # ipamMode: Disabled         # default
         # role: Secondary            # default
 ```
 
 A singular `cudn:` block with the same fields is also accepted (stored as id `cudn`). Without
-`vlans`, one untagged CUDN named after the map key is created.
+`vlans`, one untagged CUDN named after the map key is created and then `namespaceSelector` is
+required.
 
 ### Static Routes
 
@@ -472,9 +473,6 @@ config:
     cudns:
       vm:
         physicalNetworkName: physnet-vm
-        namespaceSelector:
-          matchLabels:
-            example.com/vm-net: 'true'
         vlans:
           - id: 100
 ```
@@ -482,7 +480,7 @@ config:
 Generates:
 - `nmstate-ovs-bridge-br-phy` — OVS bridge with `bond-data` `balance-slb` members
 - `nmstate-network-config` — `physnet-vm` → `br-phy` mapping
-- `ClusterUserDefinedNetwork` `vm-vlan-100` — Access VLAN 100 on that physnet
+- `ClusterUserDefinedNetwork` `vm-vlan-100` — Access VLAN 100, selects `vlan-100: ''`
 
 ### Per-Host Bond Port Overrides
 
@@ -517,7 +515,7 @@ config:
 Cluster-install install-time networking (machine/cluster CIDRs, bootstrap bonds, and so on) is
 validated by `_validate-cluster-install.tpl`. Day 2 `ovsBridges` link-aggregation ports and
 `cudns` are enforced by this policy at NNCP / CUDN render time (missing `physicalNetworkName`,
-`namespaceSelector`, or OVS bond member NICs fail loudly).
+missing `namespaceSelector` on untagged CUDNs, or OVS bond member NICs fail loudly).
 
 ## Testing
 
