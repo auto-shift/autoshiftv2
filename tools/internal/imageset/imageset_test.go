@@ -247,6 +247,24 @@ func TestPinValidatedOnItsOwnChannel(t *testing.T) {
 	}
 }
 
+// Two clusters in one values file, each on a different channel of the same package, each
+// pinning a CSV only its own channel carries. Each pin must be validated and emitted on the
+// channel of the entry that supplied it: the file's first -channel label must not be assigned
+// to both pins. clusterset.yaml requests stable-3.18, so both channels are mirrored.
+func TestPinsInOneFileValidatedOnTheirOwnChannels(t *testing.T) {
+	log, set, err := generate(t, nil, "clusterset.yaml", "cluster-two-channel-pins.yaml")
+	if err != nil {
+		t.Fatalf("generation failed: %v\n%s", err, log)
+	}
+	got := channels(t, set)
+	if c := got["quay-operator/stable-3.17"]; c.MinVersion != "3.17.2" {
+		t.Errorf("quay-operator/stable-3.17 minVersion = %q, want 3.17.2 (the first entry's pin, on its own channel)", c.MinVersion)
+	}
+	if c := got["quay-operator/stable-3.18"]; c.MinVersion != "3.18.0" {
+		t.Errorf("quay-operator/stable-3.18 minVersion = %q, want 3.18.0 (3.18.0 from clusterset.yaml and 3.18.1 from the second entry)", c.MinVersion)
+	}
+}
+
 func TestPinMissingFromCatalogFails(t *testing.T) {
 	log, _, err := generate(t, nil, "clusterset.yaml", "cluster-bad-pin.yaml")
 	if err == nil {

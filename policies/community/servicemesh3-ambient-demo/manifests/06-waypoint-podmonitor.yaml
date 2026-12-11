@@ -1,0 +1,16 @@
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: monitoring.coreos.com/v1
+      kind: PodMonitor
+      metadata:
+        name: istio-waypoint-monitor
+        namespace: bookinfo-demo
+      spec:
+        selector:
+          matchLabels:
+            gateway.istio.io/managed: istio.io-mesh-controller
+        podMetricsEndpoints:
+          - port: metrics
+            path: /stats/prometheus
+            interval: 30s

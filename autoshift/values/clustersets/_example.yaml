@@ -1379,6 +1379,7 @@ hubClusterSets:
         dbImage: ''                            # PostgreSQL image for gitlab-db; '' = Operator default
         dbPoolerImage: ''                      # PgBouncer image for both Poolers; '' = Operator default
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
+        imageTagSuffix: '-fips'                # appended to GitLab image tags; '-fips' = GitLab's FIPS images, '' = standard images
       # =======================================================================
       # JFrog Artifactory
       # =======================================================================
@@ -1734,6 +1735,12 @@ hubClusterSets:
       #   versions:
       #     - 'servicemeshoperator3.vX.Y.Z'
       #   startingCSV: 'servicemeshoperator3.vX.Y.Z'
+      # =======================================================================
+      # Service Mesh 3 ambient — runtime config (not operator install)
+      # =======================================================================
+      servicemesh3-ambient:
+        mtls:
+          mode: STRICT                  # STRICT (default) or PERMISSIVE
       # tas:
       #   versions:
       #     - 'rhtas-operator.vX.Y.Z'
@@ -1817,6 +1824,23 @@ hubClusterSets:
           gpu:
             minReplicas: 1
             maxReplicas: 2
+      # =======================================================================
+      # Connectivity Link. Requires the connectivity-link label.
+      # =======================================================================
+      # Same key as the version pin (config.connectivity-link.versions). Each block is merged
+      # over the policy's base spec: maps merge key by key and these values win. Name only
+      # what you change.
+      connectivity-link:
+        # Authorino spec. Base: clusterWide true, replicas 1, logLevel info, logMode production,
+        # oidcServer TLS off. Any spec field except listener.tls, which follows the service-ca
+        # certificate.
+        authorino:
+          replicas: 1
+          logLevel: info
+        # Kuadrant spec. Base: observability.enable true.
+        kuadrant:
+          observability:
+            enable: true
       # =======================================================================
       # LeaderWorkerSet. Requires the leader-worker-set label.
       # =======================================================================
@@ -2344,6 +2368,10 @@ hubClusterSets:
                 cpu: '250m'
                 memory: '128Mi'
             repo:
+              # Trust the cluster's CA bundle in this team's repo server, for Git servers signed by a
+              # private certificate authority. Turning it off later leaves systemCATrust on the
+              # ArgoCD resource; remove it by hand.
+              cluster_ca_bundle: true
               limits:
                 cpu: '1000m'
                 memory: '1024Mi'
@@ -2698,11 +2726,12 @@ hubClusterSets:
       servicemesh3operator-subscription-name: servicemeshoperator3
       servicemesh3operator-channel: stable
       servicemesh3operator-version: 'servicemeshoperator3.v3.5.0'
-      servicemesh3operator-istio-version: '1.24.3'  # Istio control plane version
+      servicemesh3operator-istio-version: 'v1.31.1'  # Istio control plane version (vX.Y.Z or vX.Y-latest)
       servicemesh3operator-tempo: 'false'            # Enable Tempo distributed tracing
       servicemesh3operator-source: redhat-operators
       servicemesh3operator-source-namespace: openshift-marketplace
       servicemesh3-ambient: 'false'                  # Enable Ambient mesh mode
+      servicemesh3-ambient-demo: 'false'              # Deploy bookinfo ambient demo
 
       # =======================================================================
       # MetalLB
@@ -3467,6 +3496,16 @@ hubClusterSets:
       # only until config.ztwim.defaultX509Validity expires. policy-ztwim-operand-drift reports
       # when this is needed and stays Compliant when it is not.
       ztwim-operand-reconcile: 'false'
+
+      # =======================================================================
+      # Connectivity Link
+      # =======================================================================
+      connectivity-link: 'false'
+      connectivity-link-subscription-name: rhcl-operator
+      connectivity-link-channel: stable
+      connectivity-link-source: redhat-operators
+      connectivity-link-source-namespace: openshift-marketplace
+      connectivity-link-version: ''
 
       # =======================================================================
       # Leader Worker Set

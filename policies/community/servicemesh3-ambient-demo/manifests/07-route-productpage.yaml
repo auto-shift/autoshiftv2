@@ -1,0 +1,76 @@
+# The ingress Gateway gets a ClusterIP Service and an OpenShift Route, not a cloud load balancer.
+# Istio's default for a Gateway is a LoadBalancer Service, which on a cloud provisions a public load
+# balancer and on bare metal without MetalLB never gets an address. The Route uses the cluster's
+# ingress domain and certificate, and works under mesh-wide STRICT mTLS because it reaches the
+# gateway, which forwards into the mesh over HBONE.
+#
+# The Service type is set through spec.infrastructure.parametersRef, the Gateway API field Istio
+# documents for customizing the Deployment and Service it generates. Istio overlays the ConfigMap's
+# service key on the generated Service.
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: bookinfo-ingress-options
+        namespace: bookinfo-demo
+      data:
+        service: |
+          spec:
+            type: ClusterIP
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata:
+        name: bookinfo-ingress
+        namespace: bookinfo-demo
+      spec:
+        infrastructure:
+          parametersRef:
+            group: ''
+            kind: ConfigMap
+            name: bookinfo-ingress-options
+        gatewayClassName: istio
+        listeners:
+          - name: http
+            port: 80
+            protocol: HTTP
+            allowedRoutes:
+              namespaces:
+                from: Same
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      metadata:
+        name: productpage
+        namespace: bookinfo-demo
+      spec:
+        parentRefs:
+          - name: bookinfo-ingress
+        rules:
+          - matches:
+              - path:
+                  type: PathPrefix
+                  value: /
+            backendRefs:
+              - name: productpage
+                port: 9080
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: route.openshift.io/v1
+      kind: Route
+      metadata:
+        name: bookinfo
+        namespace: bookinfo-demo
+      spec:
+        to:
+          kind: Service
+          name: bookinfo-ingress-istio
+        port:
+          targetPort: http
+        tls:
+          termination: edge
+          insecureEdgeTerminationPolicy: Redirect

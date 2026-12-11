@@ -14,6 +14,8 @@ Deploys GitLab on OpenShift with configurable backends for PostgreSQL, Redis, an
 
 > **Note:** Cert-manager is not required when using edge-terminated routes (the default). OpenShift's router handles TLS termination. GitLab's `installCertmanager` is set to `false`.
 
+> **Note:** GitLab chart 10.x (GitLab Operator 3.5) defaults to the Gateway API and disables Ingress. The policy sets `global.gatewayApi.enabled: false`, `global.ingress.enabled: true` and `global.ingress.tls.enabled: false`, so OpenShift creates edge-terminated Routes from the chart's Ingress objects. OpenShift does not install the `TCPRoute` CRD that the chart's Gateway API path requires.
+
 ### Secrets for External Mode
 
 When using `external` mode for any service, create the corresponding secret on the target cluster before enabling.
@@ -153,7 +155,10 @@ hubClusterSets:
         dbImage: ''                                # PostgreSQL image; empty = CloudNativePG Operator default
         dbPoolerImage: ''                          # PgBouncer image for both Poolers; empty = Operator default
         dbPrimaryUpdate: 'unsupervised'            # supervised = wait for a manual primary switchover
+        imageTagSuffix: ''                         # '-fips' selects GitLab's FIPS images (FIPS-mode clusters)
 ```
+
+`imageTagSuffix` sets the chart's `global.image.tagSuffix`. On a cluster installed in FIPS mode, set it to `-fips` so every GitLab component runs GitLab's FIPS images. It is a config value rather than a label because label values must start with a letter or digit.
 
 ## Managed Mode Details
 

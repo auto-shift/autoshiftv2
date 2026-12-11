@@ -1,0 +1,20 @@
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if empty $raw hub}}
+  {{hub- fail (printf "ConfigMap %s.rendered-config in %s has no config key" .ManagedClusterName .PolicyMetadata.namespace) hub}}
+  {{hub- end hub}}
+  {{hub- $cfg := ($raw | fromYaml | default dict) hub}}
+  {{hub- $mode := dig "servicemesh3-ambient" "mtls" "mode" "STRICT" $cfg hub}}
+  {{hub- if not (has $mode (list "STRICT" "PERMISSIVE")) hub}}
+  {{hub- fail (printf "config.servicemesh3-ambient.mtls.mode must be STRICT or PERMISSIVE, got %q" $mode) hub}}
+  {{hub- end hub}}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: security.istio.io/v1
+      kind: PeerAuthentication
+      metadata:
+        name: default
+        namespace: istio-system
+      spec:
+        mtls:
+          mode: '{{hub $mode hub}}'
