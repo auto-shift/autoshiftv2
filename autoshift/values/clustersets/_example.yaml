@@ -1755,9 +1755,6 @@ hubClusterSets:
         # versions:
         #   - 'kubevirt-hyperconverged.vX.Y.Z'
         # startingCSV: 'kubevirt-hyperconverged.vX.Y.Z'
-        # HyperConverged evictionStrategy. Unset leaves the operator's default for the topology
-        # (None on a single-node cluster); LiveMigrate there blocks node drains.
-        evictionStrategy: LiveMigrate
         # Changed Block Tracking selectors, used when the virt-cbt label is 'true' and the operator
         # is 4.22 or later (Developer Preview). Unset: VMs labeled changedBlockTracking: 'true'.
         cbt:
@@ -1767,23 +1764,39 @@ hubClusterSets:
           namespaceLabelSelector:
             matchLabels:
               example.com/vm-backup: 'true'
-        # Boot source import templates, passed through to HyperConverged dataImportCronTemplates.
-        dataImportCronTemplates:
-          - metadata:
-              name: centos-stream9-custom
-            spec:
-              schedule: '0 */12 * * *'
-              garbageCollect: Outdated
-              managedDataSource: centos-stream9-custom
-              template:
-                spec:
-                  source:
-                    registry:
-                      url: 'docker://quay.io/containerdisks/centos-stream:9'
-                  storage:
-                    resources:
-                      requests:
-                        storage: 30Gi
+        # Any HyperConverged spec field, merged over AutoShift's defaults: maps merge key by key,
+        # lists are replaced whole. Removing a key here removes it from the cluster. Changed Block
+        # Tracking is set by virt-cbt and cbt above, not here.
+        hyperconverged:
+          # Unset leaves the operator's default for the topology (None on a single-node cluster);
+          # LiveMigrate there blocks node drains.
+          evictionStrategy: LiveMigrate
+          # liveMigrationConfig:
+          #   parallelMigrationsPerCluster: 10      # other liveMigrationConfig defaults are kept
+          # featureGates:
+          #   alignCPUs: true
+          # defaultRuntimeClass: performance-<PerformanceProfile name>
+          # permittedHostDevices:
+          #   pciHostDevices:
+          #     - pciDeviceSelector: '8086:1593'
+          #       resourceName: intel.com/e810
+          # Boot source import templates. Replaces the whole list.
+          dataImportCronTemplates:
+            - metadata:
+                name: centos-stream9-custom
+              spec:
+                schedule: '0 */12 * * *'
+                garbageCollect: Outdated
+                managedDataSource: centos-stream9-custom
+                template:
+                  spec:
+                    source:
+                      registry:
+                        url: 'docker://quay.io/containerdisks/centos-stream:9'
+                    storage:
+                      resources:
+                        requests:
+                          storage: 30Gi
       # =======================================================================
       # Local Storage (config-driven)
       # Named volume sets under localVolumeSets.<id>; each field has a sensible
