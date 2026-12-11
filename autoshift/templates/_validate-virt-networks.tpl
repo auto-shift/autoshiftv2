@@ -7,8 +7,8 @@ that sets it wins whole. A clusters entry names its clusterset only through conf
 Without it the clusterset is known only at runtime, so the checks that need the merged view (a
 physicalNetworkName on every entry, VLANs present when virt-networks is 'true') are skipped there.
 Format and type checks always run. name, selectorKey and physicalNetworkName must be strings, and
-id and mtu decimal integers without leading zeros, because the policy converts them with toInt,
-which reads a leading 0 as octal.
+id and mtu decimal integers without leading zeros. The policy reads both as base 10 with atoi, so
+the check keeps the written value and the rendered one the same.
 
 The limits follow the ClusterUserDefinedNetwork API: physicalNetworkName 1-253 characters without
 ',' or ':', mtu 576-65536, VLAN id 1-4094.

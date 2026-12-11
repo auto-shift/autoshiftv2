@@ -30,7 +30,7 @@ object-templates-raw: |
   {{hub- fail "virt-networks: config.networking.cudn.vlans is missing or empty in the rendered-config ConfigMap" hub}}
   {{hub- end hub}}
   {{hub- range $v := $vlans hub}}
-  {{hub- $id := (index $v "id" | default 0 | toInt) hub}}
+  {{hub- $id := (index $v "id" | default 0 | toString | atoi) hub}}
   {{hub- $name := (index $v "name" | default "") hub}}
   {{hub- if and (not $name) $id hub}}
   {{hub- $name = (printf "vlan-%d" $id) hub}}
@@ -46,7 +46,7 @@ object-templates-raw: |
   {{hub- if not $physNet hub}}
   {{hub- fail (printf "virt-networks: %s needs physicalNetworkName, on the entry or on config.networking.cudn" $name) hub}}
   {{hub- end hub}}
-  {{hub- $mtu := (index $v "mtu" | default (index $cudn "mtu" | default 0) | toInt) hub}}
+  {{hub- $mtu := (index $v "mtu" | default (index $cudn "mtu" | default 0) | toString | atoi) hub}}
   - complianceType: mustonlyhave
     metadataComplianceType: musthave
     objectDefinition:

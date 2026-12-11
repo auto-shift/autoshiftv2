@@ -12,7 +12,7 @@ object-templates-raw: |
   {{hub- fail "virt-networks: config.networking.cudn.vlans is missing or empty in the rendered-config ConfigMap" hub}}
   {{hub- end hub}}
   {{hub- range $v := $vlans hub}}
-  {{hub- $id := (index $v "id" | default 0 | toInt) hub}}
+  {{hub- $id := (index $v "id" | default 0 | toString | atoi) hub}}
   {{hub- $name := (index $v "name" | default (printf "vlan-%d" $id)) hub}}
   - complianceType: musthave
     objectDefinition:
