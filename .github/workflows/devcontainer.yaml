@@ -65,7 +65,8 @@ jobs:
       matrix:
         include:
           # Versioned runner labels: the arm64 runner has no -latest label, and the build uses the
-          # runner's Podman, which changes with the Ubuntu image. Renovate proposes the next one.
+          # runner's Podman, which changes with the Ubuntu image. A custom manager in renovate.json
+          # reads these runner values and proposes the next image.
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64

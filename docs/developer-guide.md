@@ -302,7 +302,7 @@ unrelated pull request and blames the wrong change.
 | kustomize, PolicyGenerator | `# renovate:` annotations in the `Makefile` | Renovate |
 | Devcontainer base image | tag and digest on the Containerfile `FROM` line | Renovate |
 | Dev Container CLI | `# renovate:` annotation in `.github/workflows/devcontainer.yaml` | Renovate |
-| Runner labels such as `ubuntu-24.04` | `runs-on:` in `.github/workflows/devcontainer.yaml` | Renovate |
+| Runner labels such as `ubuntu-24.04` | `runner:` in the build matrix of `.github/workflows/devcontainer.yaml` | Renovate |
 | OpenShift CLI in the devcontainer | the `stable-<minor>` channel, checked against `inputs.openshift` | by hand, with the OpenShift minor |
 | Go in the devcontainer | derived from `tools/go.mod` | nothing to update |
 

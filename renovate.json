@@ -25,7 +25,19 @@
         "/^\\.devcontainer/Containerfile$/",
         "/^\\.gitlab-ci\\.yml$/",
         "/^\\.github/workflows/[^/]+\\.ya?ml$/",
-        "/^scripts/[^/]+\\.sh$/"
+        "/^scripts/[^/]+\\.sh$/",
+        "/^versions\\.yaml$/"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Runner labels in the devcontainer build matrix. The github-actions manager reads only a literal runs-on, and this job's runs-on is ${{ matrix.runner }}.",
+      "matchStrings": [
+        "runner: (?<depName>ubuntu)-(?<currentValue>\\d+\\.\\d+(?:-arm)?)"
+      ],
+      "datasourceTemplate": "github-runners",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/devcontainer\\.yaml$/"
       ]
     },
     {

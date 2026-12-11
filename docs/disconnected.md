@@ -97,9 +97,12 @@ so `make test` fails on it offline. Render it on a connected machine to cache th
 then carry the cached chart across with the repository:
 
 ```bash
-kustomize build --enable-helm --load-restrictor LoadRestrictionsNone \
+"${KUSTOMIZE_BIN:-kustomize}" build --enable-helm --load-restrictor LoadRestrictionsNone \
   policies/community/vault/manifests/vault > /dev/null
 ```
+
+In the devcontainer, `KUSTOMIZE_BIN` points at the pinned kustomize, which is not on `PATH`. On a
+host, kustomize and Helm must be on `PATH`.
 
 kustomize caches the chart in `policies/community/vault/manifests/vault/charts/`.
 

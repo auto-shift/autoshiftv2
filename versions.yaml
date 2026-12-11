@@ -183,9 +183,10 @@ pins:
       - file: docs/developer-guide.md
         pattern: '\| gitleaks \| (\S+) \|'
 
-  # Builds and starts the devcontainer in CI. A currency pin: Renovate proposes each release through
-  # the annotation in the workflow.
+  # Builds and starts the devcontainer in CI. A currency pin: Renovate proposes each release, and the
+  # same annotation here and in the workflow moves both in one pull request.
   - name: devcontainer-cli
+    # renovate: datasource=npm depName=@devcontainers/cli
     value: 0.91.0
     derivedFrom: none
     locations:
