@@ -1,0 +1,73 @@
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: amq-streams
+# Per-deployment scalars (${...}) are substituted by the repo-server CMP (envsubst/sed) BEFORE
+# `kustomize build` runs. They live here and in placement.yaml — never in manifests/, whose hub
+# templates contain `$vars` that substitution would clobber.
+#
+# The operator-install policy points at manifests/operator-install/, a nested kustomization that
+# renders the shared components/operator-install chart. Add further CRs as new policies[] entries
+# pointing at their own manifests/<dir> (a wildcarded dir picks up drop-in files automatically).
+# Keep placement.yaml OUT of manifests/ (a Placement inside a wildcarded dir would be wrapped in).
+#
+# placementBindingDefaults.name is inert with one policy, but PolicyGenerator requires it as soon as
+# a second policies[] entry binds to the same placement.yaml.
+placementBindingDefaults:
+  name: binding-policy-amq-streams
+policyDefaults:
+  namespace: ${POLICY_NAMESPACE}
+  # ${REMEDIATION} = inform when autoshift.dryRun, else enforce.
+  remediationAction: ${REMEDIATION}
+  severity: high
+  # Consolidate the raw Namespace into one generated ConfigurationPolicy; the first-class
+  # OperatorPolicy stays its own policy-template. Net: one Policy, two policy-templates.
+  consolidateManifests: true
+  evaluationInterval:
+    compliant: ${EVAL_COMPLIANT}
+    noncompliant: ${EVAL_NONCOMPLIANT}
+  standards:
+    - NIST SP 800-53
+  categories:
+    - CM Configuration Management
+  controls:
+    - CM-2 Baseline Configuration
+  # Placement authored by us (placement.yaml at the dir root, full fidelity); PG includes it and
+  # generates only the PlacementBinding.
+  placement:
+    placementPath: placement.yaml
+policies:
+  - name: policy-amq-streams-operator-install
+    manifests:
+      - path: manifests/operator-install
+  # Kafka clusters, users and topics from config.amq-streams.clusters. Placed by the
+  # amq-streams-kafka label, so the Operator can be installed without a cluster.
+  - name: policy-amq-streams-kafka
+    placement:
+      placementPath: placement-kafka.yaml
+    dependencies:
+      - name: policy-amq-streams-operator-install
+    manifests:
+      - path: manifests/kafka.yaml
+  - name: policy-amq-streams-kafka-test
+    remediationAction: inform
+    placement:
+      placementPath: placement-kafka.yaml
+    dependencies:
+      - name: policy-amq-streams-kafka
+    manifests:
+      - path: test/kafka-ready.yaml
+  - name: policy-amq-streams-access
+    placement:
+      placementPath: placement-kafka.yaml
+    dependencies:
+      - name: policy-amq-streams-kafka-test
+    manifests:
+      - path: manifests/access.yaml
+  - name: policy-amq-streams-user-secrets
+    placement:
+      placementPath: placement-kafka.yaml
+    dependencies:
+      - name: policy-amq-streams-access
+    manifests:
+      - path: manifests/user-secrets.yaml

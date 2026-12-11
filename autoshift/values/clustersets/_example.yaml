@@ -1554,6 +1554,100 @@ hubClusterSets:
           # hub:
           #   storage_type: S3
           #   object_storage_s3_secret: aap-s3
+      # Streams for Apache Kafka. Requires the amq-streams label; clusters need amq-streams-kafka.
+      amq-streams:
+        # Pin operator versions, as for every operator.
+        # versions:
+        #   - 'amqstreams.v3.2.2-10'
+        # One KRaft cluster per entry. Each has an internal TLS listener on 9093 with
+        # SCRAM-SHA-512 authentication and simple authorization.
+        clusters:
+          - name: events
+            namespace: kafka                    # default: the cluster name
+            # version: '4.2.0'                  # default: the Operator's default Kafka version
+            # Brokers learn their zone, so each partition's replicas land in different zones.
+            rack:
+              enabled: true                     # default: true
+              topologyKey: topology.kubernetes.io/zone   # default
+            # Each pool gets a required anti-affinity on the node hostname and a preferred spread
+            # across zones. false drops both.
+            spread: true                        # default: true
+            # Default when omitted: one pool, dual-role, 3 replicas, 100Gi on the default class.
+            # The replication factor is the smaller of 3 and the broker count.
+            nodePools:
+              - name: controllers
+                roles:
+                  - controller
+                replicas: 3
+                storage:
+                  type: persistent-claim        # default
+                  size: 20Gi                    # default: 100Gi
+                  class: gp3-csi                # default: the cluster's default StorageClass
+              - name: brokers
+                roles:
+                  - broker
+                replicas: 3                     # default: 3
+                # One volume per local disk, from a Local Storage Operator or LVM Storage class.
+                # A local volume pins the broker to its node.
+                storage:
+                  type: jbod
+                  volumes:
+                    - id: 0
+                      type: persistent-claim
+                      size: 1Ti
+                      class: local-kafka
+                      deleteClaim: false
+                # Dedicated nodes: a required node affinity ('' matches the key with any value).
+                nodeSelector:
+                  node-role.kubernetes.io/kafka: ''
+                tolerations:
+                  - key: node-role.kubernetes.io/kafka
+                    operator: Exists
+                    effect: NoSchedule
+                resources:
+                  requests:
+                    cpu: '2'
+                    memory: 8Gi
+                  limits:
+                    memory: 8Gi
+                # Strimzi KafkaNodePool template, merged over the generated placement.
+                template:
+                  pod:
+                    priorityClassName: kafka-brokers
+            # cert-manager issues the listener certificate, so clients trust the issuer's CA.
+            # Without it, clients trust the Strimzi cluster CA.
+            listenerCertificate:
+              issuerRef:
+                name: autoshift-ca
+                kind: ClusterIssuer             # default: ClusterIssuer
+            # Merged over the generated spec.kafka, key by key; lists replace whole.
+            kafka:
+              config:
+                auto.create.topics.enable: false
+            users:
+              - name: app
+                # Merged over authentication scram-sha-512; ACLs go in spec.authorization.
+                spec:
+                  authorization:
+                    type: simple
+                    acls:
+                      - resource:
+                          type: topic
+                          name: app.
+                          patternType: prefix
+                        operations:
+                          - Read
+                          - Write
+                          - Describe
+                # Copies the user's Secret (password, sasl.jaas.config, ca.crt) here.
+                copyTo:
+                  - app
+            topics:
+              - name: app.events
+                partitions: 3                   # default: 1
+                replicas: 3                     # default: the cluster's replicas
+                config:
+                  retention.ms: 604800000
       # Every other operator supports the SAME block — uncomment and set real CSV(s) to pin.
       # Config key = the operator's <key>-version label base (shown). CSV name usually
       # <package>.vX.Y.Z — confirm with `oc get packagemanifest <name> -o jsonpath='{.status.channels}'`.
@@ -3544,3 +3638,14 @@ hubClusterSets:
       # Red Hat's 'hosted' mode is refused by the chart: it disables the policy add-on for that hub,
       # so the hub of hubs could no longer configure it.
       global-hub-deploy-mode: ''
+
+      # =======================================================================
+      # Streams for Apache Kafka (policies/stable/amq-streams)
+      # =======================================================================
+      amq-streams: 'false'
+      amq-streams-subscription-name: amq-streams
+      amq-streams-channel: stable
+      amq-streams-source: redhat-operators
+      amq-streams-source-namespace: openshift-marketplace
+      amq-streams-version: 'amqstreams.v3.2.2-10'
+      amq-streams-kafka: 'false'             # 'true' creates the clusters in config.amq-streams.clusters

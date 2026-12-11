@@ -1,0 +1,24 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: placement-amq-streams-kafka
+  namespace: ${POLICY_NAMESPACE}
+spec:
+  # Kafka clusters, users and topics: clusters with both the Operator and amq-streams-kafka enabled.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: 'autoshift.io/amq-streams'
+              operator: In
+              values:
+                - 'true'
+            - key: 'autoshift.io/amq-streams-kafka'
+              operator: In
+              values:
+                - 'true'
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists
