@@ -1,0 +1,22 @@
+# A bond on separate NICs, with one host overriding its ports onto a NIC networking.brEx owns.
+# The per-host override would take that NIC from the OVS bond, so the chart refuses it.
+clusters:
+  my-ovs-bond-cluster:
+    config:
+      networking:
+        interfaces:
+          data:
+            type: 'bond'
+            name: 'bond1'
+            mode: 'active-backup'
+            ports:
+              - 'eno3'
+              - 'eno4'
+      hosts:
+        ctrl-0:
+          networking:
+            interfaces:
+              data:
+                ports:
+                  - 'enp7s0'
+                  - 'eno4'

@@ -1,0 +1,48 @@
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: nmstate-br-ex-master-0
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: master-0.test-cluster.test.example.com
+  desiredState:
+    interfaces:
+      - name: br1
+        state: absent
+      - name: bond0.100
+        state: absent
+      - name: bond0
+        state: absent
+      - name: br-ex
+        type: ovs-interface
+        mtu: 1500
+        ipv4:
+          dhcp: false
+          address:
+            - ip: 10.0.0.10
+              prefix-length: 25
+            - ip: 169.254.0.2
+              prefix-length: 17
+      - name: br-phy
+        type: ovs-bridge
+        bridge:
+          port:
+            - name: patch-phy-to-ex
+              vlan:
+                mode: access
+                tag: 100
+            - name: ovs-bond
+              link-aggregation:
+                mode: balance-slb
+      - name: eno1
+        type: ethernet
+        mtu: 9000
+    ovn:
+      bridge-mappings:
+        - localnet: physnet-vm
+          bridge: br-phy
+    routes:
+      config:
+        - destination: 0.0.0.0/0
+          next-hop-address: 10.0.0.1
+          next-hop-interface: br-ex

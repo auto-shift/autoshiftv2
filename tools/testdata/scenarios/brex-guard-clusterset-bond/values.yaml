@@ -1,0 +1,15 @@
+# A clusterset bond on the NICs networking.brEx owns. The nmstate policy would build bond0 on them
+# after installation and cut the node off br-ex, so the chart refuses it even though the cluster's
+# own file sets no interfaces.
+managedClusterSets:
+  managed:
+    config:
+      networking:
+        interfaces:
+          mgmt:
+            type: 'bond'
+            name: 'bond0'
+            mode: 'active-backup'
+            ports:
+              - 'enp1s0'
+              - 'enp7s0'

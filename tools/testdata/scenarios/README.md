@@ -21,6 +21,7 @@ value. A scenario is for the values it cannot hold at the same time.
 ```text
 scenarios/<name>/
   values.yaml                      input: a values file, layered on _example.yaml
+  scenario.yaml                    optional: basedOn, policies, expectError
   cluster/*.yaml                   optional: objects already on the fake cluster
   expected/*.yaml                  output: objects any policy must render
   expected/<policy-name>/*.yaml    output: objects that Policy must render
@@ -49,8 +50,38 @@ scenarios/<name>/
    exception is a policy whose manifest only calls `fail` and holds no `objectDefinition`: it
    renders nothing when its checks pass, so empty is its success state.
 
-Scenarios resolve against the hub profile. To model a managed cluster, set `self-managed: 'false'`
+Scenarios resolve against the hub profile, so the cluster carries `cluster-type: hub`, the label the
+chart derives for a `hubClusterSets` entry. To model a managed cluster, set `self-managed: 'false'`
 in the scenario's labels.
+
+## scenario.yaml
+
+Optional. Every key is optional, and an unknown key fails the load.
+
+```yaml
+basedOn: _example-cluster-install-baremetal.yaml
+policies:
+  - stable/nmstate
+  - stable/cluster-install
+```
+
+| Key | Effect |
+|---|---|
+| `basedOn` | A file in `autoshift/values/clusters/` whose name starts with `_example-cluster-install-`. The chart renders it between `_example.yaml` and `values.yaml`, and its cluster config replaces the merge of every cluster-install example. In `values.yaml`, name the same cluster and set only what differs |
+| `policies` | The only policy directories to resolve. A scenario that resolves a few policies runs in about a second, where one that resolves every policy takes several. `cluster-config-maps` always runs |
+| `expectError` | Text the top-level chart must refuse `values.yaml` with. The policies do not resolve, and `expected/` and `absent/` are not read. Use it for a value the chart validation must reject |
+
+A refused scenario is a `values.yaml` and a `scenario.yaml`:
+
+```yaml
+# scenario.yaml
+basedOn: _example-cluster-install-baremetal-ovs-bond.yaml
+expectError: 'networking.ovsBridges.br-ex (from global config) uses br-ex, which networking.brEx owns'
+```
+
+Write `expectError` as the whole message after the values path, so a different refusal of the same
+values does not pass. Because the policies do not resolve, `values.yaml` may also set a top-level
+`config`.
 
 ## values.yaml
 

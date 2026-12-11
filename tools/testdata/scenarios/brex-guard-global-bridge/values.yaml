@@ -1,0 +1,9 @@
+# An OVS bridge named br-ex in the global config. networking.brEx builds br-ex itself, so the
+# chart refuses a second definition from any level of the merged config.
+config:
+  networking:
+    ovsBridges:
+      br-ex:
+        name: 'br-ex'
+        ports:
+          - 'bond0'
