@@ -1,0 +1,18 @@
+# One hub whose search-indexer is OOMKilled. Guards a per-cluster
+# config.acm.search.deployments override landing on that hub's Search resource.
+clusters:
+  search-oom:
+    labels:
+      # Derived by the chart for a hub clusterset. Scenarios may set it; values files may not.
+      cluster-type: 'hub'
+      acm-search-resources: 'true'
+    config:
+      acm:
+        search:
+          deployments:
+            indexer:
+              resources:
+                requests:
+                  cpu: '100m'
+                limits:
+                  memory: '8Gi'

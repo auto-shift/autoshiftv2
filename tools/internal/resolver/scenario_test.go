@@ -93,7 +93,10 @@ func runScenario(t *testing.T, root, dir string, declared map[string]*labels.Dec
 	lbls := BuildSyntheticLabels(declared)
 	var undeclared []string
 	for k, v := range ov.labels {
-		if _, ok := declared[k]; !ok {
+		// cluster-type is derived from the clusterset bucket and is not a values label, so no
+		// _example file declares it. A scenario that models a hub still has to carry it, or a
+		// placement that selects hubs never matches.
+		if _, ok := declared[k]; !ok && k != "cluster-type" {
 			undeclared = append(undeclared, k)
 		}
 		configs.BareLabels[k] = v

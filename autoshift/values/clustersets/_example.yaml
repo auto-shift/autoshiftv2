@@ -505,6 +505,22 @@ hubClusterSets:
             userWorkload:
               names:
                 - sample_metrics
+        # CPU and memory for the Search pods, copied by the search operator from the
+        # Search resource onto collector, database, indexer, and queryapi. Applied
+        # only when acm-search-resources is true. Quote every quantity. A value
+        # removed here stays on the Search resource until it is cleared there.
+        search:
+          deployments:
+            indexer:
+              resources:
+                requests:
+                  memory: '1Gi'
+                limits:
+                  memory: '5Gi'
+            queryapi:
+              resources:
+                limits:
+                  memory: '2Gi'
 
       # =======================================================================
       # Data protection - policy: oadp
@@ -2640,6 +2656,9 @@ hubClusterSets:
       acm-search-storage: 'false'
       acm-search-storage-class: ''           # unset -> the cluster's default StorageClass; set to pin a class
       acm-search-storage-size: '100Gi'
+      # CPU and memory on the Search resource, from config.acm.search.deployments.
+      # Set it on the hub whose Search pod needs more memory.
+      acm-search-resources: 'false'
       # Hub backup and restore (hub only) — settings in config.acm-failover above
       acm-failover: 'false'                  # 'active' | 'passive' | 'promote' | 'false'
       # OpenShift APIs for Data Protection is installed by the cluster-backup MultiClusterHub

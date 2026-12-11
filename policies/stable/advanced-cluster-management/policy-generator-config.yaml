@@ -125,6 +125,15 @@ policies:
       - name: policy-acm-mch-install
     manifests:
       - path: manifests/search-storage
+  # 4b) CPU and memory on the Search resource. The operator copies spec.deployments
+  #     onto the pods it owns, and reverts a limit set on the Deployment.
+  - name: policy-acm-search-resources
+    placement:
+      placementPath: placement-search-resources.yaml
+    dependencies:
+      - name: policy-acm-mch-install
+    manifests:
+      - path: manifests/search-resources
   # 5) Governance-controller addon tuning at scale.
   - name: policy-acm-addon-tuning
     placement:

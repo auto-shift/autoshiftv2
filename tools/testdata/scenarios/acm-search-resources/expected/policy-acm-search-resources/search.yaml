@@ -1,0 +1,18 @@
+apiVersion: search.open-cluster-management.io/v1alpha1
+kind: Search
+metadata:
+  name: search-v2-operator
+  namespace: open-cluster-management
+spec:
+  deployments:
+    indexer:
+      resources:
+        requests:
+          cpu: 100m
+          memory: 1Gi
+        limits:
+          memory: 8Gi
+    queryapi:
+      resources:
+        limits:
+          memory: 2Gi

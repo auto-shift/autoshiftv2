@@ -2,8 +2,8 @@
 
 This policy installs and configures Red Hat Advanced Cluster Management. Like every other policy it is
 rendered by **PolicyGenerator** (`kustomization.yaml` → `policy-generator-config.yaml`), generating the
-policies for operator install, MultiClusterHub, observability, search-storage, add-on tuning, and
-provisioning.
+policies for operator install, MultiClusterHub, observability, search storage, search pod
+resources, add-on tuning, and provisioning.
 
 The operator install uses the **shared `components/operator-install` chart** (like quay/odf/etc.) —
 `manifests/operator-install/kustomization.yaml`. Two things about the values it passes are worth noting:
@@ -77,6 +77,45 @@ oc create secret generic thanos-s3-credentials \
 ```
 
 Create that Secret on every hub that runs observability, including each intermediate hub. The policy reads `access-key` and `secret-key` from it. Bucket, endpoint, and TLS come from `thanosStorage`. Set `useClusterCA: true` when the endpoint should be verified with the hub cluster CA. NooBaa still splits its bucket coordinates and credentials across the ConfigMap and Secret its claim controller writes.
+
+## Search
+
+`autoshift.io/acm-search-resources` sets CPU and memory on the `Search` resource
+`search-v2-operator` in `open-cluster-management`. The search operator copies
+`spec.deployments` onto the pods it owns, and reverts a limit edited on the Deployment.
+Set the label and `config.acm.search.deployments` on the hub whose pod needs more memory.
+A value on one cluster overrides the cluster set.
+
+| Key | Pod |
+|---|---|
+| `indexer` | `search-indexer` |
+| `database` | `search-postgres` |
+| `queryapi` | `search-api` |
+| `collector` | `search-collector` |
+
+```yaml
+labels:
+  acm-search-resources: 'true'
+config:
+  acm:
+    search:
+      deployments:
+        indexer:
+          resources:
+            requests:
+              memory: '1Gi'
+            limits:
+              memory: '5Gi'
+```
+
+Quote every quantity. The policy rejects an unknown deployment name, resource field, or
+quantity. `requests` and `limits` accept `cpu` and `memory`.
+
+`musthave` leaves a quantity you remove from this block on the `Search` resource. Clear
+that field on the resource.
+
+The collector that runs on a managed cluster is the `klusterlet-addon-search` pod. Its
+memory is set on the `search-collector` `ManagedClusterAddOn`.
 
 ## Version pinning
 

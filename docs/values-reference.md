@@ -183,6 +183,7 @@ created for each replica of the image service. Sized to hold the image catalog: 
 | `acm-search-storage`        | bool      | `true` or `false`         | Enable persistent storage for Red Hat Advanced Cluster Management Search (recommended for production) |
 | `acm-search-storage-class`  | string    | cluster default           | Storage class for Search database. Unset uses the cluster's default `StorageClass`; with no default, a Search resource that has no storage class yet falls back to `emptyDir`. A class already set stays, because the policy never removes the field |
 | `acm-search-storage-size`   | string    | `100Gi`                   | Storage size for Search database. Sizing: Small (<50 clusters): 20Gi, Medium (50-200): 50Gi, Large (200-500): 100Gi, Very Large (500+): 200Gi+ |
+| `acm-search-resources`      | bool      | `false`                   | Set CPU and memory for the Search pods on the `Search` resource. Requires `config.acm.search.deployments`. A value on one cluster overrides the cluster set |
 | `acm-addon-tuning`          | bool      | `true` or `false`         | Enable add-on tuning for governance controllers. Recommended for 50+ managed clusters. See the sizing guidelines that follow. |
 | `acm-addon-cpc-eval-concurrency` | string | `5`                  | config-policy-controller concurrent policy evaluations (default: 2) |
 | `acm-addon-cpc-client-qps`  | string    | `75`                     | config-policy-controller K8s API client queries per second (QPS) (default: 30) |
@@ -375,6 +376,39 @@ only effective control on cardinality for pod-scoped and virtual machine metrics
 
 In a multitiered rollup a metric is only forwarded if it is allowed on the hub whose collectors
 gather it. Set this on every participating hub cluster set, not only the top one.
+
+**Search pod resources** (`config.acm.search.deployments`):
+
+`acm-search-resources` writes this block onto the `Search` resource `search-v2-operator`.
+The search operator copies it onto the deployments it owns. Set it on the hub whose Search
+pod needs more memory. A per-cluster value overrides the cluster set.
+
+| Key | Pod |
+|---|---|
+| `indexer` | `search-indexer` |
+| `database` | `search-postgres` |
+| `queryapi` | `search-api` |
+| `collector` | `search-collector` |
+
+Each deployment accepts `resources.requests` and `resources.limits`, and each of those
+accepts `cpu` and `memory`. Quote every quantity. The policy rejects any other field.
+Removing a quantity from the block leaves it on the `Search` resource; clear it there.
+
+The collector on a managed cluster is `klusterlet-addon-search`. Its memory is set on the
+`search-collector` `ManagedClusterAddOn`.
+
+```yaml
+config:
+  acm:
+    search:
+      deployments:
+        indexer:
+          resources:
+            requests:
+              memory: '1Gi'
+            limits:
+              memory: '5Gi'
+```
 
 ```yaml
 config:

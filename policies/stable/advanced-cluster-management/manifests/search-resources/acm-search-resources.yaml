@@ -1,0 +1,55 @@
+# CPU and memory for the Search pods, written on the Search resource.
+#
+# The search operator owns the deployments and copies spec.deployments from
+# search-v2-operator onto them. A limit set on a Deployment is reverted. The four
+# deployments are collector (search-collector), database (search-postgres),
+# indexer (search-indexer), and queryapi (search-api). All four run on the hub.
+#
+# config.acm.search.deployments is required when this policy is placed. A missing
+# or unrecognized field fails the policy. musthave does not remove a quantity
+# deleted from the config; clear that field on the Search resource.
+#
+# klusterlet-addon-search on a managed cluster is a different pod. This policy
+# does not set its resources.
+object-templates-raw: |
+  {{hub- $ns := .PolicyMetadata.namespace hub}}
+  {{hub- $raw := (fromConfigMap $ns (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}{{hub fail (printf "acm-search: ConfigMap %s/%s.rendered-config has no config key" $ns .ManagedClusterName) hub}}{{hub- end hub}}
+  {{hub- $search := (dig "acm" "search" "" ($raw | fromYaml | default dict)) hub}}
+  {{hub- if empty $search hub}}{{hub fail "acm-search: set config.acm.search.deployments for the Search pods (collector, database, indexer, queryapi)" hub}}{{hub- end hub}}
+  {{hub- if not (hasPrefix "map[" (printf "%T" $search)) hub}}{{hub fail "acm-search: config.acm.search must be a map" hub}}{{hub- end hub}}
+  {{hub- $deployments := (index $search "deployments") hub}}
+  {{hub- range $key, $searchVal := $search hub}}
+  {{hub- if ne $key "deployments" hub}}{{hub fail (printf "acm-search: config.acm.search.%s is not supported. Set deployments." $key) hub}}{{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if empty $deployments hub}}{{hub fail "acm-search: config.acm.search.deployments must name collector, database, indexer, or queryapi" hub}}{{hub- end hub}}
+  {{hub- if not (hasPrefix "map[" (printf "%T" $deployments)) hub}}{{hub fail "acm-search: config.acm.search.deployments must be a map" hub}}{{hub- end hub}}
+  {{hub- range $name, $dep := $deployments hub}}
+  {{hub- if not (has $name (list "collector" "database" "indexer" "queryapi")) hub}}{{hub fail (printf "acm-search: unknown deployment %s. Use collector, database, indexer, or queryapi." $name) hub}}{{hub- end hub}}
+  {{hub- if not (hasPrefix "map[" (printf "%T" $dep)) hub}}{{hub fail (printf "acm-search: deployments.%s must be a map" $name) hub}}{{hub- end hub}}
+  {{hub- $resources := (index $dep "resources") hub}}
+  {{hub- range $depKey, $depVal := $dep hub}}
+  {{hub- if ne $depKey "resources" hub}}{{hub fail (printf "acm-search: deployments.%s.%s is not supported. Set resources.requests or resources.limits." $name $depKey) hub}}{{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if empty $resources hub}}{{hub fail (printf "acm-search: deployments.%s.resources must set requests or limits" $name) hub}}{{hub- end hub}}
+  {{hub- if not (hasPrefix "map[" (printf "%T" $resources)) hub}}{{hub fail (printf "acm-search: deployments.%s.resources must be a map" $name) hub}}{{hub- end hub}}
+  {{hub- range $side, $quotas := $resources hub}}
+  {{hub- if not (has $side (list "requests" "limits")) hub}}{{hub fail (printf "acm-search: deployments.%s.resources.%s is not supported. Use requests or limits." $name $side) hub}}{{hub- end hub}}
+  {{hub- if empty $quotas hub}}{{hub fail (printf "acm-search: deployments.%s.resources.%s must set cpu or memory" $name $side) hub}}{{hub- end hub}}
+  {{hub- if not (hasPrefix "map[" (printf "%T" $quotas)) hub}}{{hub fail (printf "acm-search: deployments.%s.resources.%s must be a map of quoted strings" $name $side) hub}}{{hub- end hub}}
+  {{hub- range $quantity, $value := $quotas hub}}
+  {{hub- if not (has $quantity (list "cpu" "memory")) hub}}{{hub fail (printf "acm-search: deployments.%s.resources.%s.%s is not supported. Use cpu or memory." $name $side $quantity) hub}}{{hub- end hub}}
+  {{hub- if or (ne (printf "%T" $value) "string") (not $value) hub}}{{hub fail (printf "acm-search: deployments.%s.resources.%s.%s must be a quoted string such as 1Gi or 100m" $name $side $quantity) hub}}{{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: search.open-cluster-management.io/v1alpha1
+      kind: Search
+      metadata:
+        name: search-v2-operator
+        namespace: open-cluster-management
+      spec:
+        deployments:
+          {{hub $deployments | toYaml | autoindent hub}}

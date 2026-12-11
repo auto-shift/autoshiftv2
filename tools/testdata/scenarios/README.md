@@ -77,7 +77,8 @@ clusters:
 policy pass would not read it, and the scenario would only appear to test it.
 
 A label that no `_example*.yaml` declares fails the load, so a misspelled label cannot quietly test
-the default. Quote label values: labels are strings.
+the default. `cluster-type` is the exception: the chart derives it, so a scenario that models a hub
+sets `cluster-type: 'hub'`. Quote label values: labels are strings.
 
 As in any values file, no credentials. Put them in `cluster/`.
 
