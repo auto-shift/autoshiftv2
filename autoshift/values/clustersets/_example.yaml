@@ -1756,14 +1756,15 @@ hubClusterSets:
         #   - 'kubevirt-hyperconverged.vX.Y.Z'
         # startingCSV: 'kubevirt-hyperconverged.vX.Y.Z'
         # Changed Block Tracking selectors, used when the virt-cbt label is 'true' and the operator
-        # is 4.22 or later (Developer Preview). Unset: VMs labeled changedBlockTracking: 'true'.
-        cbt:
-          virtualMachineLabelSelector:
-            matchLabels:
-              changedBlockTracking: 'true'
-          namespaceLabelSelector:
-            matchLabels:
-              example.com/vm-backup: 'true'
+        # is 4.22 or later (Developer Preview). With neither selector set, VMs labeled
+        # changedBlockTracking: 'true' are tracked. An empty selector ({}) matches everything.
+        # cbt:
+        #   virtualMachineLabelSelector:
+        #     matchLabels:
+        #       changedBlockTracking: 'true'
+        #   namespaceLabelSelector:
+        #     matchLabels:
+        #       example.com/vm-backup: 'true'
         # Any HyperConverged spec field, merged over AutoShift's defaults: maps merge key by key,
         # lists are replaced whole. Removing a key here removes it from the cluster. Changed Block
         # Tracking is set by virt-cbt and cbt above, not here.

@@ -1,0 +1,16 @@
+# Changed Block Tracking with explicit selectors: an empty VM selector, which matches every virtual
+# machine, and a namespace selector. Both are written as given. The changedBlockTracking: 'true'
+# default applies only when config.virt.cbt sets neither selector, which virt-hyperconverged-overlay
+# covers.
+clusters:
+  virt-cbt-empty:
+    labels:
+      virt: 'true'
+      virt-cbt: 'true'
+    config:
+      virt:
+        cbt:
+          virtualMachineLabelSelector: {}
+          namespaceLabelSelector:
+            matchLabels:
+              example.com/vm-backup: 'true'

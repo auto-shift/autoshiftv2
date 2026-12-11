@@ -12,7 +12,11 @@
 # reports 4.22 or later. There, incrementalBackup is always written, false when virt-cbt is off.
 # config.virt.hyperconverged must not set them: use the virt-cbt label and config.virt.cbt.
 object-templates-raw: |
-  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "openshift-virtualization: ConfigMap %s/%s.rendered-config has no config key" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $cfg := ($raw | fromYaml | default dict) hub}}
   {{hub- $virt := (index $cfg "virt" | default dict) hub}}
   {{hub- $overlay := (index $virt "hyperconverged" | default dict) hub}}
   {{hub- if not (kindIs "map" $overlay) hub}}
@@ -21,17 +25,16 @@ object-templates-raw: |
   {{hub- if or (hasKey $overlay "changedBlockTrackingLabelSelectors") (hasKey (dig "featureGates" (dict) $overlay) "incrementalBackup") hub}}
   {{hub- fail "openshift-virtualization: set Changed Block Tracking with the virt-cbt label and config.virt.cbt, not in config.virt.hyperconverged" hub}}
   {{hub- end hub}}
-  {{hub- $vmSel := (dig "cbt" "virtualMachineLabelSelector" (dict) $virt) hub}}
-  {{hub- $nsSel := (dig "cbt" "namespaceLabelSelector" (dict) $virt) hub}}
-  {{hub- if and (not $vmSel) (not $nsSel) hub}}
-  {{hub- $vmSel = (dict "matchLabels" (dict "changedBlockTracking" "true")) hub}}
-  {{hub- end hub}}
+  {{hub- $cbtCfg := (index $virt "cbt" | default dict) hub}}
   {{hub- $cbtSel := dict hub}}
-  {{hub- if $vmSel hub}}
-  {{hub- $_ := set $cbtSel "virtualMachineLabelSelector" $vmSel hub}}
+  {{hub- if hasKey $cbtCfg "virtualMachineLabelSelector" hub}}
+  {{hub- $_ := set $cbtSel "virtualMachineLabelSelector" (index $cbtCfg "virtualMachineLabelSelector" | default dict) hub}}
   {{hub- end hub}}
-  {{hub- if $nsSel hub}}
-  {{hub- $_ := set $cbtSel "namespaceLabelSelector" $nsSel hub}}
+  {{hub- if hasKey $cbtCfg "namespaceLabelSelector" hub}}
+  {{hub- $_ := set $cbtSel "namespaceLabelSelector" (index $cbtCfg "namespaceLabelSelector" | default dict) hub}}
+  {{hub- end hub}}
+  {{hub- if not $cbtSel hub}}
+  {{hub- $_ := set $cbtSel "virtualMachineLabelSelector" (dict "matchLabels" (dict "changedBlockTracking" "true")) hub}}
   {{hub- end hub}}
   {{- $overlay := fromJson `{{hub $overlay | toJson hub}}` }}
   {{- $cbtSel := fromJson `{{hub $cbtSel | toJson hub}}` }}
