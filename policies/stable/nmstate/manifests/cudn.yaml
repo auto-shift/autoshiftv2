@@ -1,0 +1,88 @@
+# ClusterUserDefinedNetwork resources for secondary localnet (OpenShift Virtualization).
+# physicalNetworkName must match networking.ovnMappings.*.localnet (NNCP bridge-mappings).
+# Fail loudly when namespaceSelector or physicalNetworkName is missing — an empty CUDN
+# would report Compliant while attaching nothing useful.
+object-templates-raw: |
+  {{hub $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) hub}}
+  {{hub- $config := (index ($cm.data | default dict) "config" | default "" | fromYaml) hub}}
+  {{hub- $networking := (index $config "networking" | default dict) hub}}
+  {{hub- $cudns := (index $networking "cudns" | default dict) hub}}
+  {{hub- $cudnSingular := (index $networking "cudn" | default dict) hub}}
+  {{hub- if and $cudnSingular (gt (len (keys $cudnSingular)) 0) hub}}
+    {{hub- if hasKey $cudnSingular "physicalNetworkName" hub}}
+      {{hub- $_ := set $cudns "cudn" $cudnSingular hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- range $cudnId, $cudn := $cudns hub}}
+    {{hub- $physNet := (index $cudn "physicalNetworkName" | default "") hub}}
+    {{hub- if eq $physNet "" hub}}
+      {{hub fail (printf "networking.cudns.%s.physicalNetworkName is required (must match an ovnMappings localnet)" $cudnId) hub}}
+    {{hub- end hub}}
+    {{hub- $nsSelector := (dig "namespaceSelector" (dict) $cudn) hub}}
+    {{hub- if or (empty $nsSelector) (eq (len (keys $nsSelector)) 0) hub}}
+      {{hub fail (printf "networking.cudns.%s.namespaceSelector is required (label or name selector for projects that join this localnet)" $cudnId) hub}}
+    {{hub- end hub}}
+    {{hub- $vlans := (index $cudn "vlans" | default list) hub}}
+    {{hub- $mtu := (index $cudn "mtu" | default "") hub}}
+    {{hub- $ipamMode := (index $cudn "ipamMode" | default "Disabled") hub}}
+    {{hub- $role := (index $cudn "role" | default "Secondary") hub}}
+    {{hub- if eq (len $vlans) 0 hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: k8s.ovn.org/v1
+      kind: ClusterUserDefinedNetwork
+      metadata:
+        name: {{hub $cudnId hub}}
+      spec:
+        namespaceSelector:
+          {{hub $nsSelector | toYaml | autoindent hub}}
+        network:
+          topology: Localnet
+          localnet:
+            role: {{hub $role hub}}
+            physicalNetworkName: {{hub $physNet hub}}
+      {{hub- if $mtu hub}}
+            mtu: {{hub $mtu hub}}
+      {{hub- end hub}}
+            ipam:
+              mode: {{hub $ipamMode hub}}
+    {{hub- else hub}}
+      {{hub- range $vlan := $vlans hub}}
+        {{hub- $vlanId := 0 hub}}
+        {{hub- $vlanName := "" hub}}
+        {{hub- if kindIs "map" $vlan hub}}
+          {{hub- $vlanId = (index $vlan "id" | default 0) hub}}
+          {{hub- $vlanName = (index $vlan "name" | default (printf "%s-vlan-%v" $cudnId $vlanId)) hub}}
+        {{hub- else hub}}
+          {{hub- $vlanId = $vlan hub}}
+          {{hub- $vlanName = (printf "%s-vlan-%v" $cudnId $vlanId) hub}}
+        {{hub- end hub}}
+        {{hub- if or (eq (printf "%v" $vlanId) "0") (eq (printf "%v" $vlanId) "") hub}}
+          {{hub fail (printf "networking.cudns.%s.vlans entries require a non-zero id" $cudnId) hub}}
+        {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: k8s.ovn.org/v1
+      kind: ClusterUserDefinedNetwork
+      metadata:
+        name: {{hub $vlanName hub}}
+      spec:
+        namespaceSelector:
+          {{hub $nsSelector | toYaml | autoindent hub}}
+        network:
+          topology: Localnet
+          localnet:
+            role: {{hub $role hub}}
+            physicalNetworkName: {{hub $physNet hub}}
+      {{hub- if $mtu hub}}
+            mtu: {{hub $mtu hub}}
+      {{hub- end hub}}
+            vlan:
+              mode: Access
+              access:
+                id: {{hub $vlanId hub}}
+            ipam:
+              mode: {{hub $ipamMode hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}

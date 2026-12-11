@@ -8,8 +8,12 @@ NMState provides a Kubernetes-native way to configure network interfaces on clus
 
 1. Install the NMState operator
 2. Configure network interfaces (bonds, VLANs, ethernet) via structured config
-3. Define static routes, DNS settings, OVS bridges, and OVN mappings
+3. Define static routes, DNS settings, OVS bridges, OVN mappings, and secondary localnet CUDNs
 4. Generate per-host NNCPs with automatic FQDN hostname resolution
+
+OVS data bridges for OpenShift Virtualization (`br-phy` / `balance-slb`) and
+`networking.cudns` are Day 2 only: they are emitted by this policy as NNCPs and
+`ClusterUserDefinedNetwork` objects. Do not put them in cluster-install install-time networking.
 
 ## Enabling NMState
 
@@ -111,14 +115,27 @@ The `name` field on MAC-identified interfaces is a logical name — nmstate uses
 
 ### OVS Bridges
 
+`ports` accepts either a string (attach an existing interface or Linux bond by name) or a
+map that defines an **OVS bond** on the bridge. OpenShift Virtualization localnet / CUDN
+uplinks should use OVS `balance-slb` (or LACP) on the bridge rather than Linux bond modes
+0/5/6.
+
 ```yaml
     ovsBridges:
       br1:
         name: ovs-br1
-        ports: [bond1]
+        ports: [bond1]               # string: existing interface / Linux bond
         stp: false                   # default: false
         allowExtraPatchPorts: true   # default: true
         mcastSnooping: false         # optional
+      br-phy:
+        name: br-phy
+        allowExtraPatchPorts: true
+        ports:
+          - name: bond-data          # OVS bond port on this bridge
+            linkAggregation:
+              mode: balance-slb      # recommended for VM traffic without switch LACP
+              ports: [eno3, eno4]    # member NICs
 ```
 
 ### OVN Bridge Mappings
@@ -128,7 +145,33 @@ The `name` field on MAC-identified interfaces is a logical name — nmstate uses
       net1:
         localnet: localnet1
         bridge: ovs-br1
+      vm:
+        localnet: physnet-vm         # must match cudns[].physicalNetworkName
+        bridge: br-phy
 ```
+
+### ClusterUserDefinedNetwork (secondary localnet)
+
+Emits `ClusterUserDefinedNetwork` objects for OpenShift Virtualization VMs. Projects join by
+label via `namespaceSelector` (see project-onboarding). `physicalNetworkName` must match an
+`ovnMappings` `localnet`.
+
+```yaml
+    cudns:
+      vm:
+        physicalNetworkName: physnet-vm
+        namespaceSelector:
+          matchLabels:
+            example.com/vm-net: 'true'
+        vlans:
+          - id: 100                  # optional; one CUDN per id (Access VLAN)
+        # mtu: 9000                  # optional
+        # ipamMode: Disabled         # default
+        # role: Secondary            # default
+```
+
+A singular `cudn:` block with the same fields is also accepted (stored as id `cudn`). Without
+`vlans`, one untagged CUDN named after the map key is created.
 
 ### Static Routes
 
@@ -214,8 +257,9 @@ Each interface gets its own NNCP for fault isolation:
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (vlan) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
-| `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
+| `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge (string ports or OVS `linkAggregation`) |
 | routes + dns + ovnMappings | `nmstate-network-config` | Combined into one |
+| `networking.cudns.{id}` | `ClusterUserDefinedNetwork` | One per key, or one per `vlans[].id` |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host with hostname nodeSelector |
 
 **Per-host override rule**: If ANY host defines per-host overrides for an interface, that interface gets per-host NNCPs instead of a cluster-wide NNCP.
@@ -369,7 +413,7 @@ config:
                   prefixLength: 64
 ```
 
-### OVS Bridge with OVN Mapping for UDN
+### OVS Bridge with OVN Mapping for UDN (Linux bond uplink)
 
 ```yaml
 config:
@@ -401,6 +445,45 @@ Generates:
 - `nmstate-ovs-bridge-br1` — OVS bridge with bond1 port
 - `nmstate-network-config` — OVN bridge mapping
 
+### OVS balance-slb + CUDN (recommended for OpenShift Virtualization)
+
+Prefer an OVS bond on the data bridge instead of a Linux `bond0` uplink when attaching VMs
+through a secondary localnet.
+
+```yaml
+config:
+  networking:
+    interfaces:
+      eno3: { type: ethernet, name: eno3, state: up, ipv4: disabled, ipv6: disabled }
+      eno4: { type: ethernet, name: eno4, state: up, ipv4: disabled, ipv6: disabled }
+    ovsBridges:
+      br-phy:
+        name: br-phy
+        allowExtraPatchPorts: true
+        ports:
+          - name: bond-data
+            linkAggregation:
+              mode: balance-slb
+              ports: [eno3, eno4]
+    ovnMappings:
+      vm:
+        localnet: physnet-vm
+        bridge: br-phy
+    cudns:
+      vm:
+        physicalNetworkName: physnet-vm
+        namespaceSelector:
+          matchLabels:
+            example.com/vm-net: 'true'
+        vlans:
+          - id: 100
+```
+
+Generates:
+- `nmstate-ovs-bridge-br-phy` — OVS bridge with `bond-data` `balance-slb` members
+- `nmstate-network-config` — `physnet-vm` → `br-phy` mapping
+- `ClusterUserDefinedNetwork` `vm-vlan-100` — Access VLAN 100 on that physnet
+
 ### Per-Host Bond Port Overrides
 
 When hosts have different NIC names but the same topology:
@@ -431,17 +514,10 @@ config:
 
 ## Validation
 
-The `_validate-cluster-install.tpl` validates at Helm render time:
-
-- Interface `type` and `name` required
-- Bond requires `mode` and `ports`
-- VLAN requires `id` and `base`
-- `ipv4` must be `disabled`, `dhcp`, or `static`
-- `ipv6` must be `disabled`, `dhcp`, `autoconf`, or `static`
-- Static interfaces require at least one host with addresses
-- Per-host interface references must exist in topology
-- Per-host addresses require `ip` and `prefixLength`
-- Routes require `destination`, `gateway`, and `interface`
+Cluster-install install-time networking (machine/cluster CIDRs, bootstrap bonds, and so on) is
+validated by `_validate-cluster-install.tpl`. Day 2 `ovsBridges` link-aggregation ports and
+`cudns` are enforced by this policy at NNCP / CUDN render time (missing `physicalNetworkName`,
+`namespaceSelector`, or OVS bond member NICs fail loudly).
 
 ## Testing
 

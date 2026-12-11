@@ -1,0 +1,16 @@
+# Registers ClusterUserDefinedNetwork as a cluster-scoped GVK for policy-nmstate-cudn.
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: nmstate-testdata-gvk-placeholder
+spec:
+  namespaceSelector:
+    matchLabels:
+      nmstate.testdata/unused: "true"
+  network:
+    topology: Localnet
+    localnet:
+      role: Secondary
+      physicalNetworkName: testdata-unused
+      ipam:
+        mode: Disabled

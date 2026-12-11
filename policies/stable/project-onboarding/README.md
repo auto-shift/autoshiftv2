@@ -198,7 +198,8 @@ missing or empty project list still fails.
 
 A Namespace joins a network through an ordinary label in `labels`. A `ClusterUserDefinedNetwork`
 selects Namespaces with its `namespaceSelector`, so labeling the project is enough. This policy does
-not create the network.
+not create the network; declare secondary localnet CUDNs under `config.networking.cudns` in the
+nmstate policy (with matching `ovnMappings`).
 
 The common case for virtual machines is a secondary localnet network on a bridge. The
 `physicalNetworkName` must match an OVN bridge mapping on the nodes, which a

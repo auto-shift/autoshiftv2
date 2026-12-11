@@ -1334,8 +1334,9 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (VLAN) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
-| `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
+| `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge. `ports` may be strings or maps with `linkAggregation` (OVS `balance-slb`) |
 | routes + DNS + `ovnMappings` | `nmstate-network-config` | Combined |
+| `networking.cudns.{id}` | `ClusterUserDefinedNetwork` | Secondary localnet; `physicalNetworkName` must match an `ovnMappings` localnet |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host `nodeSelector` |
 
 #### Interface properties

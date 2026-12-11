@@ -278,8 +278,12 @@ func TestPipeline_EndToEnd(t *testing.T) {
 		"networking.interfaces must include a vlan interface")
 	assertContains("stable/nmstate", "type: ovs-bridge",
 		"networking.ovsBridges must be populated in hub example config")
+	assertContains("stable/nmstate", "mode: balance-slb",
+		"networking.ovsBridges ports.linkAggregation (OVS balance-slb) must be in hub example config")
 	assertContains("stable/nmstate", "bridge-mappings",
 		"networking.ovnMappings must be populated in hub example config")
+	assertContains("stable/nmstate", "kind: ClusterUserDefinedNetwork",
+		"networking.cudns must emit ClusterUserDefinedNetwork in hub example config")
 	assertContains("stable/nmstate", "nmstate-host-",
 		"hosts section with per-host networking overrides must be in cluster-install example")
 	assertContains("stable/nmstate", "nodeSelector",

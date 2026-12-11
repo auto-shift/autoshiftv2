@@ -53,3 +53,16 @@ policies:
       - name: policy-nmstate-test
     manifests:
       - path: manifests/nncp.yaml
+  # 5) ClusterUserDefinedNetwork for secondary localnet (physnet + optional VLAN).
+  #    Depends on NNCP so ovn bridge-mappings exist before projects attach.
+  - name: policy-nmstate-cudn
+    dependencies:
+      - name: policy-nmstate-nncp
+    manifests:
+      - path: manifests/cudn.yaml
+    customMessage:
+      noncompliant: >
+        {{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}.
+        networking.cudns.<id> requires physicalNetworkName (matching an ovnMappings
+        localnet) and namespaceSelector. Optional vlans[].id emits one Access-mode
+        ClusterUserDefinedNetwork per VLAN.

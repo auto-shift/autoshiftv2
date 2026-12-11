@@ -137,7 +137,31 @@ object-templates-raw: |
       {{hub- if (gt (len $bridgePorts) 0) hub}}
                 port:
         {{hub- range $_, $port := $bridgePorts hub}}
+          {{hub- if kindIs "string" $port hub}}
                   - name: {{hub $port hub}}
+          {{hub- else if kindIs "map" $port hub}}
+            {{hub- $portName := (index $port "name" | default "") hub}}
+            {{hub- if eq $portName "" hub}}
+              {{hub fail (printf "networking.ovsBridges.%s.ports[] map entries require name" $id) hub}}
+            {{hub- end hub}}
+            {{hub- $la := (index $port "linkAggregation" | default dict) hub}}
+                  - name: {{hub $portName hub}}
+            {{hub- if $la hub}}
+              {{hub- $laMode := (index $la "mode" | default "balance-slb") hub}}
+              {{hub- $laPorts := (index $la "ports" | default list) hub}}
+              {{hub- if eq (len $laPorts) 0 hub}}
+                {{hub fail (printf "networking.ovsBridges.%s.ports[%s].linkAggregation.ports must list member NICs" $id $portName) hub}}
+              {{hub- end hub}}
+                    link-aggregation:
+                      mode: {{hub $laMode hub}}
+                      port:
+              {{hub- range $_, $member := $laPorts hub}}
+                        - name: {{hub $member hub}}
+              {{hub- end hub}}
+            {{hub- end hub}}
+          {{hub- else hub}}
+            {{hub fail (printf "networking.ovsBridges.%s.ports[] entries must be a string (existing interface) or a map with name (and optional linkAggregation for OVS bonds such as balance-slb)" $id) hub}}
+          {{hub- end hub}}
         {{hub- end hub}}
       {{hub- end hub}}
   {{hub- end hub}}

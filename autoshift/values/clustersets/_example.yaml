@@ -1974,6 +1974,19 @@ hubClusterSets:
             state: up
             ipv4: disabled
             ipv6: disabled
+          # Extra NICs for the OVS balance-slb data bond (do not reuse bond0 members).
+          eno3:
+            type: ethernet
+            name: eno3
+            state: up
+            ipv4: disabled
+            ipv6: disabled
+          eno4:
+            type: ethernet
+            name: eno4
+            state: up
+            ipv4: disabled
+            ipv6: disabled
           mgmt:
             type: bond
             name: bond0
@@ -1995,12 +2008,38 @@ hubClusterSets:
         ovsBridges:
           br-ex:
             name: br-ex
+            # String port: attach an existing Linux bond / interface by name.
             ports:
               - bond0
+          # OpenShift Virtualization localnet / CUDN path: OVS bond on the bridge
+          # (balance-slb) instead of a Linux bond0 uplink.
+          br-phy:
+            name: br-phy
+            allowExtraPatchPorts: true
+            ports:
+              - name: bond-data
+                linkAggregation:
+                  mode: balance-slb
+                  ports:
+                    - eno3
+                    - eno4
         ovnMappings:
           physnet1:
             localnet: physnet1
             bridge: br-ex
+          vm:
+            localnet: physnet-vm
+            bridge: br-phy
+        # Secondary localnet CUDNs for VMs. physicalNetworkName must match an
+        # ovnMappings localnet. One ClusterUserDefinedNetwork per vlans[].id.
+        cudns:
+          vm:
+            physicalNetworkName: physnet-vm
+            namespaceSelector:
+              matchLabels:
+                example.com/vm-net: 'true'
+            vlans:
+              - id: 100
         dns:
           servers:
             - '10.0.0.1'
