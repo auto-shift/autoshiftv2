@@ -209,8 +209,10 @@ breaks any of them, has fewer than two ports, leaves a bond port out of `hosts.<
 uses `static` without a `gateway` or without addresses on every host. The nmstate policy also fails
 rather than build an interface or bridge that breaks the third rule.
 
-This is install-time only. A host added after installation needs its own file added to the
-`MachineConfig` on the cluster. Each file is named for the node's short hostname: the first label of
+The machine configs apply at installation only. To change `br-ex` afterwards, hand each host to the
+nmstate policy with `managed: true`, as [change br-ex after installation](#change-br-ex-after-installation)
+describes. A host added after installation needs its own file added to the `MachineConfig` on the
+cluster. Each file is named for the node's short hostname: the first label of
 `hosts.<name>.hostname` when it is set, otherwise the host key.
 
 ##### Tagged machine network
@@ -267,10 +269,49 @@ default route. The Helm chart rejects an `id` outside 1-4094, an `id` used twice
 a name OpenShift reserves or that `br-ex` already uses, an `mtu` larger than `brEx.portMtu` (or `brEx.mtu` when `portMtu` is unset), and a host without
 an address on every entry.
 
-As with the rest of `brEx`, `hostVlans` takes effect at installation only. Red Hat documents changing a
-customized `br-ex` after installation with a `NodeNetworkConfigurationPolicy` per node that holds the
-complete configuration and the OVN-Kubernetes masquerade address, and does not allow the primary IP
-address to change. AutoShift does not generate that policy.
+As with the rest of `brEx`, `hostVlans` takes effect at installation, and afterwards only on hosts
+with `managed: true`. To add a storage network to an installed cluster, see
+[change br-ex after installation](#change-br-ex-after-installation).
+
+##### Change br-ex after installation
+
+The machine configs build `br-ex` once, at first boot. Red Hat documents changing a customized
+`br-ex` after installation with one `NodeNetworkConfigurationPolicy` per node that holds the complete
+configuration and the OVN-Kubernetes masquerade address. The primary IP address cannot change.
+
+Set `managed: true` on a host to have the nmstate policy create that policy, `nmstate-br-ex-<host>`,
+from the same `brEx` values the installation used. From then on, a change to `brEx` reaches every
+managed host, such as a storage network added to `hostVlans` after installation:
+
+```yaml
+networking:
+  brEx:
+    mtu: 1500                # required once any host is managed
+    hostVlans:
+      storage-a:             # added after installation
+        id: 200
+        mtu: 9000
+hosts:
+  ctrl-0:
+    networking:
+      brEx:
+        managed: true
+        hostVlans:
+          storage-a:
+            ipv4:
+              addresses:
+                - ip: '10.20.0.120'
+                  prefixLength: 24
+```
+
+Hand the hosts over one at a time: drain the node, commit `managed: true`, wait for
+`nmstate-br-ex-<host>` to report `Available`, and uncordon it. The first policy holds the layout the
+host already runs, plus the masquerade address. After every host is managed, a change to `brEx`
+applies to all of them together. Each node applies its own policy, and the Kubernetes NMState
+Operator rolls a node back when the change cuts it off from the cluster. Every host needs an address
+for a new `hostVlans` entry before the change is committed. The cluster-install policy adds no
+`br-ex` machine configs while any host is managed, because the installed cluster rejects a change to
+its installation manifests.
 
 ##### Virtual machine networks
 
@@ -281,6 +322,109 @@ it:
 - With `vlan` set, map to `br-phy`, the trunk, so a localnet's VLAN tag goes straight onto the
   bond. A localnet on `br-ex` would be inside the machine network VLAN.
 - Without `vlan`, map to `br-ex`.
+
+##### Migrate a running cluster onto br-ex
+
+A cluster installed with a kernel bond, such as `bond0` and `bond0.100` in
+`_example-cluster-install-baremetal.yaml`, can move to the `brEx` layout one host at a time without a
+reinstall. The nmstate policy applies each host's complete `br-ex` layout as a
+`NodeNetworkConfigurationPolicy`, the method Red Hat documents for changing a customized `br-ex`
+after installation.
+
+!!! warning
+    Red Hat documents changing a `br-ex` that a custom configuration built at installation. It does
+    not document converting the `br-ex` that OpenShift built over a kernel bond. Test the migration
+    on one worker first, and confirm the approach with Red Hat support before production.
+
+Keep the old `networking.interfaces` and `networking.routes` while migrating, add `networking.brEx`
+with the target layout, and list in `replaces` the node interfaces that `br-ex` takes over, in the
+order to remove them. Set each host's current address: the primary IP address cannot change after
+installation.
+
+```yaml
+networking:
+  brEx:
+    mode: 'balance-slb'
+    ports:
+      - 'eno1'
+      - 'eno2'
+    mtu: 1500                # required while migrating
+    portMtu: 9000
+    ipv4: 'static'
+    gateway: '10.0.0.1'
+    vlan: 100
+    replaces:                # removed in this order on each migrated host
+      - 'br1'                # a Linux bridge for virtual machines, if there is one
+      - 'bond0.100'
+      - 'bond0'
+  ovnMappings:
+    vm:
+      localnet: 'physnet-vm'
+      bridge: 'br-phy'
+hosts:
+  master-0:
+    networking:
+      brEx:
+        managed: true        # this host is on br-ex
+        ipv4:
+          addresses:
+            - ip: '10.0.0.10'      # the host's current address
+              prefixLength: 25
+```
+
+For each host with `managed: true`, the nmstate policy:
+
+- creates `nmstate-br-ex-<host>`, holding the same layout as the installation file, the interfaces
+  in `replaces` set absent, the OVN-Kubernetes masquerade address `169.254.0.2/17` on `br-ex`, an MTU
+  on every interface, and the localnet mappings to `br-phy`
+- labels the node `network.autoshift.io/br-ex: managed`
+- stops managing the replaced interfaces in that host's `nmstate-host-<host>`
+
+With `replaces` set, the policy also deletes the cluster-wide policies for the replaced interfaces
+and for the bond ports, and leaves routes through a replaced interface out of
+`nmstate-network-config`. Deleting a `NodeNetworkConfigurationPolicy` leaves a node's network as it
+is, so hosts that have not migrated keep their old interfaces and routes. A mapping to `br-phy`
+reaches only migrated hosts until every host has `managed: true`, because `br-phy` does not exist on
+the others. The cluster-install policy adds no `br-ex` machine configs to a migrating cluster: the
+installed cluster rejects a change to its installation manifests.
+
+The policy manages only what the values describe. Another `NodeNetworkConfigurationPolicy` can name
+a replaced interface, such as one that creates a Linux bridge on `bond0`. Make it stop selecting
+migrated hosts first, or it rebuilds the interface on the bond ports.
+
+Migrate one host at a time:
+
+1. Drain the node with `oc adm drain`.
+2. Commit `managed: true` for the host.
+3. Wait for `nmstate-br-ex-<host>` to report `Available` on the node, with
+   `oc get nncp nmstate-br-ex-<host>`.
+4. On the first host only, reboot the node and confirm that `br-ex` comes back on the OVS bond.
+5. Uncordon the node.
+
+Moving from an active-backup bond to `balance-slb` needs no switch change for link aggregation,
+because neither negotiates with the switch. Both switch ports start forwarding traffic, though:
+`balance-slb` spreads virtual machine source MAC addresses across the ports and moves them when it
+rebalances. Both ports must carry the same VLANs and allow MAC addresses to move between them.
+
+Virtual machines on a Linux bridge over `bond0` move to OVN localnet networks on `br-phy`, such as
+the `ClusterUserDefinedNetwork` objects the openshift-virtualization policy creates from
+`networking.cudn`:
+
+- Create a localnet network for each VLAN the Linux bridge carries, with its `physicalNetworkName`
+  mapped to `br-phy` in `networking.ovnMappings`.
+- Keep virtual machines on the Linux bridge off migrated nodes, with node affinity on
+  `network.autoshift.io/br-ex`. On a migrated node the bridge CNI plugin creates the bridge with no
+  uplink, and the virtual machine loses its network without an error.
+- Move each virtual machine with
+  [network interface hot plug](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/virtualization/virt-hot-unplugging-bridge-network-interface_virt-hot-plugging-network-interfaces):
+  in one edit, set the Linux bridge interface `state: absent`, add the localnet interface with the
+  same MAC address, and require a migrated node. Applying the edit live migrates the virtual machine
+  onto a migrated node without a restart. The guest sees a new network interface, so check that its
+  network configuration follows the MAC address.
+
+When every host has `managed: true` and no virtual machine uses the Linux bridge, remove `replaces`,
+the old interfaces and the old routes from the values. Keep `managed: true`: the host policies now
+manage `br-ex`, and a later change to `brEx` reaches the hosts through them.
 
 ### hosts
 

@@ -12,31 +12,56 @@ object-templates-raw: |
   {{hub- $ovnMappings := (index $networking "ovnMappings" | default dict) hub}}
   {{- /* networking.brEx (cluster-install) builds br-ex and br-phy over an OVS bond at first boot.
          An interface or bridge here on those NICs or bridges takes them from the bond and cuts the
-         node off, so refuse it. The config is merged from global, clusterset and cluster values. */}}
+         node off, so refuse it. The config is merged from global, clusterset and cluster values.
+         Migrating a running cluster onto brEx is the exception: brEx.replaces names the old
+         interfaces, which stay in values until every host has moved, and hosts with
+         networking.brEx.managed get a br-ex NodeNetworkConfigurationPolicy of their own. */}}
   {{hub- $brEx := (index $networking "brEx" | default dict) hub}}
+  {{hub- $replaces := list hub}}
+  {{hub- $retired := dict hub}}
+  {{hub- $retiredIds := dict hub}}
+  {{hub- $brPortSet := dict hub}}
+  {{hub- $managedHosts := dict hub}}
   {{hub- if $brEx hub}}
+    {{hub- range $r := (index $brEx "replaces" | default list) hub}}
+      {{hub- $replaces = append $replaces (toString $r) hub}}
+      {{hub- $_ := set $retired (toString $r) "true" hub}}
+    {{hub- end hub}}
     {{hub- $brOwned := dict "br-ex" "networking.brEx" "br-phy" "networking.brEx" hub}}
     {{hub- range $p := (index $brEx "ports" | default list) hub}}
       {{hub- $_ := set $brOwned (toString $p) "networking.brEx.ports" hub}}
+      {{hub- $_ := set $brPortSet (toString $p) "true" hub}}
     {{hub- end hub}}
     {{hub- range $h, $host := $hosts hub}}
       {{hub- range $p := (dig "networking" "brEx" "ports" list $host) hub}}
         {{hub- $_ := set $brOwned (toString $p) (printf "hosts.%s.networking.brEx.ports" $h) hub}}
+        {{hub- $_ := set $brPortSet (toString $p) "true" hub}}
+      {{hub- end hub}}
+      {{hub- if eq (toString (dig "networking" "brEx" "managed" false $host)) "true" hub}}
+        {{hub- $_ := set $managedHosts $h "true" hub}}
       {{hub- end hub}}
     {{hub- end hub}}
     {{hub- $conflicts := list hub}}
     {{hub- range $id, $iface := $interfaces hub}}
-      {{hub- range $u := (append (index $iface "ports" | default list) (index $iface "name" | default "")) hub}}
-        {{hub- if hasKey $brOwned (toString $u) hub}}
-          {{hub- $conflicts = append $conflicts (printf "networking.interfaces.%s uses %s, owned by %s" $id (toString $u) (index $brOwned (toString $u))) hub}}
+      {{hub- $name := (toString (index $iface "name" | default "")) hub}}
+      {{hub- $isPort := and (eq (toString (index $iface "type" | default "ethernet")) "ethernet") (hasKey $brPortSet $name) hub}}
+      {{hub- if or (hasKey $retired $name) (and $replaces $isPort) hub}}
+        {{hub- $_ := set $retiredIds $id "true" hub}}
+      {{hub- else hub}}
+        {{hub- range $u := (append (index $iface "ports" | default list) $name) hub}}
+          {{hub- if hasKey $brOwned (toString $u) hub}}
+            {{hub- $conflicts = append $conflicts (printf "networking.interfaces.%s uses %s, owned by %s" $id (toString $u) (index $brOwned (toString $u))) hub}}
+          {{hub- end hub}}
         {{hub- end hub}}
       {{hub- end hub}}
     {{hub- end hub}}
     {{hub- range $h, $host := $hosts hub}}
       {{hub- range $id, $o := (dig "networking" "interfaces" dict $host) hub}}
-        {{hub- range $u := (index $o "ports" | default list) hub}}
-          {{hub- if hasKey $brOwned (toString $u) hub}}
-            {{hub- $conflicts = append $conflicts (printf "hosts.%s.networking.interfaces.%s uses %s, owned by %s" $h $id (toString $u) (index $brOwned (toString $u))) hub}}
+        {{hub- if not (hasKey $retiredIds $id) hub}}
+          {{hub- range $u := (index $o "ports" | default list) hub}}
+            {{hub- if hasKey $brOwned (toString $u) hub}}
+              {{hub- $conflicts = append $conflicts (printf "hosts.%s.networking.interfaces.%s uses %s, owned by %s" $h $id (toString $u) (index $brOwned (toString $u))) hub}}
+            {{hub- end hub}}
           {{hub- end hub}}
         {{hub- end hub}}
       {{hub- end hub}}
@@ -49,9 +74,38 @@ object-templates-raw: |
       {{hub- end hub}}
     {{hub- end hub}}
     {{hub- if $conflicts hub}}
-      {{hub- fail (printf "networking.brEx owns its bond ports, br-ex and br-phy; map VM localnets to br-phy with networking.ovnMappings instead. Conflicts: %s" (join "; " $conflicts)) hub}}
+      {{hub- fail (printf "networking.brEx owns its bond ports, br-ex and br-phy; map VM localnets to br-phy with networking.ovnMappings instead, or list an interface being migrated away in networking.brEx.replaces. Conflicts: %s" (join "; " $conflicts)) hub}}
     {{hub- end hub}}
   {{hub- end hub}}
+  {{- /* While migrating, the cluster-wide policies stop managing what br-ex replaces. Deleting a
+         NodeNetworkConfigurationPolicy leaves the node's network as it is, so hosts not yet migrated
+         keep their old interfaces and routes. A mapping to br-phy reaches only migrated hosts until
+         every host has moved, because br-phy does not exist on the others. */}}
+  {{hub- $allManaged := and (gt (len (keys $hosts)) 0) (eq (len (keys $managedHosts)) (len (keys $hosts))) hub}}
+  {{hub- $clusterIfaces := dict hub}}
+  {{hub- range $id, $iface := $interfaces hub}}
+    {{hub- if not (hasKey $retiredIds $id) hub}}
+      {{hub- $_ := set $clusterIfaces $id $iface hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $liveRoutes := dict hub}}
+  {{hub- range $routeId, $route := $routes hub}}
+    {{hub- if not (hasKey $retired (toString (index $route "interface" | default ""))) hub}}
+      {{hub- $_ := set $liveRoutes $routeId $route hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $routes = $liveRoutes hub}}
+  {{hub- $phyMappings := dict hub}}
+  {{hub- $liveMappings := dict hub}}
+  {{hub- range $mappingId, $mapping := $ovnMappings hub}}
+    {{hub- if eq (toString (index $mapping "bridge" | default "")) "br-phy" hub}}
+      {{hub- $_ := set $phyMappings $mappingId $mapping hub}}
+    {{hub- end hub}}
+    {{hub- if or (ne (toString (index $mapping "bridge" | default "")) "br-phy") (not $replaces) $allManaged hub}}
+      {{hub- $_ := set $liveMappings $mappingId $mapping hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $ovnMappings = $liveMappings hub}}
   {{ $clusterDomain := ((lookup "config.openshift.io/v1" "DNS" "" "cluster").spec.baseDomain | default "") }}
   {{hub- $perHostIfaceIds := dict hub}}
   {{hub- range $hostname, $host := $hosts hub}}
@@ -61,7 +115,17 @@ object-templates-raw: |
       {{hub- $_ := set $perHostIfaceIds $ifaceId "true" hub}}
     {{hub- end hub}}
   {{hub- end hub}}
-  {{hub- range $id, $iface := $interfaces hub}}
+  {{hub- range $id, $_ := $retiredIds hub}}
+    {{hub- if not (hasKey $perHostIfaceIds $id) hub}}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: nmstate.io/v1
+      kind: NodeNetworkConfigurationPolicy
+      metadata:
+        name: nmstate-{{hub (index $interfaces $id "type" | default "ethernet") hub}}-{{hub $id hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- range $id, $iface := $clusterIfaces hub}}
     {{hub- if not (hasKey $perHostIfaceIds $id) hub}}
       {{hub- $ifaceType := (index $iface "type" | default "ethernet") hub}}
       {{hub- $ifaceName := (index $iface "name" | default "") hub}}
@@ -247,6 +311,24 @@ object-templates-raw: |
     {{hub- $hostIfaces := (index $hostNet "interfaces" | default dict) hub}}
     {{hub- $hostRoutes := (index $hostNet "routes" | default dict) hub}}
     {{hub- $hostDns := (index $hostNet "dns" | default dict) hub}}
+    {{hub- $hadHostNet := or (gt (len (keys $hostIfaces)) 0) (gt (len (keys $hostRoutes)) 0) (gt (len (keys $hostDns)) 0) hub}}
+    {{- /* A migrated host's own br-ex policy replaces what this one held for the old interfaces. */}}
+    {{hub- if hasKey $managedHosts $hostname hub}}
+      {{hub- $keptIfaces := dict hub}}
+      {{hub- range $ifaceId, $o := $hostIfaces hub}}
+        {{hub- if not (hasKey $retiredIds $ifaceId) hub}}
+          {{hub- $_ := set $keptIfaces $ifaceId $o hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+      {{hub- $hostIfaces = $keptIfaces hub}}
+      {{hub- $keptRoutes := dict hub}}
+      {{hub- range $routeId, $route := $hostRoutes hub}}
+        {{hub- if not (hasKey $retired (toString (index $route "interface" | default ""))) hub}}
+          {{hub- $_ := set $keptRoutes $routeId $route hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+      {{hub- $hostRoutes = $keptRoutes hub}}
+    {{hub- end hub}}
     {{hub- if or (gt (len (keys $hostIfaces)) 0) (or (gt (len (keys $hostRoutes)) 0) (gt (len (keys $hostDns)) 0)) hub}}
       {{hub- $hostOverrideHostname := (index $host "hostname" | default "") hub}}
   - complianceType: mustonlyhave
@@ -398,5 +480,129 @@ object-templates-raw: |
           {{hub- end hub}}
         {{hub- end hub}}
       {{hub- end hub}}
+    {{hub- else if $hadHostNet hub}}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: nmstate.io/v1
+      kind: NodeNetworkConfigurationPolicy
+      metadata:
+        name: nmstate-host-{{hub $hostname hub}}
     {{hub- end hub}}
+  {{hub- end hub}}
+  {{- /* networking.brEx.managed: each such host gets one NodeNetworkConfigurationPolicy holding
+         its complete br-ex layout, as Red Hat documents for changing a customized br-ex after
+         installation. It serves both a cluster installed with brEx and one migrated onto it. The layout matches the install-time file
+         that policies/stable/cluster-install/manifests/siteconfig.yaml builds; keep the two in step.
+         On top of it: the interfaces in brEx.replaces set absent in the order given, the
+         OVN-Kubernetes masquerade address on br-ex (default internal masquerade subnet), an MTU on
+         every interface, and the localnet mappings to br-phy. */}}
+  {{hub- range $hostname, $_ := $managedHosts hub}}
+    {{hub- $host := (index $hosts $hostname) hub}}
+    {{hub- $hostBrEx := (dig "networking" "brEx" dict $host) hub}}
+    {{hub- $brMtu := (index $brEx "mtu") hub}}
+    {{hub- $brPortMtu := (index $brEx "portMtu" | default $brMtu) hub}}
+    {{hub- $brVlan := (index $brEx "vlan" | default 0 | toInt) hub}}
+    {{hub- $brPorts := (index $hostBrEx "ports" | default (index $brEx "ports")) hub}}
+    {{hub- $brOther := dict hub}}
+    {{hub- range $k, $v := (index $brEx "bondOtherConfig" | default dict) hub}}
+      {{hub- $_ := set $brOther $k (printf "%v" $v) hub}}
+    {{hub- end hub}}
+    {{hub- $absent := list hub}}
+    {{hub- range $r := $replaces hub}}
+      {{hub- $absent = append $absent (dict "name" $r "state" "absent") hub}}
+    {{hub- end hub}}
+    {{hub- $bondPorts := list hub}}
+    {{hub- $portIfaces := list hub}}
+    {{hub- range $port := $brPorts hub}}
+      {{hub- $bondPorts = append $bondPorts (dict "name" $port) hub}}
+      {{hub- $portIfaces = append $portIfaces (dict "name" $port "type" "ethernet" "state" "up" "mtu" $brPortMtu "ipv4" (dict "enabled" false) "ipv6" (dict "enabled" false)) hub}}
+    {{hub- end hub}}
+    {{hub- $lag := (dict "mode" (index $brEx "mode") "port" $bondPorts) hub}}
+    {{hub- if $brOther hub}}
+      {{hub- $_ := set $lag "ovs-db" (dict "other_config" $brOther) hub}}
+    {{hub- end hub}}
+    {{hub- $masquerade := (dict "ip" "169.254.0.2" "prefix-length" 17) hub}}
+    {{hub- $brIpv4 := (dict "enabled" true "dhcp" true "auto-route-metric" 48 "address" (list $masquerade)) hub}}
+    {{hub- if eq (toString (index $brEx "ipv4")) "static" hub}}
+      {{hub- $brAddrs := list hub}}
+      {{hub- range $addr := (dig "ipv4" "addresses" list $hostBrEx) hub}}
+        {{hub- $brAddrs = append $brAddrs (dict "ip" (index $addr "ip") "prefix-length" (index $addr "prefixLength" | toInt)) hub}}
+      {{hub- end hub}}
+      {{hub- $brIpv4 = (dict "enabled" true "dhcp" false "address" (append $brAddrs $masquerade)) hub}}
+    {{hub- end hub}}
+    {{hub- $phyPatchPort := (dict "name" "patch-phy-to-ex") hub}}
+    {{hub- if gt $brVlan 0 hub}}
+      {{hub- $_ := set $phyPatchPort "vlan" (dict "mode" "access" "tag" $brVlan) hub}}
+    {{hub- end hub}}
+    {{hub- $hvPorts := list hub}}
+    {{hub- $hvIfaces := list hub}}
+    {{hub- $hvRoutes := list hub}}
+    {{hub- range $hvName, $hv := (index $brEx "hostVlans" | default dict) hub}}
+      {{hub- $hvPorts = append $hvPorts (dict "name" $hvName "vlan" (dict "mode" "access" "tag" (index $hv "id" | toInt))) hub}}
+      {{hub- $hvAddrs := list hub}}
+      {{hub- range $addr := (dig "hostVlans" $hvName "ipv4" "addresses" list $hostBrEx) hub}}
+        {{hub- $hvAddrs = append $hvAddrs (dict "ip" (index $addr "ip") "prefix-length" (index $addr "prefixLength" | toInt)) hub}}
+      {{hub- end hub}}
+      {{hub- $hvIfaces = append $hvIfaces (dict "name" $hvName "type" "ovs-interface" "state" "up" "mtu" (index $hv "mtu" | default $brMtu) "ipv4" (dict "enabled" true "dhcp" false "address" $hvAddrs) "ipv6" (dict "enabled" false "dhcp" false)) hub}}
+      {{hub- range $route := (index $hv "routes" | default list) hub}}
+        {{hub- $hvRoutes = append $hvRoutes (dict "destination" (index $route "destination") "next-hop-address" (index $route "gateway") "next-hop-interface" $hvName "table-id" 254) hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- $brIfaces := (list (dict "name" "br-ex" "type" "ovs-bridge" "state" "up" "bridge" (dict "allow-extra-patch-ports" true "port" (list (dict "name" "br-ex") (dict "name" "patch-ex-to-phy"))) "ovs-db" (dict "external_ids" (dict "bridge-uplink" "patch-ex-to-phy"))) (dict "name" "br-ex" "type" "ovs-interface" "state" "up" "copy-mac-from" (first $brPorts) "mtu" $brMtu "ipv4" $brIpv4 "ipv6" (dict "enabled" false "dhcp" false)) (dict "name" "br-phy" "type" "ovs-bridge" "state" "up" "ipv4" (dict "enabled" false) "ipv6" (dict "enabled" false) "bridge" (dict "allow-extra-patch-ports" true "port" (concat (list $phyPatchPort (dict "name" "ovs-bond" "link-aggregation" $lag)) $hvPorts))) (dict "name" "patch-ex-to-phy" "type" "ovs-interface" "state" "up" "patch" (dict "peer" "patch-phy-to-ex")) (dict "name" "patch-phy-to-ex" "type" "ovs-interface" "state" "up" "patch" (dict "peer" "patch-ex-to-phy"))) hub}}
+    {{hub- $brState := (dict "interfaces" (concat $absent $brIfaces $portIfaces $hvIfaces)) hub}}
+    {{hub- $brRoutes := list hub}}
+    {{hub- if eq (toString (index $brEx "ipv4")) "static" hub}}
+      {{hub- $brRoutes = append $brRoutes (dict "destination" "0.0.0.0/0" "next-hop-address" (index $brEx "gateway") "next-hop-interface" "br-ex" "table-id" 254) hub}}
+    {{hub- end hub}}
+    {{hub- $brRoutes = concat $brRoutes $hvRoutes hub}}
+    {{hub- if $brRoutes hub}}
+      {{hub- $_ := set $brState "routes" (dict "config" $brRoutes) hub}}
+    {{hub- end hub}}
+    {{hub- if (index $dns "servers") hub}}
+      {{hub- $brResolver := (dict "server" (index $dns "servers")) hub}}
+      {{hub- if (index $dns "search") hub}}
+        {{hub- $_ := set $brResolver "search" (index $dns "search") hub}}
+      {{hub- end hub}}
+      {{hub- $_ := set $brState "dns-resolver" (dict "config" $brResolver) hub}}
+    {{hub- end hub}}
+    {{hub- if $phyMappings hub}}
+      {{hub- $brMappings := list hub}}
+      {{hub- range $mappingId, $mapping := $phyMappings hub}}
+        {{hub- $brMappings = append $brMappings (dict "localnet" (index $mapping "localnet") "bridge" "br-phy" "state" "present") hub}}
+      {{hub- end hub}}
+      {{hub- $_ := set $brState "ovn" (dict "bridge-mappings" $brMappings) hub}}
+    {{hub- end hub}}
+    {{hub- $nodeHost := (index $host "hostname" | default $hostname) hub}}
+    {{hub- $needsDomain := and (not (index $host "hostname")) (ne $hostnameFormat "short") hub}}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: nmstate.io/v1
+      kind: NodeNetworkConfigurationPolicy
+      metadata:
+        name: nmstate-br-ex-{{hub $hostname hub}}
+      spec:
+        nodeSelector:
+        {{hub- if $needsDomain hub}}
+          kubernetes.io/hostname: {{hub $nodeHost hub}}.{{ $clusterDomain }}
+        {{hub- else hub}}
+          kubernetes.io/hostname: {{hub $nodeHost hub}}
+        {{hub- end hub}}
+        desiredState:
+          {{hub $brState | toYaml | autoindent hub}}
+  {{- /* Label the managed node so virtual machine placement can tell the layouts apart. Only an
+         existing Node is patched: musthave would otherwise create a Node object. */}}
+  {{- $brNode := "{{hub $nodeHost hub}}" }}
+    {{hub- if $needsDomain hub}}
+  {{- $brNode = printf "%s.%s" $brNode $clusterDomain }}
+    {{hub- end hub}}
+  {{- if (lookup "v1" "Node" "" $brNode) }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Node
+      metadata:
+        name: {{ $brNode }}
+        labels:
+          network.autoshift.io/br-ex: managed
+  {{- end }}
   {{hub- end hub}}

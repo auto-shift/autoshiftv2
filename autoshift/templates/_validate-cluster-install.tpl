@@ -863,8 +863,8 @@ Collects all errors and reports them together.
          br-ex because the install network has no br-ex yet. */}}
     {{- $brEx := (dig "brEx" dict $networking) }}
     {{- if $brEx }}
-      {{- $validBrExKeys := list "mode" "ports" "mtu" "portMtu" "ipv4" "gateway" "bondOtherConfig" "vlan" "hostVlans" }}
-      {{- $validHostBrExKeys := list "ports" "ipv4" "hostVlans" }}
+      {{- $validBrExKeys := list "mode" "ports" "mtu" "portMtu" "ipv4" "gateway" "bondOtherConfig" "vlan" "hostVlans" "replaces" }}
+      {{- $validHostBrExKeys := list "ports" "ipv4" "hostVlans" "managed" }}
       {{- range $key, $_ := $brEx }}
         {{- if not (has $key $validBrExKeys) }}
           {{- $errors = append $errors (printf "%s: networking.brEx.%s is not a recognized field (valid: %s)" $path $key (join ", " $validBrExKeys)) }}
@@ -988,8 +988,53 @@ Collects all errors and reports them together.
           {{- $_ := set $mergedBridges $bridgeId (dict "from" $from "item" (merge (deepCopy $bridge) (dig $bridgeId "item" dict $mergedBridges))) }}
         {{- end }}
       {{- end }}
+      {{/* Migrating a running cluster onto brEx: replaces names the node interfaces br-ex takes
+           over, removed in order on each host with networking.brEx.managed. Until every host has
+           moved, networking.interfaces still describes them, so those entries and the ethernet
+           entries for the bond ports are allowed. The nmstate policy applies the migrated layout
+           as a NodeNetworkConfigurationPolicy, and Red Hat requires an MTU on every interface. */}}
+      {{- $replaces := ($brEx.replaces | default list) }}
+      {{- $managing := false }}
+      {{- if not (kindIs "slice" $replaces) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.replaces must be a list of interface names" $path) }}
+        {{- $replaces = list }}
+      {{- end }}
+      {{- range $r := $replaces }}
+        {{- if not (regexMatch "^[A-Za-z0-9][-A-Za-z0-9_.]{0,14}$" (toString $r)) }}
+          {{- $errors = append $errors (printf "%s: networking.brEx.replaces entry '%v' is not an interface name of 15 characters or fewer" $path $r) }}
+        {{- else if has (toString $r) (list "br-ex" "br-phy") }}
+          {{- $errors = append $errors (printf "%s: networking.brEx.replaces cannot name %s, which networking.brEx builds" $path $r) }}
+        {{- end }}
+      {{- end }}
+      {{- range $hostname, $host := $hosts }}
+        {{- $m := (dig "networking" "brEx" "managed" nil $host) }}
+        {{- if not (kindIs "invalid" $m) }}
+          {{- if not (kindIs "bool" $m) }}
+            {{- $errors = append $errors (printf "%s host %s: networking.brEx.managed must be true or false" $path $hostname) }}
+          {{- else if $m }}
+            {{- $managing = true }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- if and (or $managing $replaces) (not $brEx.mtu) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.mtu is required when the nmstate policy manages br-ex (replaces, or a host with managed); Red Hat requires an MTU on every interface of the br-ex policy" $path) }}
+      {{- end }}
+      {{- $brPortNames := list }}
+      {{- range $p := ($brEx.ports | default list) }}
+        {{- $brPortNames = append $brPortNames (toString $p) }}
+      {{- end }}
+      {{- range $hostname, $host := $hosts }}
+        {{- range $p := (dig "networking" "brEx" "ports" list $host) }}
+          {{- $brPortNames = append $brPortNames (toString $p) }}
+        {{- end }}
+      {{- end }}
       {{- $claimed := dict }}
       {{- range $ifaceId, $entry := $mergedIfaces }}
+        {{- $ifName := (toString ($entry.item.name | default "")) }}
+        {{- $isPort := and (eq (toString ($entry.item.type | default "ethernet")) "ethernet") (has $ifName $brPortNames) }}
+        {{- if or (has $ifName ($replaces | toStrings)) (and $replaces $isPort) }}
+          {{- continue }}
+        {{- end }}
         {{- range $u := (append ($entry.item.ports | default list) ($entry.item.name | default "")) }}
           {{- if $u }}
             {{- $_ := set $claimed (toString $u) (printf "networking.interfaces.%s%s" $ifaceId $entry.from) }}
@@ -1040,6 +1085,9 @@ Collects all errors and reports them together.
           {{- end }}
         {{- end }}
         {{- range $ifaceId, $override := (dig "networking" "interfaces" dict $host) }}
+          {{- if has (toString (dig $ifaceId "item" "name" "" $mergedIfaces)) ($replaces | toStrings) }}
+            {{- continue }}
+          {{- end }}
           {{- range $u := ($override.ports | default list) }}
             {{- if has (toString $u) (concat $brPorts (list "br-ex" "br-phy")) }}
               {{- $errors = append $errors (printf "%s host %s: networking.interfaces.%s uses %s, which networking.brEx owns" $path $hostname $ifaceId (toString $u)) }}

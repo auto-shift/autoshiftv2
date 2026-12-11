@@ -222,6 +222,7 @@ Each interface gets its own NNCP for fault isolation:
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
 | routes + dns + ovnMappings | `nmstate-network-config` | Combined into one |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host with hostname nodeSelector |
+| `hosts.{name}.networking.brEx.managed` | `nmstate-br-ex-{name}` | Complete `br-ex` layout for one host; see [migrate a running cluster onto br-ex](../../../docs/cluster-install.md#migrate-a-running-cluster-onto-br-ex) |
 
 **Per-host override rule**: If ANY host defines per-host overrides for an interface, that interface gets per-host NNCPs instead of a cluster-wide NNCP.
 

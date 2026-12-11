@@ -16,8 +16,10 @@
 #     writes each host's nmstate to /etc/nmstate/openshift/<short hostname>.yml,
 #     and the node builds br-ex, br-phy and the bond from it.
 #
-# Install time only. A host added after installation needs its own file added to
-# the MachineConfig on the cluster.
+# The MachineConfigs apply at installation only. hosts.<name>.networking.brEx.managed
+# hands a host's br-ex to the nmstate policy, so later brEx changes, such as a new
+# hostVlans entry, reach the node. A host added after installation needs its own
+# file added to the MachineConfig on the cluster.
 #
 # Prerequisites, secrets and the rest of the clusterInstall settings are the
 # same as _example-cluster-install-baremetal.yaml and docs/cluster-install.md.
@@ -56,6 +58,9 @@ clusters:
           bondOtherConfig:                 # optional OVS other_config on the bond
             bond-rebalance-interval: '0'
           vlan: 100                        # optional: machine network VLAN, tagged on the bond. Unset: untagged
+          # replaces:                      # migration of an installed cluster only, with
+          #   - 'bond0.100'                  # hosts.<name>.networking.brEx.managed; see
+          #   - 'bond0'                      # docs/cluster-install.md, migrate a running cluster onto br-ex
           hostVlans:                       # optional: host interfaces on further VLANs over the bond,
                                            # one per key; storage networks for Trident, say
             storage-a:                     # interface name, 15 characters or fewer
@@ -90,6 +95,7 @@ clusters:
               name: 'enp7s0'
           networking:
             brEx:
+              # managed: true              # the nmstate policy manages this host's br-ex after installation
               # ports:                     # optional per-host override
               #   - 'eno1'
               #   - 'eno2'
