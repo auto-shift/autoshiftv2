@@ -103,6 +103,43 @@ object-templates-raw: |
                 base-iface: {{hub $vlanBase hub}}
                 id: {{hub $vlanId hub}}
       {{hub- end hub}}
+      {{hub- $ethtool := (index $iface "ethtool" | default dict) hub}}
+      {{hub- if (gt (len (keys $ethtool)) 0) hub}}
+              ethtool:
+                {{hub $ethtool | toYaml | autoindent hub}}
+      {{hub- end hub}}
+      {{hub- if eq $ifaceType "linux-bridge" hub}}
+        {{hub- $lbOpts := (index $iface "options" | default dict) hub}}
+        {{hub- if or (hasKey $lbOpts "stp") (hasKey $lbOpts "multicast-snooping") hub}}{{hub fail (printf "nmstate: linux-bridge %s: set stp and multicastSnooping as their own keys, not inside options" $ifaceName) hub}}{{hub- end hub}}
+        {{hub- $lbPorts := (index $iface "ports" | default list) hub}}
+              bridge:
+                options:
+                  stp:
+                    enabled: {{hub (index $iface "stp" | default false) hub}}
+        {{hub- if hasKey $iface "multicastSnooping" hub}}
+                  multicast-snooping: {{hub index $iface "multicastSnooping" hub}}
+        {{hub- end hub}}
+        {{hub- if (gt (len (keys $lbOpts)) 0) hub}}
+                  {{hub $lbOpts | toYaml | autoindent hub}}
+        {{hub- end hub}}
+        {{hub- if (eq (len $lbPorts) 0) hub}}
+                port: []
+        {{hub- else hub}}
+                port:
+          {{hub- range $_, $port := $lbPorts hub}}
+            {{hub- if (kindIs "string" $port) hub}}
+                  - name: {{hub $port hub}}
+            {{hub- else hub}}
+                  - name: {{hub index $port "name" hub}}
+              {{hub- range $pk, $pv := $port hub}}
+                {{hub- if ne $pk "name" hub}}
+                    {{hub $pk hub}}: {{hub $pv | toRawJson hub}}
+                {{hub- end hub}}
+              {{hub- end hub}}
+            {{hub- end hub}}
+          {{hub- end hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
     {{hub- end hub}}
   {{hub- end hub}}
   {{hub- range $id, $bridge := $ovsBridges hub}}
@@ -315,6 +352,46 @@ object-templates-raw: |
               vlan:
                 base-iface: {{hub $vlanBase hub}}
                 id: {{hub $vlanId hub}}
+        {{hub- end hub}}
+        {{hub- $ethtool := (index $topoIface "ethtool" | default dict) hub}}
+        {{hub- if hasKey ($hostOverride | default dict) "ethtool" hub}}
+          {{hub- $ethtool = (index $hostOverride "ethtool" | default dict) hub}}
+        {{hub- end hub}}
+        {{hub- if (gt (len (keys $ethtool)) 0) hub}}
+              ethtool:
+                {{hub $ethtool | toYaml | autoindent hub}}
+        {{hub- end hub}}
+        {{hub- if eq $ifaceType "linux-bridge" hub}}
+          {{hub- $lbOpts := (index $topoIface "options" | default dict) hub}}
+          {{hub- if or (hasKey $lbOpts "stp") (hasKey $lbOpts "multicast-snooping") hub}}{{hub fail (printf "nmstate: linux-bridge %s: set stp and multicastSnooping as their own keys, not inside options" $ifaceName) hub}}{{hub- end hub}}
+          {{hub- $lbPorts := $ports hub}}
+              bridge:
+                options:
+                  stp:
+                    enabled: {{hub (index $topoIface "stp" | default false) hub}}
+          {{hub- if hasKey $topoIface "multicastSnooping" hub}}
+                  multicast-snooping: {{hub index $topoIface "multicastSnooping" hub}}
+          {{hub- end hub}}
+          {{hub- if (gt (len (keys $lbOpts)) 0) hub}}
+                  {{hub $lbOpts | toYaml | autoindent hub}}
+          {{hub- end hub}}
+          {{hub- if (eq (len $lbPorts) 0) hub}}
+                port: []
+          {{hub- else hub}}
+                port:
+            {{hub- range $_, $port := $lbPorts hub}}
+              {{hub- if (kindIs "string" $port) hub}}
+                  - name: {{hub $port hub}}
+              {{hub- else hub}}
+                  - name: {{hub index $port "name" hub}}
+              {{hub- range $pk, $pv := $port hub}}
+                {{hub- if ne $pk "name" hub}}
+                    {{hub $pk hub}}: {{hub $pv | toRawJson hub}}
+                {{hub- end hub}}
+              {{hub- end hub}}
+              {{hub- end hub}}
+            {{hub- end hub}}
+          {{hub- end hub}}
         {{hub- end hub}}
       {{hub- end hub}}
       {{hub- end hub}}

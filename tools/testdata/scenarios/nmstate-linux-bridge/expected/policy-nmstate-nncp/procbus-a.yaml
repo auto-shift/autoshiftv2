@@ -1,0 +1,17 @@
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: nmstate-linux-bridge-procbus-a
+spec:
+  desiredState:
+    interfaces:
+      - name: br-procbus-a
+        type: linux-bridge
+        state: up
+        bridge:
+          options:
+            stp:
+              enabled: false
+            multicast-snooping: false
+          port:
+            - name: ens2f0

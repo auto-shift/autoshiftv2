@@ -1986,6 +1986,21 @@ hubClusterSets:
               - eno2
             ipv4: dhcp
             ipv6: disabled
+          # Linux bridge for VM networks (type linux-bridge; stp defaults to false) and ethtool
+          # settings on any interface. See policies/stable/nmstate/README.md.
+          # procbus-a:
+          #   type: linux-bridge
+          #   name: br-procbus-a
+          #   state: up
+          #   multicastSnooping: false
+          #   ports:
+          #     - ens2f0
+          # procbus-nic:
+          #   type: ethernet
+          #   name: ens2f0
+          #   state: up
+          #   ethtool:
+          #     ring: {rx: 4096, tx: 4096}
         routes:
           datacenter:
             destination: '10.0.0.0/8'

@@ -113,6 +113,28 @@ clusters:
             mtu: 1500
             ipv4: static                 # per-host IPs in hosts section
             ipv6: disabled
+          vm-nic:
+            type: ethernet
+            name: eno3
+            state: up
+            ipv4: disabled
+            ipv6: disabled
+            ethtool:                     # optional, passed through verbatim to nmstate
+              ring:
+                rx: 4096
+                tx: 4096
+          # A linux-bridge is a day-2 VM network: siteconfig leaves it out of the install-time
+          # NMStateConfig and the nmstate policy creates it after install.
+          vm-bridge:
+            type: linux-bridge
+            name: br-vm
+            state: up
+            stp: false                   # default: false
+            multicastSnooping: false     # optional
+            options:                     # optional, passed through to nmstate bridge.options
+              group-forward-mask: 0
+            ports:
+              - eno3
 
         # Static routes — map keyed by user-chosen ID
         routes:

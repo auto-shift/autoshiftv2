@@ -1,0 +1,36 @@
+# Per-host ethtool overrides on a NIC whose topology entry carries ring and coalescing tuning.
+# node-a sets an empty ethtool block, which replaces the topology tuning with none; node-b sets its
+# own ring sizes, which replace the topology block as a whole. Guards that the host block is chosen
+# by key presence: an empty map is not treated as unset.
+clusters:
+  nmstate-host-ethtool:
+    labels:
+      nmstate: 'true'
+    config:
+      networking:
+        interfaces:
+          procbus-nic:
+            type: ethernet
+            name: ens2f0
+            state: up
+            ethtool:
+              ring:
+                rx: 4096
+                tx: 4096
+              coalesce:
+                adaptive-rx: false
+                rx-usecs: 0
+      hosts:
+        node-a:
+          networking:
+            interfaces:
+              procbus-nic:
+                ethtool: {}
+        node-b:
+          networking:
+            interfaces:
+              procbus-nic:
+                ethtool:
+                  ring:
+                    rx: 2048
+                    tx: 2048
