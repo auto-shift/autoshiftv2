@@ -1,0 +1,17 @@
+apiVersion: hco.kubevirt.io/v1beta1
+kind: HyperConverged
+metadata:
+  name: kubevirt-hyperconverged
+  namespace: openshift-cnv
+spec:
+  liveMigrationConfig:
+    network: migration-net
+    parallelMigrationsPerCluster: 5
+  featureGates:
+    videoConfig: true
+    enableCommonBootImageImport: true
+    autoResourceLimits: false
+status:
+  versions:
+    - name: operator
+      version: 4.22.16

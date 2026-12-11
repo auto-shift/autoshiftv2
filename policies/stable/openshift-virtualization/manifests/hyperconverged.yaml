@@ -1,11 +1,53 @@
-apiVersion: hco.kubevirt.io/v1beta1
-kind: HyperConverged
-metadata:
-  name: kubevirt-hyperconverged
-  annotations:
-    deployOVS: 'false'
-  namespace: openshift-cnv
-spec:
+# HyperConverged custom resource, enforced with mustonlyhave. The spec is AutoShift's defaults below
+# with config.virt.hyperconverged merged over them (any HyperConverged spec field: maps merge key by
+# key and config wins, lists are replaced whole), then Changed Block Tracking from the virt-cbt
+# label and config.virt.cbt. The live spec is not read back, so removing a key from config removes
+# it from the cluster, and fields nobody sets fall back to the operator's defaults: the custom
+# resource definition fills most of them in and the operator's webhook sets evictionStrategy for the
+# topology on every update.
+#
+# Changed Block Tracking (the incrementalBackup feature gate) is Developer Preview in OpenShift
+# Virtualization 4.22. Its fields exist from operator 4.22 on and earlier custom resource
+# definitions reject them, so the managed cluster writes them only when the running operator
+# reports 4.22 or later. There, incrementalBackup is always written, false when virt-cbt is off.
+# config.virt.hyperconverged must not set them: use the virt-cbt label and config.virt.cbt.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "openshift-virtualization: ConfigMap %s/%s.rendered-config has no config key" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $cfg := ($raw | fromYaml | default dict) hub}}
+  {{hub- $virt := (index $cfg "virt" | default dict) hub}}
+  {{hub- $overlay := (index $virt "hyperconverged" | default dict) hub}}
+  {{hub- if not (kindIs "map" $overlay) hub}}
+  {{hub- fail "openshift-virtualization: config.virt.hyperconverged must be a map of HyperConverged spec fields" hub}}
+  {{hub- end hub}}
+  {{hub- if or (hasKey $overlay "changedBlockTrackingLabelSelectors") (hasKey (dig "featureGates" (dict) $overlay) "incrementalBackup") hub}}
+  {{hub- fail "openshift-virtualization: set Changed Block Tracking with the virt-cbt label and config.virt.cbt, not in config.virt.hyperconverged" hub}}
+  {{hub- end hub}}
+  {{hub- $cbtCfg := (index $virt "cbt" | default dict) hub}}
+  {{hub- $cbtSel := dict hub}}
+  {{hub- if hasKey $cbtCfg "virtualMachineLabelSelector" hub}}
+  {{hub- $_ := set $cbtSel "virtualMachineLabelSelector" (index $cbtCfg "virtualMachineLabelSelector" | default dict) hub}}
+  {{hub- end hub}}
+  {{hub- if hasKey $cbtCfg "namespaceLabelSelector" hub}}
+  {{hub- $_ := set $cbtSel "namespaceLabelSelector" (index $cbtCfg "namespaceLabelSelector" | default dict) hub}}
+  {{hub- end hub}}
+  {{hub- if not $cbtSel hub}}
+  {{hub- $_ := set $cbtSel "virtualMachineLabelSelector" (dict "matchLabels" (dict "changedBlockTracking" "true")) hub}}
+  {{hub- end hub}}
+  {{- $overlay := fromJson `{{hub $overlay | toJson hub}}` }}
+  {{- $cbtSel := fromJson `{{hub $cbtSel | toJson hub}}` }}
+  {{- $hco := (lookup "hco.kubevirt.io/v1beta1" "HyperConverged" "openshift-cnv" "kubevirt-hyperconverged" | default dict) }}
+  {{- $operatorVersion := "" }}
+  {{- range $v := (dig "status" "versions" (list) $hco) }}
+  {{- if eq (index $v "name") "operator" }}
+  {{- $operatorVersion = (index $v "version") }}
+  {{- end }}
+  {{- end }}
+  {{- $cbtSupported := and (ne $operatorVersion "") (semverCompare ">= 4.22.0-0" $operatorVersion) }}
+  {{- $cbt := and $cbtSupported (eq "{{hub index .ManagedClusterLabels "autoshift.io/virt-cbt" | default "false" hub}}" "true") }}
+  {{- $spec := (fromYaml `
   virtualMachineOptions:
     disableFreePageReporting: false
     disableSerialConsoleLog: true
@@ -28,21 +70,37 @@ spec:
   applicationAwareConfig:
     allowApplicationAwareClusterResourceQuota: false
     vmiCalcConfigName: DedicatedVirtualResources
+  enableCommonBootImageImport: true
+  enableApplicationAwareQuota: false
+  deployVmConsoleProxy: false
   featureGates:
-    enableCommonBootImageImport: true
     downwardMetrics: false
     disableMDevConfiguration: false
-    enableApplicationAwareQuota: false
     deployKubeSecondaryDNS: false
     alignCPUs: false
-    deployVmConsoleProxy: false
     persistentReservation: false
-    autoResourceLimits: false
   workloadUpdateStrategy:
     batchEvictionInterval: 1m0s
     batchEvictionSize: 10
     workloadUpdateMethods:
-    - LiveMigrate
+      - LiveMigrate
   uninstallStrategy: BlockUninstallIfWorkloadsExist
   resourceRequirements:
-    vmiCPUAllocationRatio: 10
+    vmiCPUAllocationRatio: 10`) }}
+  {{- $spec = (mergeOverwrite $spec $overlay) }}
+  {{- if $cbtSupported }}
+  {{- $_ := set (index $spec "featureGates") "incrementalBackup" $cbt }}
+  {{- end }}
+  {{- if $cbt }}
+  {{- $_ := set $spec "changedBlockTrackingLabelSelectors" $cbtSel }}
+  {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: hco.kubevirt.io/v1beta1
+      kind: HyperConverged
+      metadata:
+        name: kubevirt-hyperconverged
+        annotations:
+          deployOVS: 'false'
+        namespace: openshift-cnv
+      spec: {{ $spec | toJson }}

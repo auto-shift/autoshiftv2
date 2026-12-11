@@ -1,0 +1,27 @@
+apiVersion: hco.kubevirt.io/v1beta1
+kind: HyperConverged
+metadata:
+  name: kubevirt-hyperconverged
+  namespace: openshift-cnv
+spec:
+  enableCommonBootImageImport: false
+  enableApplicationAwareQuota: false
+  defaultRuntimeClass: performance-rt
+  evictionStrategy: LiveMigrate
+  liveMigrationConfig:
+    network: null
+    parallelMigrationsPerCluster: 10
+    completionTimeoutPerGiB: 150
+  featureGates:
+    downwardMetrics: true
+    alignCPUs: false
+    incrementalBackup: true
+    enableCommonBootImageImport: null
+    autoResourceLimits: null
+  changedBlockTrackingLabelSelectors:
+    virtualMachineLabelSelector:
+      matchLabels:
+        changedBlockTracking: 'true'
+  dataImportCronTemplates:
+    - metadata:
+        name: centos-stream9-custom

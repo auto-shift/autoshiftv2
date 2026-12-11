@@ -1060,10 +1060,19 @@ no interactive administrator until you either configure OpenID Connect and list 
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `virt`                            | bool              |                           | If not set OpenShift Virtualization will not be managed |
+| `virt-cbt`                        | bool              | `false`                   | Changed Block Tracking (`incrementalBackup`) on `HyperConverged`. Applied only when the operator is 4.22 or later. Developer Preview |
 | `virt-channel`                    | string            | `stable`                  | KubeVirt-based virtualization platform for running VMs on OpenShift |
 | `virt-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `virt-source`                     | string            | `redhat-operators`        |       |
 | `virt-source-namespace`           | string            | `openshift-marketplace`   |       |
+
+`config.virt` settings for the `HyperConverged` custom resource, each optional:
+
+| Config key | Type | Notes |
+|------------|------|-------|
+| `virt.hyperconverged` | map | Any `HyperConverged` spec field, such as `evictionStrategy`, `liveMigrationConfig`, `featureGates`, `dataImportCronTemplates` or `permittedHostDevices`. Merged over the AutoShift defaults: maps merge key by key and this value wins, lists are replaced whole. Removing a key removes it from the cluster, and the field returns to the operator default. Must not set `changedBlockTrackingLabelSelectors` or `featureGates.incrementalBackup` |
+| `virt.cbt.virtualMachineLabelSelector` | map | Virtual machines that get Changed Block Tracking when `virt-cbt` is `'true'`. Defaults to `changedBlockTracking: 'true'` when neither selector is set |
+| `virt.cbt.namespaceLabelSelector` | map | Namespaces whose virtual machines get Changed Block Tracking |
 
 ### Developer OpenShift gitops
 
