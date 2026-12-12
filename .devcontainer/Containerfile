@@ -1,9 +1,15 @@
-FROM registry.access.redhat.com/ubi10/ubi
+# Pinned by tag and digest so a rebuild cannot change the base underneath a branch. Renovate's
+# dockerfile manager proposes each new digest. The digest is the multi-architecture index, so the
+# same line builds amd64 and arm64.
+FROM registry.access.redhat.com/ubi10/ubi:10.3@sha256:bc438ecdd7990b290f981020d3b013ce9e6b632860284355ff6d4cf80f91677c
+
+# Set by the builder to the platform being built: amd64 or arm64.
+ARG TARGETARCH
 
 # A release channel, not a version: oc self-updates to the latest 4.22 patch on every rebuild.
-# The MINOR is frozen here and Renovate cannot track a channel name. Keep it aligned with
-# `openshift-version` in autoshift/values/clustersets/_example.yaml (the version the fleet is
-# provisioned and upgraded to); an oc more than one minor from the cluster is unsupported skew.
+# Renovate cannot track a channel name, so the minor is checked instead: TestVersionPins fails when
+# it disagrees with `inputs.openshift` in versions.yaml. An oc more than one minor from the cluster
+# is unsupported skew.
 ARG OCP_VERSION=stable-4.22
 # Helm and kustomize are COMPATIBILITY pins, not "keep current" pins: they must match what the
 # Red Hat OpenShift GitOps repo-server renders with, or local output diverges from the cluster.
@@ -22,6 +28,14 @@ ARG VALE_VERSION=3.17.1
 
 LABEL description="A container for administrating OpenShift Clusters."
 
+# Each project names its release architectures differently. Map them once; every download below
+# sources this file. Helm and Go use TARGETARCH as is.
+RUN case "${TARGETARCH}" in \
+        amd64) printf 'OC_SUFFIX=\nGITLEAKS_ARCH=x64\nVALE_ARCH=64-bit\n' ;; \
+        arm64) printf 'OC_SUFFIX=-arm64\nGITLEAKS_ARCH=arm64\nVALE_ARCH=arm64\n' ;; \
+        *) echo "Unsupported architecture '${TARGETARCH}': build for linux/amd64 or linux/arm64" >&2; exit 1 ;; \
+    esac > /etc/toolchain-arch
+
 # Install dependencies and yq from EPEL
 RUN dnf -y update &&\
     dnf -y install \
@@ -38,35 +52,62 @@ RUN dnf -y update &&\
     dnf clean all
 
 # Download oc from Red Hat mirrors and helm from official releases
-RUN curl -sL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OCP_VERSION}/openshift-client-linux.tar.gz \
-    | tar xvzf - -C /usr/local/bin &&\
-    chmod +x /usr/local/bin/oc &&\
+RUN . /etc/toolchain-arch &&\
+    curl -sfL "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OCP_VERSION}/openshift-client-linux${OC_SUFFIX}.tar.gz" \
+    | tar xzf - -C /usr/local/bin oc kubectl &&\
+    chmod +x /usr/local/bin/oc /usr/local/bin/kubectl &&\
     oc completion bash > /etc/bash_completion.d/oc &&\
-    chmod +x /usr/local/bin/kubectl &&\
-    curl -sL https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz | tar xz -C /tmp &&\
-    mv /tmp/linux-amd64/helm /usr/local/bin/helm &&\
+    curl -sfL "https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar.gz" | tar xz -C /tmp &&\
+    mv "/tmp/linux-${TARGETARCH}/helm" /usr/local/bin/helm &&\
     chmod +x /usr/local/bin/helm &&\
-    rm -rf /tmp/linux-amd64
+    rm -rf "/tmp/linux-${TARGETARCH}"
 
 # Install Go at the version tools/go.mod declares
 COPY tools/go.mod /tmp/go.mod
 RUN GO_VERSION="$(awk '/^go /{print $2; exit}' /tmp/go.mod)" &&\
     echo "Installing Go ${GO_VERSION} (from tools/go.mod)" &&\
-    curl -sL "https://dl.google.com/go/go${GO_VERSION}.linux-amd64.tar.gz" | tar xz -C /usr/local &&\
+    curl -sfL "https://dl.google.com/go/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz" | tar xz -C /usr/local &&\
     rm -f /tmp/go.mod
 
 ENV PATH="/usr/local/go/bin:${PATH}"
 
+# Everything below this point is what makes the image work disconnected: nothing the container
+# does after creation downloads anything. A Go toolchain is never fetched at run time.
+ENV GOTOOLCHAIN=local
+
+# kustomize and the PolicyGenerator plugin, installed by the Makefile's own target so the Makefile
+# stays the one place their versions are pinned. They live in the image, not the workspace's
+# .tools/, so a container never overwrites the host's binaries in a shared checkout. TOOLS_DIR,
+# KUSTOMIZE_BIN and KUSTOMIZE_PLUGIN_HOME point the Makefile, the scripts, the pre-commit hook and
+# the validation suite at them.
+ENV TOOLS_DIR=/opt/autoshift/tools \
+    KUSTOMIZE_BIN=/opt/autoshift/tools/kustomize \
+    KUSTOMIZE_PLUGIN_HOME=/opt/autoshift/tools/kustomize-plugin
+COPY Makefile /tmp/autoshift-tools/Makefile
+RUN make -C /tmp/autoshift-tools install-policy-generator &&\
+    "${KUSTOMIZE_BIN}" version &&\
+    rm -rf /tmp/autoshift-tools /root/go /root/.cache/go-build
+
 # Install gitleaks
-RUN curl -sL https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz \
+RUN . /etc/toolchain-arch &&\
+    curl -sfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_ARCH}.tar.gz" \
     | tar xz -C /usr/local/bin gitleaks &&\
     chmod +x /usr/local/bin/gitleaks
 
-# Install Vale. The rule package is NOT baked in: `vale sync` fetches it into the workspace, so the
-# image does not freeze a style version.
-RUN curl -sfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
+# Install Vale
+RUN . /etc/toolchain-arch &&\
+    curl -sfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_${VALE_ARCH}.tar.gz" \
     | tar xz -C /usr/local/bin vale &&\
     chmod +x /usr/local/bin/vale
+
+# The Red Hat Vale style package, which `vale sync` downloads. Synced here, at build time, and
+# copied into the workspace's .vale/styles/ when the container is created. A `vale sync` while
+# connected refreshes the workspace copy. vale sync writes the package readable by root alone, and
+# the container runs as vscode, so everything under /opt/autoshift is made readable to all.
+COPY .vale.ini /opt/autoshift/vale/.vale.ini
+COPY .vale/styles/config /opt/autoshift/vale/.vale/styles/config
+RUN cd /opt/autoshift/vale && vale sync && test -d .vale/styles/RedHat &&\
+    chmod -R a+rX /opt/autoshift
 
 # Install the documentation site generator at the version docs/requirements.txt pins.
 # Zensical requires Python >=3.10, which ubi10 satisfies by default (3.12). On ubi9 this needed an
@@ -77,6 +118,10 @@ RUN pip3 install --no-cache-dir -r /tmp/requirements.txt &&\
     rm -f /tmp/requirements.txt &&\
     zensical --version
 
+# Smoke test: every tool runs on this architecture.
+RUN oc version --client && helm version --short && go version && gitleaks version &&\
+    vale --version && yq --version && make --version | head -1
+
 # Create vscode user
 RUN mkdir -p /workspaces/.kube &&\
     useradd -s /bin/bash -d /workspaces vscode &&\
@@ -84,7 +129,18 @@ RUN mkdir -p /workspaces/.kube &&\
 
 USER vscode
 
-# Make prompt nicer
-RUN curl -sL https://raw.githubusercontent.com/git/git/refs/heads/master/contrib/completion/git-prompt.sh \
-        -o ~/.git-prompt.sh
+# The validation suite's Go modules, at the versions tools/go.sum records, in vscode's module cache
+# under its home directory. `make test` then builds without the module proxy.
+COPY --chown=vscode:vscode tools/go.mod tools/go.sum /tmp/autoshift-gomod/
+RUN cd /tmp/autoshift-gomod && go mod download && rm -rf /tmp/autoshift-gomod
+
 COPY .devcontainer/bashrc /workspaces/.bashrc
+
+# OpenShift Dev Spaces runs the container as a random UID in group 0, with no passwd entry, so HOME
+# would be / and Go would look for its module cache in /go. Fix both, and give group 0 the owner's
+# access to the home directory, as OpenShift expects of an image.
+USER root
+RUN chgrp -R 0 /workspaces && chmod -R g=u /workspaces
+ENV HOME=/workspaces \
+    GOPATH=/workspaces/go
+USER vscode
