@@ -313,7 +313,7 @@ jobs:
       # Gates on error-level findings only. Which rules are set to error, and why the rest are
       # left reporting, is recorded in .vale.ini next to each rule.
       - name: Prose lint
-        run: vale --minAlertLevel=error README.md AGENTS.md CLAUDE.md CONTRIBUTING.md docs/ policies/
+        run: vale --minAlertLevel=error --glob='!**/charts/**' README.md AGENTS.md CLAUDE.md CONTRIBUTING.md docs/ policies/
 
       # Not a gate: prints the backlog so progress is visible on every run.
       - name: Report remaining style findings

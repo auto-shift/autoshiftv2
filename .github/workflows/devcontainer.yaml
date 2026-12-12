@@ -1,0 +1,160 @@
+name: Devcontainer
+
+# Builds the devcontainer for amd64 and arm64 and runs `make verify` inside it. A pull request builds and tests only. main, the weekly run and a manual run
+# on main also publish one multi-architecture image to quay.io/autoshift/devcontainer. Each run also
+# repeats make verify with no network from the default configuration, which uses the image.
+#
+# The Dev Container CLI, not the devcontainers/ci Action: it builds from devcontainer.json and runs
+# postCreateCommand, which a bare `podman build` skips. It runs on Podman because the configurations
+# passes the Podman-only `--userns=keep-id`, which the Action's Docker rejects.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.devcontainer/**'
+      # The image reads its Go modules and Zensical version from these at build time.
+      - 'tools/go.mod'
+      - 'tools/go.sum'
+      - 'docs/requirements.txt'
+      # The image syncs the Vale package these declare.
+      - '.vale.ini'
+      - '.vale/styles/config/**'
+      # The image installs kustomize and PolicyGenerator through `make install-policy-generator`.
+      - 'Makefile'
+      - '.github/workflows/devcontainer.yaml'
+  push:
+    branches: [main]
+    paths:
+      - '.devcontainer/**'
+      - 'tools/go.mod'
+      - 'tools/go.sum'
+      - 'docs/requirements.txt'
+      # The image syncs the Vale package these declare.
+      - '.vale.ini'
+      - '.vale/styles/config/**'
+      - 'Makefile'
+      - '.github/workflows/devcontainer.yaml'
+  # The base image digest is pinned, but `dnf -y update` and the oc stable channel are not. The
+  # weekly build picks up their fixes and surfaces a break before a contributor hits it.
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devcontainer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: quay.io/autoshift/devcontainer
+  # Builds from the Containerfile. The default .devcontainer/devcontainer.json uses the published image.
+  BUILD_CONFIG: .devcontainer/build/devcontainer.json
+  # renovate: datasource=npm depName=@devcontainers/cli
+  DEVCONTAINER_CLI_VERSION: "0.91.0"
+  # Only main publishes, so a manual run on a branch cannot move the :main tag.
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  build:
+    name: Build and verify (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Versioned runner labels: the arm64 runner has no -latest label, and the build uses the
+          # runner's Podman, which changes with the Ubuntu image. A custom manager in renovate.json
+          # reads these runner values and proposes the next image.
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
+      - name: Install the Dev Container CLI and Podman
+        run: |
+          npm install -g "@devcontainers/cli@${DEVCONTAINER_CLI_VERSION}"
+          if ! command -v podman >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y podman
+          fi
+          devcontainer --version
+          podman --version
+
+      - name: Build the image
+        run: |
+          devcontainer build --docker-path podman --workspace-folder . --config "${BUILD_CONFIG}" \
+            --image-name "${IMAGE}:${GITHUB_SHA}-${{ matrix.arch }}"
+
+      # Creates the container as an editor does, so postCreateCommand runs. Its failure fails here.
+      - name: Start the devcontainer
+        run: devcontainer up --docker-path podman --workspace-folder . --config "${BUILD_CONFIG}"
+
+      # No `vale sync`: the style package comes from the image, as it must when disconnected.
+      - name: Run make verify inside it
+        run: devcontainer exec --docker-path podman --workspace-folder . --config "${BUILD_CONFIG}" make verify
+
+      # The vault policy downloads its Helm chart from helm.releases.hashicorp.com at render time
+      # (issue #360). A disconnected user needs the chart cached the same way, so cache it here,
+      # into the charts/ directory kustomize reads before it downloads, while still connected.
+      - name: Cache the vault chart
+        run: |
+          devcontainer exec --docker-path podman --workspace-folder . --config "${BUILD_CONFIG}" bash -lc \
+            '"$KUSTOMIZE_BIN" build --enable-helm --load-restrictor LoadRestrictionsNone policies/community/vault/manifests/vault >/dev/null'
+
+      # The default configuration, on the image just built, with no network at all. Proves that
+      # creating the container from the published image and every check in make verify need nothing
+      # from the internet, and fails the first time a change adds a download.
+      - name: Run make verify with no network, from the default configuration
+        env:
+          AUTOSHIFT_DEVCONTAINER_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
+        run: |
+          jq '.runArgs += ["--network=none"]' .devcontainer/devcontainer.json > "${RUNNER_TEMP}/offline.json"
+          devcontainer up --docker-path podman --workspace-folder . \
+            --override-config "${RUNNER_TEMP}/offline.json" --id-label autoshift-offline=true
+          devcontainer exec --docker-path podman --workspace-folder . --id-label autoshift-offline=true \
+            make verify
+
+      - name: Log in to Quay.io
+        if: env.PUBLISH == 'true'
+        env:
+          QUAY_USER: ${{ secrets.QUAY_USERNAME }}
+          QUAY_PASS: ${{ secrets.QUAY_PASSWORD }}
+        run: echo "$QUAY_PASS" | podman login quay.io -u "$QUAY_USER" --password-stdin
+
+      - name: Push the ${{ matrix.arch }} image
+        if: env.PUBLISH == 'true'
+        run: podman push "${IMAGE}:${GITHUB_SHA}-${{ matrix.arch }}"
+
+  # Stitches the two single-architecture images into one tag, so a pull of :main gets the right one.
+  publish:
+    name: Publish the multi-architecture image
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Log in to Quay.io
+        env:
+          QUAY_USER: ${{ secrets.QUAY_USERNAME }}
+          QUAY_PASS: ${{ secrets.QUAY_PASSWORD }}
+        run: echo "$QUAY_PASS" | podman login quay.io -u "$QUAY_USER" --password-stdin
+
+      - name: Create and push the manifest list
+        run: |
+          podman manifest create devcontainer
+          for arch in amd64 arm64; do
+            podman manifest add devcontainer "docker://${IMAGE}:${GITHUB_SHA}-${arch}"
+          done
+          podman manifest inspect devcontainer
+          for tag in "${GITHUB_SHA}" main; do
+            podman manifest push --all devcontainer "docker://${IMAGE}:${tag}"
+          done
