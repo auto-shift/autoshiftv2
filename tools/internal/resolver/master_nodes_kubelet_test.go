@@ -54,7 +54,7 @@ func TestMasterNodesKubeletPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("kustomize master-nodes: %v", err)
 	}
-	master := resolveBoth(t, hubR, spokeR, masterRaw, ctx)
+	master := resolveMasterNodesBoth(t, hubR, spokeR, masterRaw, ctx)
 	obj := kubeletSpec(t, master, "master-node-config")
 	if obj["autoSizingReserved"] != true {
 		t.Errorf("spec.autoSizingReserved = %#v, want true", obj["autoSizingReserved"])
@@ -91,7 +91,7 @@ func TestMasterNodesKubeletPlacement(t *testing.T) {
 	disabled := ctx
 	disabled.ManagedClusterLabels = copyLabels(ctx.ManagedClusterLabels)
 	disabled.ManagedClusterLabels["autoshift.io/master-nodes"] = "false"
-	shared := resolveBoth(t, hubR, spokeR, evictRaw, disabled)
+	shared := resolveMasterNodesBoth(t, hubR, spokeR, evictRaw, disabled)
 	if !hasKubeletTemplate(shared, "autoshift-eviction-master", "musthave") {
 		t.Fatal("kubelet-eviction dropped master while master-nodes is disabled")
 	}
@@ -102,7 +102,7 @@ func TestMasterNodesKubeletPlacement(t *testing.T) {
 	owned := ctx
 	owned.ManagedClusterLabels = copyLabels(ctx.ManagedClusterLabels)
 	owned.ManagedClusterLabels["autoshift.io/master-nodes"] = "true"
-	sole := resolveBoth(t, hubR, spokeR, evictRaw, owned)
+	sole := resolveMasterNodesBoth(t, hubR, spokeR, evictRaw, owned)
 	if hasKubeletTemplate(sole, "autoshift-eviction-master", "musthave") {
 		t.Fatal("kubelet-eviction still writes master while master-nodes owns evictionHard")
 	}
@@ -114,7 +114,7 @@ func TestMasterNodesKubeletPlacement(t *testing.T) {
 	}
 }
 
-func resolveBoth(t *testing.T, hubR, spokeR *Resolver, raw string, ctx HubContext) string {
+func resolveMasterNodesBoth(t *testing.T, hubR, spokeR *Resolver, raw string, ctx HubContext) string {
 	t.Helper()
 	hub := hubR.ResolvePolicy(raw, ctx)
 	if len(hub.Errors) > 0 {
