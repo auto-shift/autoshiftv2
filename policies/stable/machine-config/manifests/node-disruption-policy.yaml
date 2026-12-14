@@ -1,0 +1,28 @@
+# Node disruption policy from config.machine-config.nodeDisruptionPolicy, passed through verbatim
+# as spec.nodeDisruptionPolicy of MachineConfiguration/cluster (operator.openshift.io/v1, GA in
+# OpenShift 4.17). It tells MCO which file, unit and sshkey changes need only a service restart,
+# reload or daemon-reload instead of a drain and reboot, so a MachineConfig can roll out without
+# moving workloads that cannot migrate (VMs with evictionStrategy None, for example).
+#
+# musthave: MachineConfiguration/cluster is an MCO-owned singleton that carries other spec fields
+# (logLevel, managementState, operatorLogLevel), and the cluster's default disruption policies live
+# in status. Without the key, only the object's existence is asserted, so nothing is written.
+# policy-machine-config waits on policy-machine-config-disruption-test, so a MachineConfig that
+# relies on this policy does not land before MCO has taken it in.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "machine-config: ConfigMap %s/%s.rendered-config has no config key" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $ndp := (dig "machine-config" "nodeDisruptionPolicy" (dict) ($raw | fromYaml | default dict)) | default dict hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: operator.openshift.io/v1
+      kind: MachineConfiguration
+      metadata:
+        name: cluster
+  {{hub- if $ndp hub}}
+      spec:
+        nodeDisruptionPolicy:
+          {{hub $ndp | toYaml | autoindent hub}}
+  {{hub- end hub}}

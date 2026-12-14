@@ -9,7 +9,7 @@
 # entry from the values leaves the object in place; delete it by hand when you mean to.
 #
 # The policy was asked for by the machine-config label, so a missing config.machine-config, or one
-# with neither machineConfigs nor tuned, fails rather than reporting Compliant with nothing applied.
+# with none of machineConfigs, tuned and nodeDisruptionPolicy, fails rather than reporting Compliant with nothing applied.
 # Names another controller owns are refused: under mustonlyhave, ACM and that controller would
 # rewrite each other, and every rewrite of a MachineConfig renders a new config and reboots the pool.
 object-templates-raw: |
@@ -20,8 +20,9 @@ object-templates-raw: |
   {{hub- $mc := (index ($raw | fromYaml | default dict) "machine-config") hub}}
   {{hub- $machineConfigs := (index ($mc | default dict) "machineConfigs" | default dict) hub}}
   {{hub- $tuned := (index ($mc | default dict) "tuned" | default dict) hub}}
-  {{hub- if not (or $machineConfigs $tuned) hub}}
-  {{hub- fail (printf "machine-config: the machine-config label is set on %s, but config.machine-config has neither machineConfigs nor tuned" .ManagedClusterName) hub}}
+  {{hub- $ndp := (index ($mc | default dict) "nodeDisruptionPolicy" | default dict) hub}}
+  {{hub- if not (or $machineConfigs $tuned $ndp) hub}}
+  {{hub- fail (printf "machine-config: the machine-config label is set on %s, but config.machine-config has none of machineConfigs, tuned and nodeDisruptionPolicy" .ManagedClusterName) hub}}
   {{hub- end hub}}
   {{hub- $reservedMC := "^(rendered-|00-|01-|50-nto-|50-performance-)|-generated-|^99-.*-(ssh|fips)$" hub}}
   {{hub- range $name, $m := $machineConfigs hub}}

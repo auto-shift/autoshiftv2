@@ -1,0 +1,12 @@
+# The readiness check waits for the same entries in the merged cluster policies.
+apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+status:
+  nodeDisruptionPolicyStatus:
+    clusterPolicies:
+      files:
+        - path: /usr/local/bin/vpac-irqbalance-policy
+      units:
+        - name: irqbalance.service

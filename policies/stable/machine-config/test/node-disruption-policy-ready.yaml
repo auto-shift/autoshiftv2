@@ -1,0 +1,24 @@
+# Readiness gate for config.machine-config.nodeDisruptionPolicy: MCO has merged it into
+# status.nodeDisruptionPolicyStatus.clusterPolicies. Until then MCO still applies the default
+# policy, a drain and reboot, to a MachineConfig change, so policy-machine-config waits on this.
+# Each configured file and unit entry must appear there with its actions; musthave matches list
+# entries by containment, so the cluster defaults MCO adds alongside them do not matter.
+# Without the key, only the object's existence is checked. Inform only.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "machine-config: ConfigMap %s/%s.rendered-config has no config key" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $ndp := (dig "machine-config" "nodeDisruptionPolicy" (dict) ($raw | fromYaml | default dict)) | default dict hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: operator.openshift.io/v1
+      kind: MachineConfiguration
+      metadata:
+        name: cluster
+  {{hub- if $ndp hub}}
+      status:
+        nodeDisruptionPolicyStatus:
+          clusterPolicies:
+            {{hub $ndp | toYaml | autoindent hub}}
+  {{hub- end hub}}

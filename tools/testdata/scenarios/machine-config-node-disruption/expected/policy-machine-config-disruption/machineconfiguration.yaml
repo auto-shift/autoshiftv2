@@ -1,0 +1,20 @@
+# The values, verbatim, as spec.nodeDisruptionPolicy.
+apiVersion: operator.openshift.io/v1
+kind: MachineConfiguration
+metadata:
+  name: cluster
+spec:
+  nodeDisruptionPolicy:
+    files:
+      - path: /usr/local/bin/vpac-irqbalance-policy
+        actions:
+          - type: Restart
+            restart:
+              serviceName: irqbalance.service
+    units:
+      - name: irqbalance.service
+        actions:
+          - type: DaemonReload
+          - type: Restart
+            restart:
+              serviceName: irqbalance.service

@@ -1,0 +1,46 @@
+# A MachineConfig that must roll out without draining or rebooting nodes: an irqbalance policy
+# script and a drop-in on irqbalance.service, with a node disruption policy that tells MCO to
+# restart irqbalance instead. Guards policy-machine-config-disruption (verbatim
+# spec.nodeDisruptionPolicy on MachineConfiguration/cluster), its readiness check on
+# status.nodeDisruptionPolicyStatus, and that the MachineConfig still renders.
+hubClusterSets:
+  hub:
+    labels:
+      machine-config: 'true'
+    config:
+      machine-config:
+        machineConfigs:
+          99-worker-autoshift-irqbalance:
+            role: worker
+            spec:
+              config:
+                ignition:
+                  version: 3.2.0
+                storage:
+                  files:
+                    - path: /usr/local/bin/vpac-irqbalance-policy
+                      mode: 493
+                      contents:
+                        source: data:,%23!%2Fbin%2Fsh%0Aexit%200%0A
+                systemd:
+                  units:
+                    - name: irqbalance.service
+                      dropins:
+                        - name: 10-policy.conf
+                          contents: |
+                            [Service]
+                            Environment=IRQBALANCE_ARGS=--policyscript=/usr/local/bin/vpac-irqbalance-policy
+        nodeDisruptionPolicy:
+          files:
+            - path: /usr/local/bin/vpac-irqbalance-policy
+              actions:
+                - type: Restart
+                  restart:
+                    serviceName: irqbalance.service
+          units:
+            - name: irqbalance.service
+              actions:
+                - type: DaemonReload
+                - type: Restart
+                  restart:
+                    serviceName: irqbalance.service

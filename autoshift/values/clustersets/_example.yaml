@@ -1950,6 +1950,16 @@ hubClusterSets:
                     machineconfiguration.openshift.io/role: worker
                   priority: 25
                   profile: example-sysctl
+        # Node disruption policy (OpenShift 4.17+): file, unit and sshkey changes that need only a
+        # service restart or reload instead of a drain and reboot. Verbatim spec.nodeDisruptionPolicy
+        # of MachineConfiguration/cluster; MachineConfigs wait until MCO has taken it in.
+        nodeDisruptionPolicy:
+          units:
+            - name: chronyd.service
+              actions:
+                - type: Restart
+                  restart:
+                    serviceName: chronyd.service
       # =======================================================================
       # Workload Partitioning (CPU isolation via PerformanceProfile)
       # =======================================================================

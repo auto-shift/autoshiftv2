@@ -33,10 +33,29 @@ policyDefaults:
   placement:
     placementPath: placement.yaml
 policies:
-  # MachineConfigs and Tuned profiles from config.machine-config. pruneObjectBehavior None: removing
-  # an entry (or disabling the policy) never deletes a MachineConfig, which would roll the pool.
+  # 1) Node disruption policy on MachineConfiguration/cluster, from
+  #    config.machine-config.nodeDisruptionPolicy. musthave on an MCO-owned singleton; without the
+  #    key it only asserts the object exists. pruneObjectBehavior None: the singleton is never deleted.
+  - name: policy-machine-config-disruption
+    pruneObjectBehavior: None
+    manifests:
+      - path: manifests/node-disruption-policy.yaml
+  # 2) Readiness gate: MCO lists the configured policy in status.nodeDisruptionPolicyStatus. A test/
+  #    assertion, so ALWAYS inform.
+  - name: policy-machine-config-disruption-test
+    remediationAction: inform
+    dependencies:
+      - name: policy-machine-config-disruption
+    manifests:
+      - path: test/node-disruption-policy-ready.yaml
+  # 3) MachineConfigs and Tuned profiles from config.machine-config. Waits on the disruption policy
+  #    being in effect, so a MachineConfig that relies on it does not trigger a drain and reboot.
+  #    pruneObjectBehavior None: removing an entry (or disabling the policy) never deletes a
+  #    MachineConfig, which would roll the pool.
   - name: policy-machine-config
     pruneObjectBehavior: None
+    dependencies:
+      - name: policy-machine-config-disruption-test
     manifests:
       - path: manifests/machine-config.yaml
   # Readiness gate: each pool a configured MachineConfig lands in is Updated and not Degraded. A

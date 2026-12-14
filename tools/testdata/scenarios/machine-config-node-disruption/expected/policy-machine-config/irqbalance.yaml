@@ -1,0 +1,13 @@
+# The file path must stay byte-identical to nodeDisruptionPolicy.files[].path: MCO compares the two
+# as literal strings, and /var/usrlocal/bin would not match /usr/local/bin.
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-worker-autoshift-irqbalance
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  config:
+    storage:
+      files:
+        - path: /usr/local/bin/vpac-irqbalance-policy

@@ -13,7 +13,9 @@ Enable it with `machine-config: 'true'`. It installs no operator.
 
 | Policy | What it does |
 |---|---|
-| `policy-machine-config` | One MachineConfig per `config.machine-config.machineConfigs` entry and one Tuned per `config.machine-config.tuned` entry |
+| `policy-machine-config-disruption` | `config.machine-config.nodeDisruptionPolicy` as `spec.nodeDisruptionPolicy` of `MachineConfiguration/cluster` |
+| `policy-machine-config-disruption-test` | Inform: MCO lists that policy in `status.nodeDisruptionPolicyStatus` |
+| `policy-machine-config` | One MachineConfig per `config.machine-config.machineConfigs` entry and one Tuned per `config.machine-config.tuned` entry. Waits on `policy-machine-config-disruption-test` |
 | `policy-machine-config-test` | Inform: each pool a configured MachineConfig lands in is Updated and not Degraded, and each Tuned exists |
 
 ## Configure
@@ -68,12 +70,60 @@ config:
 - `pruneObjectBehavior` is `None`. Removing an entry, or disabling the policy, never deletes the
   object (that would also roll the pool). Delete it by hand when you mean to.
 - An entry missing `role` or `spec` fails the policy with a message naming it. So does a
-  `machine-config` label with no `config.machine-config`, or one with neither `machineConfigs` nor
-  `tuned`: the policy would otherwise report Compliant with nothing applied.
+  `machine-config` label with no `config.machine-config`, or one with none of `machineConfigs`,
+  `tuned` and `nodeDisruptionPolicy`: the policy would otherwise report Compliant with nothing
+  applied.
 - Hosted control planes have no MachineConfig or Tuned API on the hosted cluster. Node settings
   there go through the `NodePool` instead, so do not place this policy on hosted clusters.
 - To layer on a PerformanceProfile, `include=openshift-node-performance-<profile name>` and give
   the Tuned a `priority` below the profile's (lower number wins), as in the example.
+
+## Node disruption policy
+
+By default a MachineConfig change drains and reboots each node in the pool. A node disruption
+policy (OpenShift 4.17 and later) tells the Machine Config Operator that a change to a given file,
+systemd unit or the SSH key needs only a service restart, reload or `daemon-reload`. Use it when a
+pool runs workloads that cannot move, such as virtual machines with `evictionStrategy: None`.
+
+`config.machine-config.nodeDisruptionPolicy` is passed through verbatim as
+`spec.nodeDisruptionPolicy` of `MachineConfiguration/cluster`:
+
+```yaml
+config:
+  machine-config:
+    nodeDisruptionPolicy:
+      files:
+        - path: /usr/local/bin/irqbalance-policy
+          actions:
+            - type: Restart
+              restart:
+                serviceName: irqbalance.service
+      units:
+        - name: irqbalance.service
+          actions:
+            - type: DaemonReload
+            - type: Restart
+              restart:
+                serviceName: irqbalance.service
+```
+
+- It is `musthave`. `MachineConfiguration/cluster` belongs to the Machine Config Operator and holds
+  other settings; the policy sets only `spec.nodeDisruptionPolicy`. Removing an entry from the
+  values does not remove it from the cluster. Edit the object by hand to take one out.
+- **Order matters.** The disruption policy must be in effect before a MachineConfig that relies on
+  it lands, or the Machine Config Operator falls back to a drain and reboot. `policy-machine-config`
+  depends on `policy-machine-config-disruption-test`, which is Compliant only once each configured
+  entry appears in `status.nodeDisruptionPolicyStatus.clusterPolicies`. Values that add both at
+  once are applied in that order.
+- **File paths must match exactly.** The Machine Config Operator compares
+  `nodeDisruptionPolicy.files[].path` with the MachineConfig's `storage.files[].path` as literal
+  strings. On RHCOS `/usr/local/bin` and `/var/usrlocal/bin` are the same directory, but a policy
+  for one does not match a file written to the other, and the change falls back to a drain and
+  reboot. Copy the path from the MachineConfig. The policy passes both through unchanged.
+- Without the key, the two disruption policies only check that `MachineConfiguration/cluster`
+  exists, and change nothing.
+- Check what the Machine Config Operator will do with a change before rolling it out:
+  `oc get machineconfiguration cluster -o jsonpath='{.status.nodeDisruptionPolicyStatus}'`.
 
 ## Verify
 
