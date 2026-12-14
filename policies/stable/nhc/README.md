@@ -42,14 +42,6 @@ policy propagates them, and this policy's `placement.yaml` selects clusters with
 # In autoshift/values/clustersets/hub.yaml (or another clusterset / per-cluster file)
 hubClusterSets:
   hub:
-  --- "a/policies/stable/nhc/README.md"
-+++ "b/policies/stable/nhc/README.md"
-@@ -40,10 +40,28 @@
- 
- ```yaml
- # In autoshift/values/clustersets/hub.yaml (or another clusterset / per-cluster file)
- hubClusterSets:
-   hub:
     config:
       nhc:
         templates:
@@ -81,6 +73,87 @@ the label-contract CI requires for every consumed `autoshift.io/*` key).
 
 The ApplicationSet auto-discovers new directories under `policies/stable/*` (and `certified`/
 `community`) — no manual registration required.
+
+## What the policies check
+Each `config.nhc.templates[]` entry becomes one cluster-scoped `NodeHealthCheck` named after the entry,
+with `spec` passed through unchanged. Before `policy-nhc-template` applies it:
+
+- `policy-nhc-template` refuses an entry with no `spec.selector` (`matchLabels` or
+  `matchExpressions`), or with both or neither of `spec.minHealthy` and `spec.maxUnhealthy`. The
+  NodeHealthCheck webhook rejects those too, but with a message that does not name the entry.
+- `policy-nhc-remediation-template-check` (inform) waits until every referenced remediation template
+  exists.
+- `policy-nhc-status-available` (inform) waits until the selector matches nodes and they report the
+  `unhealthyConditions` types. It also checks two things that matter most on the control plane:
+  - **Quorum.** If the entry selects control-plane nodes, the number of nodes it allows to be
+    unhealthy at once must not be more than etcd tolerates, `(control-plane nodes - 1) / 2`. On three
+    control-plane nodes that is 1, so `maxUnhealthy: 1` (or `minHealthy: 2`, `'51%'`) passes and
+    `maxUnhealthy: 2` or `minHealthy: 1` fails. Percentages round up, as NodeHealthCheck rounds them.
+  - **Fencing coverage.** For a `FenceAgentsRemediationTemplate`, every selected node must have an
+    entry in each `nodeparameters` map (for example `--ip`). Keys are Kubernetes `Node` names, so a
+    short name where the Node is an FQDN fails here instead of during a remediation.
+
+## Compact clusters (three control-plane nodes)
+On a compact cluster every node is a control-plane node that also runs workloads. Each node carries
+the `master`, `control-plane` and `worker` roles, and each runs an etcd member.
+
+- **Watch the control plane with one NodeHealthCheck.** Select `node-role.kubernetes.io/control-plane`.
+  A `node-role.kubernetes.io/worker` selector also matches all three nodes, so do not add a second,
+  worker NodeHealthCheck. A node watched by two NodeHealthChecks is counted against two thresholds. On
+  a cluster with dedicated workers, add
+  `{key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}` to the worker selector.
+- **Keep etcd quorum.** Three etcd members survive one down member. Set `maxUnhealthy: 1`. If a
+  second node becomes unhealthy, NodeHealthCheck stops creating remediations until the count drops.
+- **Use a remediation that works without the node.** Fence Agents Remediation power-cycles the node
+  through its BMC, so it works when the node is unreachable. Each node needs its own BMC address. See
+  [far: Compact clusters](../far/README.md#compact-clusters-three-control-plane-nodes).
+- **Leave time for a reboot.** A bare-metal server can take several minutes to POST. 300s on `Ready`
+  `False` and `Unknown` covers an unplanned kubelet or network outage without fencing a node that is
+  only rebooting. Raise it if your servers take longer to boot. NodeHealthCheck postpones remediation
+  while the cluster upgrades or a node applies a new MachineConfig. For other planned maintenance, add
+  an entry to the NodeHealthCheck's `spec.pauseRequests`.
+
+```yaml
+clusters:
+  my-compact-cluster:
+    labels:
+      nhc: 'true'
+      far: 'true'            # the FenceAgentsRemediationTemplate below comes from the far policy
+    config:
+      nhc:
+        templates:
+          - name: nhc-control-plane
+            spec:
+              selector:
+                matchExpressions:
+                  - {key: node-role.kubernetes.io/control-plane, operator: Exists}
+              maxUnhealthy: 1
+              unhealthyConditions:
+                - {type: Ready, status: 'False', duration: 300s}
+                - {type: Ready, status: Unknown, duration: 300s}
+              remediationTemplate:
+                apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
+                kind: FenceAgentsRemediationTemplate
+                name: far-redfish        # config.far.templates[].name
+                namespace: openshift-workload-availability
+```
+
+### Safety notes
+- **Run a fence test before you enable `nhc`.** Enable `far` first, then fence each node by hand as
+  the far README describes. Fix a failure there, not during an outage. A control-plane remediation
+  that cannot fence its node stays open, and while it does NodeHealthCheck remediates no other
+  control-plane node.
+- **NodeHealthCheck guards etcd.** Whatever the threshold, it remediates one control-plane node at a
+  time. Before it starts, it checks the etcd guard PodDisruptionBudget in `openshift-etcd`, and
+  it only proceeds if the node is already the disrupted member or disrupting it keeps quorum.
+  Otherwise it logs a `RemediationSkipped` event and retries every minute.
+- **It cannot act when quorum or the API is lost.** NodeHealthCheck and Fence Agents Remediation
+  run on the cluster and work through the Kubernetes API. If two of three nodes are down, etcd loses
+  quorum, the API stops, and nothing is fenced. That fails safe, but recovery is manual: power the
+  nodes on from their BMCs and, if etcd does not recover, follow the OpenShift etcd disaster recovery
+  procedure.
+- **Pausing.** To stop remediation without removing the policy, set `spec.pauseRequests` in the
+  values entry, for example `pauseRequests: ['maintenance']`.
 
 ## Version Control
 - **Automatic upgrades** within the channel by default.

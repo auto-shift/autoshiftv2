@@ -13,6 +13,14 @@ object-templates-raw: |
   {{hub- if not (and $nhc.name $nhc.spec) hub}}
   {{hub- fail (printf "nhc config error: every entry needs a name and a spec, got %v" $nhc) hub}}
   {{hub- end hub}}
+  {{hub- /* Reject what the NodeHealthCheck webhook would reject, with a message that names the entry */hub}}
+  {{hub- $sel := (index $nhc.spec "selector") | default dict hub}}
+  {{hub- if not (or (index $sel "matchLabels") (index $sel "matchExpressions")) hub}}
+  {{hub- fail (printf "nhc config error for %v: spec.selector needs matchLabels or matchExpressions" $nhc.name) hub}}
+  {{hub- end hub}}
+  {{hub- if eq (hasKey $nhc.spec "minHealthy") (hasKey $nhc.spec "maxUnhealthy") hub}}
+  {{hub- fail (printf "nhc config error for %v: set exactly one of spec.minHealthy and spec.maxUnhealthy" $nhc.name) hub}}
+  {{hub- end hub}}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: remediation.medik8s.io/v1alpha1
