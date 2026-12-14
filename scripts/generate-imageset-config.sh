@@ -381,8 +381,10 @@ validate_catalog_channels() {
 # the channel head cannot install a pinned CSV, so each pinned channel gets a minVersion.
 # ============================================================================
 
-# Print "label|csv" for every pin in a values file, resolved per clusterset or cluster entry exactly as
-# the operator policies resolve it: the config list wins over the label for the same key.
+# Print "label|csv|channel" for every pin in a values file, resolved per clusterset or cluster entry exactly as
+# the operator policies resolve it: the config list wins over the label for the same key. The channel is the
+# <label>-channel label of the same entry that carries the pin, so two entries in one file on different
+# channels keep their own channels.
 extract_version_pins() {
     local values_file="$1"
     local raw
@@ -395,9 +397,10 @@ extract_version_pins() {
         ($e.config // {} | to_entries | .[] | select(.value | tag == "!!map") | .key as $k | .value as $v |
           select(($v.versions // []) | tag == "!!seq" and length > 0) |
           (($v.versions | .[]), ($v.startingCSV // "")) | select(. != null and . != "") |
-          "cfg|" + $id + "|" + $k + "|" + (. | tostring)),
+          "cfg|" + $id + "|" + $k + "|" + (. | tostring) + "|" + (($e.labels[$k + "-channel"] // "") | tostring)),
         ($e.labels // {} | to_entries | .[] | select(.key | test("-version$")) | select((.value // "") != "") |
-          "lbl|" + $id + "|" + (.key | sub("-version$"; "")) + "|" + (.value | tostring))
+          (.key | sub("-version$"; "")) as $base |
+          "lbl|" + $id + "|" + $base + "|" + (.value | tostring) + "|" + (($e.labels[$base + "-channel"] // "") | tostring))
       )' "$values_file" 2>&1); then
         log_error "$(basename "$values_file"): cannot read version pins: $raw" >&2
         return 1
@@ -405,14 +408,15 @@ extract_version_pins() {
     [[ -z "$raw" ]] && return 0
     awk -F'|' '{ k = $2 "|" $3; if ($1 == "cfg") cfg[k] = 1; line[NR] = $0 }
         END { for (i = 1; i <= NR; i++) { split(line[i], f, "|"); k = f[2] "|" f[3]
-              if (f[1] == "cfg" || !(k in cfg)) print f[3] "|" f[4] } }' <<< "$raw" | sort -u
+              if (f[1] == "cfg" || !(k in cfg)) print f[3] "|" f[4] "|" f[5] } }' <<< "$raw" | sort -u
 }
 
 # Write PINS_FILE ("package|csv|channel" lines) for the operators being mirrored. Only labels that
 # name one of those packages count, and only values shaped like a CSV name, which leaves out
 # openshift-version, servicemesh3operator-istio-version and chart versions such as vault-version.
-# The channel is the -channel label of the same file, so each pin keeps the channel that requested
-# it and resolve_pin_ranges validates it there, not against every channel any file requests.
+# The channel is the -channel label of the same entry that carries the pin, so each pin keeps the
+# channel that requested it and resolve_pin_ranges validates it there, not against every channel
+# any file requests.
 collect_version_pins() {
     local packages=" $1 "
     shift
@@ -425,12 +429,11 @@ collect_version_pins() {
     for values_file in "$@"; do
         local pins
         pins=$(extract_version_pins "$values_file") || return 1
-        while IFS='|' read -r label csv; do
+        while IFS='|' read -r label csv channel; do
             [[ -z "$label" || -z "$csv" ]] && continue
             [[ "$csv" =~ ^[a-z][a-z0-9-]*\.v?[0-9]+\. ]] || continue
             package=$(get_operator_subscription_name "$label" "$values_file")
             [[ -n "$package" && "$packages" == *" $package "* ]] || continue
-            channel=$(grep -E "^[[:space:]]*${label}-channel:" "$values_file" | head -1 | sed 's/.*:[[:space:]]*//' | tr -d "'" | tr -d '"' | tr -d '\r')
             echo "$package|$csv|$channel" >> "$PINS_FILE"
         done <<< "$pins"
     done

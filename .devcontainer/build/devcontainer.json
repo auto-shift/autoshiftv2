@@ -1,0 +1,52 @@
+{
+  "name": "autoshift-dev (build)",
+  "workspaceMount": "",
+  "runArgs": [
+    "--hostname=vscode",
+    "--userns=keep-id",
+    "--volume=${localWorkspaceFolder}:/workspaces/${localWorkspaceFolderBasename}"
+  ],
+  "remoteUser": "vscode",
+  "containerUser": "vscode",
+  "updateRemoteUserUID": true,
+  "_comment": "Builds the image from the Containerfile, for changing the image itself. CI builds and tests it with this configuration. Everyone else uses ../devcontainer.json, the published image.",
+  "build": {
+    "dockerfile": "../Containerfile",
+    "_comment": "Context is the repository root, so the image can read tools/go.mod and docs/requirements.txt at build time instead of pinning Go and Zensical a second time here.",
+    "context": "../.."
+  },
+  "postCreateCommand": ".devcontainer/post-create.sh",
+  "features": {},
+  "customizations": {
+    "vscode": {
+      "editor.renderWhitespace": "all",
+      "extensions": [
+        "redhat.vscode-yaml",
+        "streetsidesoftware.code-spell-checker"
+      ],
+      "settings": {
+        "cSpell.words": [
+          "autoshift",
+          "AutoShiftv2",
+          "baremetal",
+          "Containerfile",
+          "infrastructure",
+          "gitops",
+          "kubeconfig",
+          "musthave",
+          "nmstate",
+          "nncp",
+          "noobaa",
+          "nvme",
+          "storageclass",
+          "userns"
+        ],
+        "files.associations": {
+          "*.bu": "yaml",
+          "*.yml": "yaml",
+          "*.yaml": "yaml"
+        }
+      }
+    }
+  }
+}

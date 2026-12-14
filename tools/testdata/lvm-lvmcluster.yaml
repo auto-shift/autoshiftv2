@@ -1,0 +1,10 @@
+# The LVMCluster policy-lvmcluster looks up on the managed cluster before applying config mode: a
+# device class on the live object that config.lvm.lvmCluster does not declare fails the policy. The
+# stub registers the kind and has no device classes, so the guard passes on a fresh install. A
+# scenario can replace it through its cluster/ directory to model a cluster already in label mode.
+apiVersion: lvm.topolvm.io/v1alpha1
+kind: LVMCluster
+metadata:
+  name: lvmcluster
+  namespace: openshift-storage
+spec: {}

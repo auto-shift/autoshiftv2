@@ -716,10 +716,72 @@ ODF auto-enables `flexibleScaling` for 4 nodes (not a multiple of 3) and distrib
 
 Single Node OpenShift clusters as well as Compact Clusters have to rely on their master nodes to handle workloads. You may have to increase the number of pods per node in these resource constrained environments.
 
+**Label:**
+
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
-| `master-nodes`                    | bool              | `false`                   |       |
-| `master-max-pods`                 | int               | `250`                     | The number of maximum pods per node. Up to 2500 supported dependent on hardware |
+| `master-nodes`                    | bool              | `false`                   | Enables the master kubelet override policy |
+
+**Config block** (`config.masterNodes`):
+
+Every field is optional. Set only the settings you want the policy to enforce. When `master-nodes` is `true`, at least one field is required. Clusterset and cluster config deep-merge, so unused keys at the clusterset layer still land on every cluster.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `maxPods` | int | Maximum pods per master node (up to 2500, hardware dependent). Also drives `podsPerCore` when master CPU capacity is known |
+| `autoSizingReserved` | bool | When `true`, sets `spec.autoSizingReserved` so the kubelet sizes system and kube reserved resources |
+| `systemReserved.memory` | string | Memory reserved for operating system processes, including etcd (for example `3Gi`) |
+| `systemReserved.cpu` | string | CPU reserved for operating system processes (for example `500m`) |
+| `kubeReserved.memory` | string | Memory reserved for kubelet and CRI-O (for example `1536Mi`) |
+| `kubeReserved.cpu` | string | CPU reserved for kubelet and CRI-O (for example `500m`) |
+| `evictionHard.memoryAvailable` | string | `memory.available` threshold (for example `500Mi`), written together with the disk thresholds |
+
+`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. The policy fails when it is set together with any `systemReserved` or `kubeReserved` value, including values inherited from a clusterset deep-merge: the Machine Config Operator rejects that combination while a matching object would still report Compliant.
+
+#### Migrating from the old `master-*` labels
+
+Settings used to live on labels (`master-max-pods`, `master-system-reserved-memory`,
+`master-system-reserved-cpu`, `master-kube-reserved-memory`, `master-kube-reserved-cpu`). Move them
+into `config.masterNodes` and remove the labels. Until you do, the policy still reads each label when
+the matching config field is empty, so an upgrade does not hit the "no settings" failure for clusters
+that still carry those labels. There is no silent default when both config and label are unset: set
+at least one field, or the policy fails with that message.
+
+`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the master pool while `master-nodes` is enabled and this field is set. It does not delete a leftover `autoshift-eviction-master`. Leave the field unset to keep that policy, including `overrides.master`, as the writer.
+
+#### Ownership transfer for master evictionHard
+
+If `policy-kubelet-eviction` already created `autoshift-eviction-master`, enabling
+`config.masterNodes.evictionHard.memoryAvailable` leaves that object on the cluster. The controller
+does not prune unreferenced templates, and this policy does not tear the object down on the mode
+change. Complete the transfer by hand after GitOps has applied the new config:
+
+1. Confirm `master-nodes` is `'true'` and `config.masterNodes.evictionHard.memoryAvailable` is set on
+   the target cluster.
+2. Confirm `KubeletConfig/master-node-config` exists and carries `spec.kubeletConfig.evictionHard`
+   with the disk thresholds and that memory value.
+3. Wait until the rendered `policy-kubelet-eviction` no longer contains a `musthave` template for
+   `autoshift-eviction-master`. Do not delete while that assertion is still present, or the policy
+   recreates the object on the next reconcile.
+4. Delete the previous writer on the spoke:
+
+   ```bash
+   oc delete kubeletconfig.machineconfiguration.openshift.io autoshift-eviction-master
+   ```
+
+5. After the next `policy-kubelet-eviction` reconciliation, confirm `autoshift-eviction-master` is
+   still absent (`NotFound`).
+6. Inspect every `KubeletConfig` pool selector, so any additional writer for the master pool shows
+   up. Do not filter to expected names:
+
+   ```bash
+   oc get kubeletconfig.machineconfiguration.openshift.io \
+     -o custom-columns=NAME:.metadata.name,POOL:.spec.machineConfigPoolSelector.matchLabels
+   ```
+
+   Expect only `master-node-config` to carry
+   `pools.operator.machineconfiguration.openshift.io/master`. Changing a `KubeletConfig` rolls the
+   master pool.
 
 ### Workload partitioning
 
@@ -1145,6 +1207,12 @@ team deploys into.
 | `lvm-size-percent`                    | int               | `90`                      | Percentage of the Volume Group to use for the thinpool |
 | `lvm-overprovision-ratio`             | int               | `10`                      |       |
 
+`lvm-default`, `lvm-fstype`, `lvm-size-percent` and `lvm-overprovision-ratio` shape the single `vg1`
+device class, which claims every free disk on every node. To choose the disks, name the device
+classes or limit them to some nodes, set `config.lvm.lvmCluster` instead: it is the LVMCluster
+spec, passed through verbatim, and replaces `vg1` and those four labels. See
+[the lvm policy README](https://github.com/auto-shift/autoshiftv2/blob/main/policies/stable/lvm/README.md).
+
 ### Local Storage Operator
 
 | Variable                              | Type              | Default Value             | Notes |
@@ -1154,6 +1222,11 @@ team deploys into.
 | `local-storage-version`               | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `local-storage-source`                | string            | `redhat-operators`        | Operator catalog source |
 | `local-storage-source-namespace`      | string            | `openshift-marketplace`   | Catalog namespace |
+
+Disks are selected in `config.localStorage`: `localVolumeSets` (LocalVolumeSet, filtered by type,
+size, model and vendor) and `localVolumes` (LocalVolume, exact `devicePaths`). With neither set, one
+default `nvme-localvolumeset` claims every disk of at least 200G on the ODF storage nodes. See
+[the local-storage policy README](../policies/stable/local-storage/README.md).
 
 ### Ansible automation platform
 
@@ -1339,6 +1412,7 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (VLAN) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
+| `networking.interfaces.{id}` (linux-bridge) | `nmstate-linux-bridge-{id}` | One per Linux bridge. Day 2 only: left out of the install-time network |
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
 | routes + DNS + `ovnMappings` | `nmstate-network-config` | Combined |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host `nodeSelector` |
@@ -1347,7 +1421,7 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 
 | Property | Type | Required | Notes |
 |----------|------|----------|-------|
-| `type` | string | Yes | `bond`, `vlan`, or `ethernet` |
+| `type` | string | Yes | `bond`, `vlan`, `ethernet`, or `linux-bridge` |
 | `name` | string | Yes | nmstate interface name (e.g., `bond0`) |
 | `state` | string | No | `up` (default), `down` |
 | `mtu` | int | No | maximum transmission unit size |
@@ -1355,10 +1429,14 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `ipv4` | string | No | `disabled` (default), `dhcp`, `static` |
 | `ipv6` | string | No | `disabled` (default), `dhcp`, `autoconf`, `static` |
 | `mode` | string | Bond only | Bond mode (e.g., `802.3ad`, `active-backup`) |
-| `ports` | list | Bond only | Member interfaces |
+| `ports` | list | Bond, linux-bridge | Member interfaces. For a linux-bridge, each port is a name or a map with `name` plus nmstate port settings such as `vlan` |
 | `miimon` | int | No | Media Independent Interface monitoring interval (bond only) |
 | `id` | int | VLAN only | VLAN ID |
 | `base` | string | VLAN only | Parent interface name |
+| `stp` | bool | No | linux-bridge only. Spanning Tree Protocol, default `false` |
+| `mcastSnooping` | bool | No | linux-bridge only. Multicast snooping; omit to keep the kernel default (on) |
+| `options` | map | No | linux-bridge only. Passed through to nmstate `bridge.options`; set `stp` and `mcastSnooping` with their own keys |
+| `ethtool` | map | No | Passed through verbatim to nmstate, for example `ring` and `coalesce`. A host's `ethtool` block replaces the topology block; an empty block removes it |
 
 #### NMState example: bond + VLAN with static IPs
 

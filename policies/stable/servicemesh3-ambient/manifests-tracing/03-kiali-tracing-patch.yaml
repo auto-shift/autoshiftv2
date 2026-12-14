@@ -1,0 +1,21 @@
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: kiali.io/v1alpha1
+      kind: Kiali
+      metadata:
+        name: kiali
+        namespace: istio-system
+      spec:
+        external_services:
+          tracing:
+            enabled: true
+            provider: tempo
+            use_grpc: false
+            internal_url: 'http://tempo-servicemesh-query-frontend.tracing-system.svc.cluster.local:3200'
+            # OSSM's Istio 1.31 still reports spans under the waypoint service name,
+            # not individual destination service names. Without this flag Kiali queries
+            # by destination and finds nothing. Verified on OCP 4.22 / OSSM 3.3.
+            use_waypoint_name: true
+            tempo_config:
+              url_format: jaeger
