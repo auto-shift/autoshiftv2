@@ -1,0 +1,9 @@
+# Has the promotion finished? The BackupSchedule waits on this phase, so a promotion that stops
+# short shows here, with the Restore's own message, rather than as a schedule that never appears.
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Restore
+metadata:
+  name: acm-failover-restore-activate
+  namespace: open-cluster-management-backup
+status:
+  phase: Finished

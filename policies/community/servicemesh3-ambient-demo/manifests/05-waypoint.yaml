@@ -1,0 +1,16 @@
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata:
+        name: bookinfo-waypoint
+        namespace: bookinfo-demo
+        labels:
+          istio.io/waypoint-for: service
+      spec:
+        gatewayClassName: istio-waypoint
+        listeners:
+          - name: mesh
+            port: 15008
+            protocol: HBONE

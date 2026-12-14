@@ -1,0 +1,41 @@
+apiVersion: policy.open-cluster-management.io/v1
+kind: PolicyGenerator
+metadata:
+  name: servicemesh3-ambient-demo
+# End-to-end demonstration of OpenShift Service Mesh 3 ambient mode.
+# Deploys the Istio bookinfo sample application into the mesh with a waypoint proxy,
+# a PodMonitor for L7 metrics, and a Gateway API ingress for external access.
+placementBindingDefaults:
+  name: binding-policy-servicemesh3-ambient-demo
+policyDefaults:
+  namespace: ${POLICY_NAMESPACE}
+  remediationAction: ${REMEDIATION}
+  severity: low
+  consolidateManifests: true
+  evaluationInterval:
+    compliant: ${EVAL_COMPLIANT}
+    noncompliant: ${EVAL_NONCOMPLIANT}
+  standards:
+    - NIST SP 800-53
+  categories:
+    - CM Configuration Management
+  controls:
+    - CM-2 Baseline Configuration
+  placement:
+    placementPath: placement.yaml
+policies:
+  - name: policy-servicemesh3-ambient-demo
+    dependencies:
+      - name: policy-servicemesh3-ambient
+    manifests:
+      - path: manifests
+  - name: policy-servicemesh3-ambient-demo-test
+    remediationAction: inform
+    dependencies:
+      - name: policy-servicemesh3-ambient-demo
+    manifests:
+      - path: test
+    customMessage:
+      noncompliant: >-
+        Bookinfo demo application is not fully available. Check pod status in the
+        bookinfo-demo namespace and verify the waypoint proxy is programmed.

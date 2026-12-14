@@ -61,6 +61,7 @@ clusters:
       # Any label from hub or managed clusterset can be overridden here.
       # Only include labels you want to CHANGE from the clusterset defaults.
       # =======================================================================
+      cluster-autoscaler: 'false'          # ClusterAutoscaler + MachineAutoscalers; reads config.clusterAutoscaler
 
       # =======================================================================
       # Kubernetes NMState Operator - Per-Cluster Network Configuration
@@ -99,6 +100,18 @@ clusters:
       storage-nodes-numcores-per-socket: '8'
       storage-nodes-provider: aws
       storage-nodes-instance-type: 'm6in.8xlarge'
+
+      # =======================================================================
+      # GPU Nodes
+      # =======================================================================
+      # AWS only. Pairs with the NVIDIA GPU Operator, which installs the driver stack.
+      gpu-nodes: '1'
+      gpu-nodes-provider: aws
+      gpu-nodes-instance-type: 'g6.xlarge'
+      gpu-nodes-zone-1: 'us-east-2a'
+      gpu-nodes-region: 'us-east-2'
+      gpu-nodes-spot: 'false'
+      gpu-nodes-accelerator: 'nvidia-l4'     # cluster-api/accelerator; blank = derived from the instance type
 
       # =======================================================================
       # Master Nodes (SNO / Compact clusters)
@@ -266,6 +279,26 @@ clusters:
       opentelemetry-source-namespace: openshift-marketplace
 
       # =======================================================================
+      # Connectivity Link
+      # =======================================================================
+      connectivity-link: 'false'
+      connectivity-link-subscription-name: rhcl-operator
+      connectivity-link-channel: stable
+      connectivity-link-source: redhat-operators
+      connectivity-link-source-namespace: openshift-marketplace
+      connectivity-link-version: ''
+
+      # =======================================================================
+      # Leader Worker Set
+      # =======================================================================
+      leader-worker-set: 'false'
+      leader-worker-set-subscription-name: leader-worker-set
+      leader-worker-set-channel: stable-v1.0
+      leader-worker-set-source: redhat-operators
+      leader-worker-set-source-namespace: openshift-marketplace
+      leader-worker-set-version: ''
+
+      # =======================================================================
       # Global Hub
       # =======================================================================
       global-hub: 'false'
@@ -291,3 +324,13 @@ clusters:
       vertical-pod-autoscaler-channel: stable
       vertical-pod-autoscaler-source: redhat-operators
       vertical-pod-autoscaler-source-namespace: openshift-marketplace
+
+      # =======================================================================
+      # Ptp
+      # =======================================================================
+      ptp: 'false'
+      ptp-subscription-name: ptp-operator
+      ptp-channel: stable
+      ptp-source: redhat-operators
+      ptp-source-namespace: openshift-marketplace
+      ptp-version: ''
