@@ -49,6 +49,160 @@ func TestAutoShiftChart_ValuesProfiles(t *testing.T) {
 		})
 	}
 
+	// A labelled clusterset passes when a cluster entry that names no clusterset has the projects,
+	// because the validator cannot tell which clusterset that cluster joins at runtime.
+	t.Run("project-onboarding/projects-on-cluster-entry", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+managedClusterSets:
+  team-set:
+    labels:
+      project-onboarding: 'true'
+clusters:
+  edge-1:
+    config:
+      projectOnboarding:
+        projects:
+          team-a:
+            roleBindings:
+              admins:
+                clusterRole: admin
+                groups:
+                  - team-a-admins
+`)
+		renderChart(t, chartDir, globalValues, vf)
+	})
+
+	// A cluster entry that names the labelled clusterset in config.clusterSet can supply the projects.
+	t.Run("project-onboarding/projects-on-cluster-naming-clusterset", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+managedClusterSets:
+  team-set:
+    labels:
+      project-onboarding: 'true'
+clusters:
+  edge-1:
+    config:
+      clusterSet: team-set
+      projectOnboarding:
+        projects:
+          team-a:
+            roleBindings:
+              admins:
+                clusterRole: admin
+                groups:
+                  - team-a-admins
+`)
+		renderChart(t, chartDir, globalValues, vf)
+	})
+
+	// A cluster entry that names a different clusterset must not supply projects to this one.
+	t.Run("project-onboarding/projects-on-cluster-of-other-clusterset", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+managedClusterSets:
+  team-set:
+    labels:
+      project-onboarding: 'true'
+  other-set: {}
+clusters:
+  edge-1:
+    config:
+      clusterSet: other-set
+      projectOnboarding:
+        projects:
+          team-a:
+            roleBindings:
+              admins:
+                clusterRole: admin
+                groups:
+                  - team-a-admins
+`)
+		_, err := HelmTemplate(chartDir, globalValues, vf)
+		if err == nil {
+			t.Fatal("helm template succeeded; want the validator to refuse the labelled clusterset with no projects")
+		}
+		if want := "managedClusterSets.team-set: project-onboarding is 'true' but config.projectOnboarding.projects is empty"; !strings.Contains(err.Error(), want) {
+			t.Fatalf("helm template error does not contain %q:\n%v", want, err)
+		}
+	})
+
+	// A malformed config.projectOnboarding on a cluster entry must reach the type check, not panic the scan.
+	t.Run("project-onboarding/non-map-config-on-cluster-entry", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+managedClusterSets:
+  team-set:
+    labels:
+      project-onboarding: 'true'
+clusters:
+  edge-1:
+    config:
+      projectOnboarding: not-a-map
+`)
+		_, err := HelmTemplate(chartDir, globalValues, vf)
+		if err == nil {
+			t.Fatal("helm template succeeded; want the validator to refuse a non-map config.projectOnboarding")
+		}
+		if want := "config.projectOnboarding must be a map"; !strings.Contains(err.Error(), want) {
+			t.Fatalf("helm template error does not contain %q:\n%v", want, err)
+		}
+	})
+
+	// With no cluster entry supplying projects, a labelled clusterset with none must still fail.
+	t.Run("project-onboarding/labelled-clusterset-without-projects", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+managedClusterSets:
+  team-set:
+    labels:
+      project-onboarding: 'true'
+`)
+		_, err := HelmTemplate(chartDir, globalValues, vf)
+		if err == nil {
+			t.Fatal("helm template succeeded; want the validator to refuse a labelled clusterset with no projects")
+		}
+		if want := "config.projectOnboarding.projects is empty"; !strings.Contains(err.Error(), want) {
+			t.Fatalf("helm template error does not contain %q:\n%v", want, err)
+		}
+	})
+
+	// RBAC role names are path segments with no length limit, so a name past the 253 characters of
+	// a DNS subdomain must still render.
+	t.Run("project-onboarding/long-cluster-role", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+config:
+  projectOnboarding:
+    projects:
+      team-a:
+        roleBindings:
+          admins:
+            clusterRole: `+strings.Repeat("a", 254)+`
+            groups:
+              - team-a-admins
+`)
+		renderChart(t, chartDir, globalValues, vf)
+	})
+
+	// Without config.clusterSet the clusterset a cluster inherits from is known only at runtime, and
+	// the merge could fill an empty list from it, so the validator must refuse the empty value.
+	t.Run("project-onboarding/empty-override-without-clusterset", func(t *testing.T) {
+		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
+clusters:
+  edge-1:
+    config:
+      projectOnboarding:
+        projects:
+          team-a:
+            roleBindings:
+              admins:
+                groups: []
+`)
+		_, err := HelmTemplate(chartDir, globalValues, vf)
+		if err == nil {
+			t.Fatal("helm template succeeded; want the validator to refuse the empty groups")
+		}
+		if want := "is known only at runtime"; !strings.Contains(err.Error(), want) {
+			t.Fatalf("helm template error does not contain %q:\n%v", want, err)
+		}
+	})
+
 	// A per-cluster override is a delta layered on a clusterset, never a whole configuration, so it
 	// is rendered on top of the reference profile. _example.yaml declares every option, which makes
 	// it the strictest base to layer onto.

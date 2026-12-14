@@ -64,6 +64,9 @@ policies:
   # 5) Default StorageClass selection. Skips standalone mode (no block storage there).
   - name: policy-default-storageclass
     pruneObjectBehavior: None
+    # A missing intended default calls fail on the managed cluster; report only its text.
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
     dependencies:
       - name: policy-storage-cluster-test
     placement:

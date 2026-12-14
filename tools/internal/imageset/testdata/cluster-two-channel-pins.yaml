@@ -1,0 +1,20 @@
+# Two clusters in one values file, each on a different channel of the same package, each
+# pinning a CSV only its own channel carries: each pin must be validated and emitted on the
+# channel of the entry that supplied it, not on the first -channel label the file names.
+clusters:
+  cluster-a:
+    labels:
+      quay: 'true'
+      quay-subscription-name: quay-operator
+      quay-channel: stable-3.17
+      quay-source: redhat-operators
+      quay-source-namespace: openshift-marketplace
+      quay-version: 'quay-operator.v3.17.2'
+  cluster-b:
+    labels:
+      quay: 'true'
+      quay-subscription-name: quay-operator
+      quay-channel: stable-3.18
+      quay-source: redhat-operators
+      quay-source-namespace: openshift-marketplace
+      quay-version: 'quay-operator.v3.18.1'

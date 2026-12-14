@@ -1,0 +1,18 @@
+# The StorageClasses ocs-operator creates. policy-default-storageclass fails when the class the
+# odf-default-storageclass label names is missing, so rbd must exist. rgw carries no default-class
+# annotation, as ocs-operator leaves it: the policy must not write to it, or the two fight.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ocs-storagecluster-ceph-rbd
+provisioner: openshift-storage.rbd.csi.ceph.com
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ocs-storagecluster-ceph-rgw
+provisioner: openshift-storage.ceph.rook.io/bucket
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
