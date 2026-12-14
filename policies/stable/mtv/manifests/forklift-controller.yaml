@@ -1,9 +1,16 @@
-apiVersion: forklift.konveyor.io/v1beta1
-kind: ForkliftController
-metadata:
-  name: forklift-controller
-  namespace: openshift-mtv
-spec:
-  feature_ui_plugin: 'true'
-  feature_validation: 'true'
-  feature_volume_populator: 'true'
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $mtv := (index $cfg "mtv" | default dict) hub}}
+  {{hub- $rebootTimeout := (index $mtv "windowsWaitForRebootTimeout" | default 1800 | toInt) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: forklift.konveyor.io/v1beta1
+      kind: ForkliftController
+      metadata:
+        name: forklift-controller
+        namespace: openshift-mtv
+      spec:
+        feature_ui_plugin: 'true'
+        feature_validation: 'true'
+        feature_volume_populator: 'true'
+        controller_windows_reboot_timeout: {{hub $rebootTimeout hub}}
