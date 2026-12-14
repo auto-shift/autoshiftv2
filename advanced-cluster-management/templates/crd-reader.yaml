@@ -34,9 +34,9 @@ subjects:
   name: default
   namespace: {{ .Values.acm.namespace }}
 ---
-# The CRD-wait Pod also reads the webhook Service's EndpointSlices, to wait until the webhook is
-# serving before the MultiClusterHub is created. Namespaced, and list only: that is all the
-# readiness check needs.
+# The CRD-wait Pod also reads the webhook Service's EndpointSlices and its core Endpoints object,
+# to wait until the webhook is serving before the MultiClusterHub is created. Namespaced: list on
+# EndpointSlices, and get on the one Endpoints object the readiness check reads.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -53,6 +53,14 @@ rules:
   - endpointslices
   verbs:
   - list
+- apiGroups:
+  - ""
+  resources:
+  - endpoints
+  resourceNames:
+  - multiclusterhub-operator-webhook
+  verbs:
+  - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

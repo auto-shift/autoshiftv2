@@ -11,9 +11,10 @@
 # hooks, and the hub is then never created (auto-shift/autoshiftv2#281). Waiting on the webhook
 # closes the gap.
 #
-# Readiness is read from EndpointSlices (discovery.k8s.io/v1), the replacement for the deprecated
-# Endpoints API. The hook gives up after WAIT_TIMEOUT_SECONDS with a message naming what it was
-# waiting for, instead of looping until Helm's own timeout kills it without one.
+# Readiness is read from the webhook Service's EndpointSlices and from its core Endpoints object
+# (see webhook_has_ready_endpoint). The hook gives up after WAIT_TIMEOUT_SECONDS with a message
+# naming what it was waiting for, instead of looping until Helm's own timeout kills it without one.
+# A permission error stops it at once, since waiting cannot fix it.
 #
 # Settings come from the environment, so the script can be run outside the cluster against a
 # stubbed `oc`.
@@ -48,11 +49,26 @@ crd_exists() {
 # controller fills after the EndpointSlice. Require a ready address in both, so the hub is not
 # created in the window where the EndpointSlice is ready and Endpoints is not yet.
 webhook_has_ready_endpoint() {
-  oc get endpointslices -n "$NAMESPACE" -l "kubernetes.io/service-name=${WEBHOOK_SERVICE}" \
-    -o jsonpath='{range .items[*].endpoints[*]}{.conditions.ready}{"\n"}{end}' 2>/dev/null \
-    | grep -qx true || return 1
-  [ -n "$(oc get endpoints "$WEBHOOK_SERVICE" -n "$NAMESPACE" \
-    -o jsonpath='{.subsets[*].addresses[*].ip}' 2>/dev/null)" ]
+  slices=$(oc get endpointslices -n "$NAMESPACE" -l "kubernetes.io/service-name=${WEBHOOK_SERVICE}" \
+    -o jsonpath='{range .items[*].endpoints[*]}{.conditions.ready}{"\n"}{end}' 2>&1) \
+    || { stop_if_forbidden "$slices"; return 1; }
+  printf '%s\n' "$slices" | grep -qx true || return 1
+  addresses=$(oc get endpoints "$WEBHOOK_SERVICE" -n "$NAMESPACE" \
+    -o jsonpath='{.subsets[*].addresses[*].ip}' 2>&1) \
+    || { stop_if_forbidden "$addresses"; return 1; }
+  [ -n "$addresses" ]
+}
+
+# stop_if_forbidden OUTPUT: exits when an oc error is an RBAC denial, which no amount of waiting
+# fixes; any other error (the Service or Endpoints not created yet) just means "not ready".
+stop_if_forbidden() {
+  case "$1" in
+    *[Ff]orbidden*)
+      echo "Cannot read the webhook endpoints: $1" >&2
+      echo "Check the acm-webhook-endpoint-reader Role in ${NAMESPACE}." >&2
+      exit 1
+      ;;
+  esac
 }
 
 wait_for "CRD ${CRD}" crd_exists || exit 1
