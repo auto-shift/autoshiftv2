@@ -34,7 +34,7 @@ object-templates-raw: |
   {{- $live := (lookup "lvm.topolvm.io/v1alpha1" "LVMCluster" "openshift-storage" "lvmcluster") | default dict }}
   {{- range $dc := (dig "spec" "storage" "deviceClasses" (list) $live) }}
   {{- if not (has $dc.name $want) }}
-  {{- fail (printf "lvm: the live LVMCluster openshift-storage/lvmcluster has device class %s, which config.lvm.lvmCluster does not declare. LVM Storage cannot remove or rename a device class, so the policy will not drop it. Add %s to config.lvm.lvmCluster.storage.deviceClasses, or migrate by hand: move its workloads off, delete the LVMCluster, and wipe the disks, then let the policy recreate it. See the lvm policy README." $dc.name $dc.name) }}
+  {{- fail (printf "lvm: the live LVMCluster openshift-storage/lvmcluster has device class %s, which config.lvm.lvmCluster does not declare. LVM Storage cannot remove or rename a device class, so the policy will not drop it. Add %s to config.lvm.lvmCluster.storage.deviceClasses, or migrate by hand: first set the lvm label to false so the policy stops enforcing, then move the workloads off, delete the LVMCluster and wipe its disks, then set the lvm label back to true. See the lvm policy README, Moving a cluster from label mode to config mode." $dc.name $dc.name) }}
   {{- end }}
   {{- end }}
   - complianceType: mustonlyhave

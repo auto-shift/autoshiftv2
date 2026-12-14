@@ -1700,7 +1700,11 @@ hubClusterSets:
         #           name: thin-pool-1
         #           sizePercent: 90
         #           overprovisionRatio: 10
-        #         # nodeSelector: {}           # limit the device class to some nodes
+        #         # nodeSelector:              # limit the device class to some nodes; cannot be changed later
+        #         #   nodeSelectorTerms:
+        #         #     - matchExpressions:
+        #         #         - key: node-role.kubernetes.io/worker
+        #         #           operator: Exists
         #   # tolerations: []
       # metallb:
       #   versions:
