@@ -1,6 +1,6 @@
 # Linux bridges for VM networks: a VLAN-trunk bridge for a station bus and a single-port bridge for
 # a dedicated process-bus NIC (STP off, multicast snooping off), plus ethtool ring and coalescing
-# settings on that NIC. Guards the linux-bridge type (stp default false, multicastSnooping,
+# settings on that NIC. Guards the linux-bridge type (stp default false, mcastSnooping,
 # options passthrough, string and map ports) and the ethtool passthrough.
 hubClusterSets:
   hub:
@@ -24,7 +24,7 @@ hubClusterSets:
             type: linux-bridge
             name: station-nic
             state: up
-            multicastSnooping: false
+            mcastSnooping: false
             options:
               vlan-protocol: 802.1q
             ports:
@@ -39,6 +39,6 @@ hubClusterSets:
             type: linux-bridge
             name: br-procbus-a
             state: up
-            multicastSnooping: false
+            mcastSnooping: false
             ports:
               - ens2f0

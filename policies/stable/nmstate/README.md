@@ -121,7 +121,7 @@ to through a `cnv-bridge` NetworkAttachmentDefinition. The bridge itself usually
         type: linux-bridge
         name: station-nic
         stp: false                   # default: false (nmstate's own default is STP on)
-        multicastSnooping: false     # optional; omit to keep the kernel default (on)
+        mcastSnooping: false     # optional; omit to keep the kernel default (on)
         options:                     # optional: any other nmstate bridge option, verbatim
           vlan-protocol: 802.1q      # (not stp or multicast-snooping: use the keys above)
         ports:
@@ -134,7 +134,7 @@ to through a `cnv-bridge` NetworkAttachmentDefinition. The bridge itself usually
       procbus-a:
         type: linux-bridge
         name: br-procbus-a
-        multicastSnooping: false
+        mcastSnooping: false
         ports:
           - ens2f0                   # a plain name is a port with default settings
 ```
