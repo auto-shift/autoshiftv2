@@ -1,0 +1,19 @@
+apiVersion: tuned.openshift.io/v1
+kind: Tuned
+metadata:
+  name: rt-host-extra
+  namespace: openshift-cluster-node-tuning-operator
+spec:
+  profile:
+    - name: rt-host-extra
+      data: |
+        [main]
+        summary=Extra RT host sysctls
+        include=openshift-node-performance-workload-partitioning
+        [sysctl]
+        kernel.timer_migration=0
+  recommend:
+    - machineConfigLabels:
+        machineconfiguration.openshift.io/role: master
+      priority: 19
+      profile: rt-host-extra

@@ -1,0 +1,39 @@
+# A real-time virtualization host: KVM module options delivered as a MachineConfig file in the
+# master pool, and a Tuned profile layered on a PerformanceProfile's profile. Guards
+# policy-machine-config: MachineConfig name, role label and verbatim spec; Tuned spec passthrough.
+hubClusterSets:
+  hub:
+    labels:
+      machine-config: 'true'
+    config:
+      machine-config:
+        machineConfigs:
+          99-master-kvm-options:
+            role: master
+            spec:
+              config:
+                ignition:
+                  version: 3.2.0
+                storage:
+                  files:
+                    - path: /etc/modprobe.d/kvm-rt.conf
+                      mode: 420
+                      overwrite: true
+                      contents:
+                        source: data:,options%20kvm%20kvmclock_periodic_sync%3DN%0Aoptions%20kvm_intel%20ple_gap%3D0%0A
+        tuned:
+          rt-host-extra:
+            spec:
+              profile:
+                - name: rt-host-extra
+                  data: |
+                    [main]
+                    summary=Extra RT host sysctls
+                    include=openshift-node-performance-workload-partitioning
+                    [sysctl]
+                    kernel.timer_migration=0
+              recommend:
+                - machineConfigLabels:
+                    machineconfiguration.openshift.io/role: master
+                  priority: 19
+                  profile: rt-host-extra
