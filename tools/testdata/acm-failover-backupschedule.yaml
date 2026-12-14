@@ -1,0 +1,12 @@
+---
+# Registers the BackupSchedule kind so the acm-failover lookups of acm-failover-schedule resolve.
+# The name differs on purpose: no acm-failover-schedule exists here, which is the state of a
+# standby, so the passive sync Restore and the promotion gate render their normal branches.
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: BackupSchedule
+metadata:
+  name: unrelated-schedule
+  namespace: open-cluster-management-backup
+spec:
+  veleroSchedule: '0 */2 * * *'
+  veleroTtl: 120h
