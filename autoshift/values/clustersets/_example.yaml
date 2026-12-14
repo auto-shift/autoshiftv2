@@ -1674,10 +1674,38 @@ hubClusterSets:
       #   versions:
       #     - 'loki-operator.vX.Y.Z'
       #   startingCSV: 'loki-operator.vX.Y.Z'
-      # lvm:
-      #   versions:
-      #     - 'lvms-operator.vX.Y.Z'
-      #   startingCSV: 'lvms-operator.vX.Y.Z'
+      lvm:
+        # versions:
+        #   - 'lvms-operator.vX.Y.Z'
+        # startingCSV: 'lvms-operator.vX.Y.Z'
+        # LVMCluster spec, passed through verbatim. Empty keeps label mode: the label-driven vg1
+        # device class. When set, it replaces vg1 (lvm-default, lvm-fstype, lvm-size-percent,
+        # lvm-overprovision-ratio are ignored). Use it to claim specific disks, e.g. one NVMe per
+        # node next to ODF. StorageClass name: lvms-<deviceClass name>. Device classes cannot be
+        # renamed or removed later. The tools/testdata/scenarios/lvm-cluster-config scenario covers
+        # config mode.
+        lvmCluster: {}
+        # lvmCluster:   # config mode example
+        #   storage:
+        #     deviceClasses:
+        #       - name: local
+        #         default: false               # leave another StorageClass (e.g. ODF) as the default
+        #         fstype: xfs
+        #         deviceSelector:
+        #           paths:                     # stable names only: /dev/disk/by-path or by-id
+        #             - /dev/disk/by-path/pci-0000:04:00.0-nvme-1
+        #           # optionalPaths: []        # paths that may be missing on some nodes
+        #           # forceWipeDevicesAndDestroyAllData: false
+        #         thinPoolConfig:
+        #           name: thin-pool-1
+        #           sizePercent: 90
+        #           overprovisionRatio: 10
+        #         # nodeSelector:              # limit the device class to some nodes; cannot be changed later
+        #         #   nodeSelectorTerms:
+        #         #     - matchExpressions:
+        #         #         - key: node-role.kubernetes.io/worker
+        #         #           operator: Exists
+        #   # tolerations: []
       # metallb:
       #   versions:
       #     - 'metallb-operator.vX.Y.Z'
@@ -1915,6 +1943,38 @@ hubClusterSets:
           ols:
             logLevel: INFO
       # =======================================================================
+      # PTP (DATA; the ENABLE flag is the ptp label) - policy: ptp
+      # =======================================================================
+      # operatorConfig is the PtpOperatorConfig/default spec (musthave: only the keys set here are
+      # enforced). Each ptpConfigs entry becomes a PtpConfig named after its key, spec verbatim.
+      # When phc2sys disciplines the system clock, turn chronyd off on those nodes (a MachineConfig);
+      # the two would fight over the clock. See policies/stable/ptp/README.md.
+      ptp:
+        operatorConfig:
+          daemonNodeSelector:
+            node-role.kubernetes.io/worker: ''
+        ptpConfigs:
+          ordinary-clock:
+            profile:
+              - name: ordinary-clock
+                interface: ens2f0
+                ptp4lOpts: '-2 -s'
+                phc2sysOpts: '-a -r -n 24'
+                ptpSchedulingPolicy: SCHED_FIFO
+                ptpSchedulingPriority: 10
+                ptp4lConf: |
+                  [global]
+                  domainNumber 24
+                  clockClass 255
+                  network_transport L2
+                  delay_mechanism E2E
+                  time_stamping hardware
+            recommend:
+              - profile: ordinary-clock
+                priority: 4
+                match:
+                  - nodeLabel: node-role.kubernetes.io/worker
+      # =======================================================================
       # Workload Partitioning (CPU isolation via PerformanceProfile)
       # =======================================================================
       # Simple mode. For full mode (a performanceProfile spec passed through), see
@@ -1986,6 +2046,21 @@ hubClusterSets:
               - eno2
             ipv4: dhcp
             ipv6: disabled
+          # Linux bridge for VM networks (type linux-bridge; stp defaults to false) and ethtool
+          # settings on any interface. See policies/stable/nmstate/README.md.
+          # procbus-a:
+          #   type: linux-bridge
+          #   name: br-procbus-a
+          #   state: up
+          #   mcastSnooping: false
+          #   ports:
+          #     - ens2f0
+          # procbus-nic:
+          #   type: ethernet
+          #   name: ens2f0
+          #   state: up
+          #   ethtool:
+          #     ring: {rx: 4096, tx: 4096}
         routes:
           datacenter:
             destination: '10.0.0.0/8'
@@ -3544,3 +3619,13 @@ hubClusterSets:
       # Red Hat's 'hosted' mode is refused by the chart: it disables the policy add-on for that hub,
       # so the hub of hubs could no longer configure it.
       global-hub-deploy-mode: ''
+
+      # =======================================================================
+      # Ptp
+      # =======================================================================
+      ptp: 'false'
+      ptp-subscription-name: ptp-operator
+      ptp-channel: stable
+      ptp-source: redhat-operators
+      ptp-source-namespace: openshift-marketplace
+      ptp-version: ''

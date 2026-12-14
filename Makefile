@@ -29,7 +29,8 @@ KUSTOMIZE_VERSION ?= v5.8.1
 # can change rendered output with no change in this repository.
 # renovate: datasource=go depName=open-cluster-management.io/policy-generator-plugin
 POLICY_GENERATOR_VERSION ?= v1.19.0
-TOOLS_DIR := $(CURDIR)/.tools
+# ?= so the devcontainer image can point it at the tools it carries (TOOLS_DIR in its environment).
+TOOLS_DIR ?= $(CURDIR)/.tools
 KUSTOMIZE_PLUGIN_HOME ?= $(TOOLS_DIR)/kustomize-plugin
 PG_PLUGIN_DIR := $(KUSTOMIZE_PLUGIN_HOME)/policy.open-cluster-management.io/v1/policygenerator
 
@@ -95,7 +96,7 @@ test: ## Run the policy validation suite (what CI runs: render, resolution, labe
 verify: test lint ## The suite plus helm lint, prose lint and the docs build
 	@printf "$(BLUE)[INFO]$(NC) Prose lint...\n"
 	@if command -v vale >/dev/null 2>&1; then \
-		vale --minAlertLevel=error README.md AGENTS.md CLAUDE.md CONTRIBUTING.md docs/ policies/ || exit 1; \
+		vale --minAlertLevel=error --glob='!**/charts/**' README.md AGENTS.md CLAUDE.md CONTRIBUTING.md docs/ policies/ || exit 1; \
 	else \
 		printf "$(YELLOW)[WARN]$(NC) vale not installed, skipping prose lint (devcontainer has it; else: brew install vale && vale sync)\n"; \
 	fi
