@@ -1140,6 +1140,12 @@ team deploys into.
 | `lvm-size-percent`                    | int               | `90`                      | Percentage of the Volume Group to use for the thinpool |
 | `lvm-overprovision-ratio`             | int               | `10`                      |       |
 
+`lvm-default`, `lvm-fstype`, `lvm-size-percent` and `lvm-overprovision-ratio` shape the single `vg1`
+device class, which claims every free disk on every node. To choose the disks, name the device
+classes or limit them to some nodes, set `config.lvm.lvmCluster` instead: it is the LVMCluster
+spec, passed through verbatim, and replaces `vg1` and those four labels. See
+[the lvm policy README](https://github.com/auto-shift/autoshiftv2/blob/main/policies/stable/lvm/README.md).
+
 ### Local Storage Operator
 
 | Variable                              | Type              | Default Value             | Notes |
@@ -1334,6 +1340,7 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (VLAN) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
+| `networking.interfaces.{id}` (linux-bridge) | `nmstate-linux-bridge-{id}` | One per Linux bridge. Day 2 only: left out of the install-time network |
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
 | routes + DNS + `ovnMappings` | `nmstate-network-config` | Combined |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host `nodeSelector` |
@@ -1342,7 +1349,7 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 
 | Property | Type | Required | Notes |
 |----------|------|----------|-------|
-| `type` | string | Yes | `bond`, `vlan`, or `ethernet` |
+| `type` | string | Yes | `bond`, `vlan`, `ethernet`, or `linux-bridge` |
 | `name` | string | Yes | nmstate interface name (e.g., `bond0`) |
 | `state` | string | No | `up` (default), `down` |
 | `mtu` | int | No | maximum transmission unit size |
@@ -1350,10 +1357,14 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `ipv4` | string | No | `disabled` (default), `dhcp`, `static` |
 | `ipv6` | string | No | `disabled` (default), `dhcp`, `autoconf`, `static` |
 | `mode` | string | Bond only | Bond mode (e.g., `802.3ad`, `active-backup`) |
-| `ports` | list | Bond only | Member interfaces |
+| `ports` | list | Bond, linux-bridge | Member interfaces. For a linux-bridge, each port is a name or a map with `name` plus nmstate port settings such as `vlan` |
 | `miimon` | int | No | Media Independent Interface monitoring interval (bond only) |
 | `id` | int | VLAN only | VLAN ID |
 | `base` | string | VLAN only | Parent interface name |
+| `stp` | bool | No | linux-bridge only. Spanning Tree Protocol, default `false` |
+| `mcastSnooping` | bool | No | linux-bridge only. Multicast snooping; omit to keep the kernel default (on) |
+| `options` | map | No | linux-bridge only. Passed through to nmstate `bridge.options`; set `stp` and `mcastSnooping` with their own keys |
+| `ethtool` | map | No | Passed through verbatim to nmstate, for example `ring` and `coalesce`. A host's `ethtool` block replaces the topology block; an empty block removes it |
 
 #### NMState example: bond + VLAN with static IPs
 

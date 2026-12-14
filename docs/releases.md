@@ -439,7 +439,7 @@ oc patch application.argoproj.io autoshift -n openshift-gitops \
 
 ### Gradual rollouts
 
-AutoShift supports deploying multiple versions side-by-side using Red Hat Advanced Cluster Management ClusterSets. See the [Gradual Rollout Guide](gradual-rollout.md) for details.
+AutoShift supports deploying multiple versions side-by-side with Red Hat Advanced Cluster Management ClusterSets. See the [Gradual Rollout Guide](gradual-rollout.md) for details.
 
 ## Exclude policies
 

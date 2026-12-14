@@ -91,6 +91,18 @@ object-templates-raw: |
                 status: "True"
   - complianceType: musthave
     objectDefinition:
+      apiVersion: route.openshift.io/v1
+      kind: Route
+      metadata:
+        name: bookinfo
+        namespace: bookinfo-demo
+      status:
+        ingress:
+          - conditions:
+              - type: Admitted
+                status: "True"
+  - complianceType: musthave
+    objectDefinition:
       apiVersion: apps/v1
       kind: Deployment
       metadata:

@@ -1,16 +1,43 @@
-# Readiness gate: the LVMCluster must report Ready before dependents proceed. Wrapped by PG
-# into a musthave ConfigurationPolicy; its PG policy entry is remediationAction: inform
+# Readiness gate: the LVMCluster and each of its device classes must report Ready before dependents
+# proceed. In config mode the device classes are the ones config.lvm.lvmCluster declares; in label
+# mode (config.lvm.lvmCluster absent or empty) it is vg1. A config-mode spec that declares no device
+# classes creates no volume group, so only the LVMCluster itself is checked: an empty
+# deviceClassStatuses list would render as null under musthave and match nothing useful.
+# The rendered config is read with fromConfigMap so a missing ConfigMap fails rather than checking
+# for the label-mode vg1 by mistake.
+# Wrapped by PG into a musthave ConfigurationPolicy; its PG policy entry is remediationAction: inform
 # (a status can only be observed, never enforced).
-apiVersion: lvm.topolvm.io/v1alpha1
-kind: LVMCluster
-metadata:
-  name: lvmcluster
-  namespace: openshift-storage
-status:
-  ready: true
-  state: Ready
-  deviceClassStatuses:
-    - name: vg1
-      nodeStatus:
-        - name: vg1
-          status: Ready
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "lvm: ConfigMap %s/%s.rendered-config has no config key, so the LVMCluster mode cannot be chosen" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $config := ($raw | fromYaml | default dict) hub}}
+  {{hub- $lvmCluster := (dig "lvm" "lvmCluster" (dict) $config) | default dict hub}}
+  {{hub- $names := list hub}}
+  {{hub- if (gt (len (keys $lvmCluster)) 0) hub}}
+  {{hub- range $dc := (dig "storage" "deviceClasses" (list) $lvmCluster) hub}}
+  {{hub- $names = (append $names (index $dc "name")) hub}}
+  {{hub- end hub}}
+  {{hub- else hub}}
+  {{hub- $names = (list "vg1") hub}}
+  {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: lvm.topolvm.io/v1alpha1
+      kind: LVMCluster
+      metadata:
+        name: lvmcluster
+        namespace: openshift-storage
+      status:
+        ready: true
+        state: Ready
+  {{hub- if (gt (len $names) 0) hub}}
+        deviceClassStatuses:
+  {{hub- range $name := $names hub}}
+          - name: '{{hub $name hub}}'
+            nodeStatus:
+              - name: '{{hub $name hub}}'
+                status: Ready
+  {{hub- end hub}}
+  {{hub- end hub}}
