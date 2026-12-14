@@ -53,11 +53,15 @@ If your clone of AutoShiftv2 requires credentials or you want to add credentials
 > [!IMPORTANT]
 > Install Red Hat Advanced Cluster Management **before** OpenShift GitOps. The GitOps bootstrap chart wires the PolicyGenerator plugin into
 > Argo CD's repo-server by using an init-container image it reads from Red Hat Advanced Cluster Management's `acm-cli-downloads`
-> deployment at install time. If GitOps is installed first that image is empty and the Argo CD instance fails to
-> reconcile (`Deployment "<argo>-repo-server" is invalid: spec.template.spec.initContainers[1].image: Required value`),
-> so no policies ever render or sync. Wait for that deployment to be available before moving on:
+> deployment at install time. If that deployment does not exist yet, the GitOps install stops with an error that
+> names it; install again once it exists. Earlier releases installed anyway, and the Argo CD instance then failed
+> with `spec.template.spec.initContainers[1].image: Required value`, so no policy rendered.
+> Wait for it to exist and be available before moving on.
+> `oc rollout status` alone is not enough, because it fails at once with `NotFound` while the deployment does not
+> exist yet:
 >
 > ```console
+> until oc get deploy/acm-cli-downloads -n open-cluster-management >/dev/null 2>&1; do sleep 10; done
 > oc rollout status deploy/acm-cli-downloads -n open-cluster-management --timeout=15m
 > ```
 >

@@ -91,6 +91,12 @@ oc wait --for=condition=Complete multiclusterhub multiclusterhub \
 # through the reconcile. Installing GitOps before it exists leaves the repo-server init container
 # with an empty image and nothing renders, so this is fatal rather than a warning.
 log "Waiting for the ACM CLI downloads deployment (source of the PolicyGenerator binary)..."
+# oc rollout status fails at once with NotFound when the Deployment does not exist yet, so wait for
+# it to be created first (up to 15 minutes), then for it to roll out.
+for _ in $(seq 1 90); do
+    oc get deploy/acm-cli-downloads -n open-cluster-management >/dev/null 2>&1 && break
+    sleep 10
+done
 oc rollout status deploy/acm-cli-downloads -n open-cluster-management --timeout=900s || \
     error "acm-cli-downloads is not available in open-cluster-management. GitOps cannot stage the PolicyGenerator binary without it. Check MultiClusterHub, and that its console component is enabled."
 
@@ -468,7 +474,9 @@ oc get multiclusterhub -n open-cluster-management
 oc wait --for=condition=Complete multiclusterhub multiclusterhub \
   -n open-cluster-management --timeout=900s
 
-# Required before installing GitOps in source mode
+# Required before installing GitOps in source mode. rollout status fails at once if the
+# Deployment does not exist yet, so wait for it to appear first.
+until oc get deploy/acm-cli-downloads -n open-cluster-management >/dev/null 2>&1; do sleep 10; done
 oc rollout status deploy/acm-cli-downloads -n open-cluster-management --timeout=15m
 ```
 

@@ -1,0 +1,12 @@
+# The init container's image is the acm-cli-downloads image from cluster/.
+---
+apiVersion: argoproj.io/v1beta1
+kind: ArgoCD
+metadata:
+  name: infra-gitops
+  namespace: openshift-gitops
+spec:
+  repo:
+    initContainers:
+      - name: policy-generator-install
+        image: registry.redhat.io/rhacm2/acm-cli-rhel9@sha256:0000000000000000000000000000000000000000000000000000000000000000

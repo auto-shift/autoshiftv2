@@ -1,0 +1,11 @@
+# A git/source hub: Argo CD renders the PolicyGenerator policies itself, so the infra ArgoCD gets
+# the PolicyGenerator init container and CMP sidecar. The example leaves policyGenerator off, so
+# that branch of policy-gitops-systems-argocd never renders there. This guards that the init
+# container takes its image from the acm-cli-downloads Deployment on the cluster (cluster/), which
+# the policy now requires rather than enforcing an empty image.
+---
+hubClusterSets:
+  hub:
+    config:
+      gitops:
+        policyGenerator: true
