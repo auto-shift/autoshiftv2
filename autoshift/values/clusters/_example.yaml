@@ -44,6 +44,10 @@ clusters:
       # Blank means resolve at runtime from the cluster's openshift/cli ImageStream.
       images:
         cli: ''
+      # Master kubelet overrides come from the clusterset (config.masterNodes). Do not set
+      # autoSizingReserved here while the clusterset carries systemReserved/kubeReserved:
+      # deep-merge would combine them and the Machine Config Operator rejects that pair.
+      # Suite coverage for autoSizingReserved is tools/testdata/scenarios/master-nodes-auto-sizing/.
       # =====================================================================
       # Disconnected mirror (required with disconnected-mirror 'true' below,
       # unless the clusterset or global config already defines catalogs)
@@ -120,7 +124,6 @@ clusters:
       # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
       olm-disable-copied-csvs: 'true'
       master-nodes: 'true'
-      master-max-pods: '500'
 
       # =======================================================================
       # Core Configuration
