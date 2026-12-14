@@ -69,7 +69,7 @@ A machine set must have at least one machine when its `MachineAutoscaler` is fir
 
 The `worker-nodes` and `infra-nodes` policies enforce `spec.replicas` on the machine sets they
 manage, and they name those machine sets `<infrastructure ID>-<role>-<zone>`, the same names the
-installer gives the default worker machine sets. A `MachineAutoscaler` on the same machine set
+installation program gives the default worker machine sets. A `MachineAutoscaler` on the same machine set
 changes `spec.replicas`, the node policy sets it back on its next evaluation, and the count flaps.
 
 Until the node policies stop enforcing the count on autoscaled machine sets, choose one owner

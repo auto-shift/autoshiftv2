@@ -11,7 +11,7 @@
 set -euo pipefail
 
 # renovate: datasource=github-releases depName=helm/helm
-HELM_VERSION=v3.19.4
+HELM_VERSION=v4.2.4
 
 dnf -y install \
   make \

@@ -53,7 +53,7 @@ env:
   # Builds from the Containerfile. The default .devcontainer/devcontainer.json uses the published image.
   BUILD_CONFIG: .devcontainer/build/devcontainer.json
   # renovate: datasource=npm depName=@devcontainers/cli
-  DEVCONTAINER_CLI_VERSION: "0.91.0"
+  DEVCONTAINER_CLI_VERSION: "0.92.0"
   # Only main publishes, so a manual run on a branch cannot move the :main tag.
   PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
@@ -68,9 +68,9 @@ jobs:
           # runner's Podman, which changes with the Ubuntu image. A custom manager in renovate.json
           # reads these runner values and proposes the next image.
           - arch: amd64
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout code
@@ -140,7 +140,7 @@ jobs:
     name: Publish the multi-architecture image
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Log in to Quay.io
         env:

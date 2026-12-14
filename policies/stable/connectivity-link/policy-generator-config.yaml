@@ -1,3 +1,4 @@
+---
 apiVersion: policy.open-cluster-management.io/v1
 kind: PolicyGenerator
 metadata:
@@ -36,7 +37,20 @@ policyDefaults:
   placement:
     placementPath: placement.yaml
 policies:
+  # The Gateway API provider comes first: the 1.5 operator crashes at startup without the Istio
+  # CRDs that creating this GatewayClass brings in (manifests/gatewayclass explains).
+  - name: policy-rhcl-gatewayclass
+    manifests:
+      - path: manifests/gatewayclass
+  - name: policy-rhcl-gatewayclass-ready
+    remediationAction: inform
+    dependencies:
+      - name: policy-rhcl-gatewayclass
+    manifests:
+      - path: test/gatewayclass-ready.yaml
   - name: policy-rhcl-operator-install
+    dependencies:
+      - name: policy-rhcl-gatewayclass-ready
     manifests:
       - path: manifests/operator-install
   # Kuadrant and Authorino CRs. Separate from the install because their CRDs
