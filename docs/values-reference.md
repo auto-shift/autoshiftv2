@@ -738,7 +738,35 @@ Every field is optional. Set only the settings you want the policy to enforce. W
 
 `autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. Leave `systemReserved` and `kubeReserved` unset on a cluster that sets it.
 
-`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the master pool while `master-nodes` is enabled and this field is set, and deletes `autoshift-eviction-master` with `mustnothave`, so the pool has one writer. Leave the field unset to keep that policy, including `overrides.master`, as the writer.
+`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the master pool while `master-nodes` is enabled and this field is set. It does not delete a leftover `autoshift-eviction-master`. Leave the field unset to keep that policy, including `overrides.master`, as the writer.
+
+#### Ownership transfer for master evictionHard
+
+If `policy-kubelet-eviction` already created `autoshift-eviction-master`, enabling
+`config.masterNodes.evictionHard.memoryAvailable` leaves that object on the cluster. The controller
+does not prune unreferenced templates, and this policy does not tear the object down on the mode
+change. Complete the transfer by hand after GitOps has applied the new config:
+
+1. Confirm `master-nodes` is `'true'` and `config.masterNodes.evictionHard.memoryAvailable` is set on
+   the target cluster.
+2. Confirm `KubeletConfig/master-node-config` exists and carries `spec.kubeletConfig.evictionHard`
+   with the disk thresholds and that memory value.
+3. Delete the previous writer on the spoke:
+
+   ```bash
+   oc delete kubeletconfig.machineconfiguration.openshift.io autoshift-eviction-master
+   ```
+
+4. Verify a single writer for the master pool:
+
+   ```bash
+   oc get kubeletconfig.machineconfiguration.openshift.io \
+     -o custom-columns=NAME:.metadata.name,POOL:.spec.machineConfigPoolSelector.matchLabels \
+     | grep -E 'master-node-config|autoshift-eviction-master|NAME'
+   ```
+
+   Expect `master-node-config` only. `autoshift-eviction-master` must be gone. Changing a
+   `KubeletConfig` rolls the master pool.
 
 ### Workload partitioning
 

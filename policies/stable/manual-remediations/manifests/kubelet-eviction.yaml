@@ -10,11 +10,11 @@
 #
 # worker-nodes and infra-nodes never set evictionHard. master-nodes sets it for the master pool
 # only when config.masterNodes.evictionHard.memoryAvailable is set, with the disk defaults below
-# and that memory value. This policy then stops asserting master and deletes any existing
-# autoshift-eviction-master with mustnothave, so the pool has one writer. Omitting the template
-# alone is not enough: without pruneObjectBehavior this controller leaves the old object in place.
-# The field replaces the kubelet default set rather than merging into it, so two writers on one
-# pool produce two MachineConfigs and name ordering picks the winner.
+# and that memory value. This policy then stops asserting master. It does not delete a leftover
+# autoshift-eviction-master: pruneObjectBehavior is unset, and automatic teardown on a mode change
+# is not used. An operator must remove that object after enabling memoryAvailable (see
+# docs/values-reference.md). The field replaces the kubelet default set rather than merging into
+# it, so two writers on one pool produce two MachineConfigs and name ordering picks the winner.
 #
 # pools defaults to every MachineConfigPool on the cluster, discovered at evaluation time, because a
 # KubeletConfig selects the pool by its own label: naming only master and worker would silently skip
@@ -48,7 +48,7 @@ object-templates-raw: |
   {{- end }}
   {{- end }}
   {{- /* master-nodes owns evictionHard on master when memoryAvailable is set. Drop master from
-         the musthave set and delete any leftover autoshift-eviction-master; prune is unset here. */}}
+         the musthave set only. Leftover autoshift-eviction-master is an operator delete. */}}
   {{- if (dig "skipMaster" false $spoke) }}
   {{- $kept := (list) }}
   {{- range $pool := $names }}
@@ -57,12 +57,6 @@ object-templates-raw: |
   {{- end }}
   {{- end }}
   {{- $names = $kept }}
-  - complianceType: mustnothave
-    objectDefinition:
-      apiVersion: machineconfiguration.openshift.io/v1
-      kind: KubeletConfig
-      metadata:
-        name: autoshift-eviction-master
   {{- end }}
   {{- range $pool := $names }}
   - complianceType: musthave

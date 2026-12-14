@@ -13,7 +13,8 @@ import (
 
 // TestMasterNodesKubeletPlacement checks two runtime facts the render suite does not:
 // autoSizingReserved is a KubeletConfig spec field, and evictionHard on the master pool
-// keeps the disk thresholds with a single writer (including deleting autoshift-eviction-master).
+// keeps the disk thresholds while policy-kubelet-eviction stops asserting master (no automatic
+// teardown; leftover autoshift-eviction-master is an operator delete).
 func TestMasterNodesKubeletPlacement(t *testing.T) {
 	root := repoRoot(t)
 	valuesDir := filepath.Join(root, "autoshift", "values")
@@ -95,7 +96,7 @@ func TestMasterNodesKubeletPlacement(t *testing.T) {
 		t.Fatal("kubelet-eviction dropped master while master-nodes is disabled")
 	}
 	if hasKubeletTemplate(shared, "autoshift-eviction-master", "mustnothave") {
-		t.Fatal("kubelet-eviction deletes master while master-nodes is disabled")
+		t.Fatal("kubelet-eviction mustnothave-tears down master while master-nodes is disabled")
 	}
 
 	owned := ctx
@@ -105,8 +106,8 @@ func TestMasterNodesKubeletPlacement(t *testing.T) {
 	if hasKubeletTemplate(sole, "autoshift-eviction-master", "musthave") {
 		t.Fatal("kubelet-eviction still writes master while master-nodes owns evictionHard")
 	}
-	if !hasKubeletTemplate(sole, "autoshift-eviction-master", "mustnothave") {
-		t.Fatal("kubelet-eviction did not delete autoshift-eviction-master on ownership transfer")
+	if hasKubeletTemplate(sole, "autoshift-eviction-master", "mustnothave") {
+		t.Fatal("kubelet-eviction mustnothave-tears down master on ownership transfer; transfer is operator-controlled")
 	}
 	if !hasKubeletTemplate(sole, "autoshift-eviction-worker", "musthave") {
 		t.Fatal("kubelet-eviction dropped a pool other than master")
