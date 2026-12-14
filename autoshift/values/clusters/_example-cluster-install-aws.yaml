@@ -39,12 +39,9 @@ clusters:
     config:
       clusterSet: managed
 
-      # Master kubelet auto-sizing profile (suite coverage). Explicit
-      # systemReserved/kubeReserved/evictionHard.memoryAvailable live on
-      # clustersets/_example.yaml; keep autoSizingReserved off that profile.
-      # The flag is written to spec.autoSizingReserved.
-      masterNodes:
-        autoSizingReserved: true
+      # Master kubelet auto-sizing is covered by
+      # tools/testdata/scenarios/master-nodes-auto-sizing/. Do not set
+      # autoSizingReserved here while the clusterset carries reserved values.
 
       # =====================================================================
       # Networking — SDN configuration

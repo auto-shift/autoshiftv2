@@ -736,7 +736,16 @@ Every field is optional. Set only the settings you want the policy to enforce. W
 | `kubeReserved.cpu` | string | CPU reserved for kubelet and CRI-O (for example `500m`) |
 | `evictionHard.memoryAvailable` | string | `memory.available` threshold (for example `500Mi`), written together with the disk thresholds |
 
-`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. Leave `systemReserved` and `kubeReserved` unset on a cluster that sets it.
+`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. The policy fails when it is set together with any `systemReserved` or `kubeReserved` value, including values inherited from a clusterset deep-merge: the Machine Config Operator rejects that combination while a matching object would still report Compliant.
+
+#### Migrating from the old `master-*` labels
+
+Settings used to live on labels (`master-max-pods`, `master-system-reserved-memory`,
+`master-system-reserved-cpu`, `master-kube-reserved-memory`, `master-kube-reserved-cpu`). Move them
+into `config.masterNodes` and remove the labels. Until you do, the policy still reads each label when
+the matching config field is empty, so an upgrade does not hit the "no settings" failure for clusters
+that still carry those labels. There is no silent default when both config and label are unset: set
+at least one field, or the policy fails with that message.
 
 `evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the master pool while `master-nodes` is enabled and this field is set. It does not delete a leftover `autoshift-eviction-master`. Leave the field unset to keep that policy, including `overrides.master`, as the writer.
 

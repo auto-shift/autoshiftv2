@@ -1950,9 +1950,9 @@ hubClusterSets:
       # Every field is optional; omit any you do not want the policy to set.
       # Only declare keys you intend to enforce: clusterset + cluster config deep-merge,
       # so a reserved value here is applied even when a cluster only sets maxPods.
-      # autoSizingReserved is spec.autoSizingReserved, not a kubeletConfig key. It lives on
-      # clusters/_example.yaml (and the aws cluster-install example for suite coverage).
-      # Do not set it here with systemReserved/kubeReserved.
+      # autoSizingReserved is spec.autoSizingReserved, not a kubeletConfig key. Do not set it
+      # here with systemReserved/kubeReserved (MCO rejects that pair). Suite coverage:
+      # tools/testdata/scenarios/master-nodes-auto-sizing/.
       # =======================================================================
       masterNodes:
         maxPods: 250
@@ -2890,9 +2890,22 @@ hubClusterSets:
       unschedulable-control-plane: 'false'         # Enable; node list is config.unschedulableControlPlane.nodes
 
       # =======================================================================
+      # OLM configuration (policies/stable/olm-config)
+      # =======================================================================
+      # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
+      olm-disable-copied-csvs: 'true'
+
+      # =======================================================================
       # Master Node Kubelet Configuration (SNO / Compact clusters)
       # =======================================================================
       master-nodes: 'false'                 # Enable master kubelet overrides; settings in config.masterNodes
+      # DEPRECATED — still read when config.masterNodes omits the matching field. Prefer
+      # config.masterNodes and remove these after migrating.
+      master-max-pods: '250'
+      master-system-reserved-memory: '3Gi'
+      master-system-reserved-cpu: '500m'
+      master-kube-reserved-memory: '1536Mi'
+      master-kube-reserved-cpu: '500m'
 
       # =======================================================================
       # Workload Partitioning (CPU isolation via PerformanceProfile)

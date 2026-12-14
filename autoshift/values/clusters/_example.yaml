@@ -44,15 +44,10 @@ clusters:
       # Blank means resolve at runtime from the cluster's openshift/cli ImageStream.
       images:
         cli: ''
-      # Master kubelet overrides (enable with label master-nodes: 'true').
-      # autoSizingReserved profile: do not also set systemReserved/kubeReserved on the
-      # clusterset for clusters that use this override (deep-merge would combine them).
-      # The policy writes this flag on spec, not under kubeletConfig.
-      # Explicit reserved and evictionHard.memoryAvailable are declared on
-      # clustersets/_example.yaml.
-      masterNodes:
-        maxPods: 500
-        autoSizingReserved: true
+      # Master kubelet overrides come from the clusterset (config.masterNodes). Do not set
+      # autoSizingReserved here while the clusterset carries systemReserved/kubeReserved:
+      # deep-merge would combine them and the Machine Config Operator rejects that pair.
+      # Suite coverage for autoSizingReserved is tools/testdata/scenarios/master-nodes-auto-sizing/.
       # =====================================================================
       # Disconnected mirror (required with disconnected-mirror 'true' below,
       # unless the clusterset or global config already defines catalogs)
