@@ -32,7 +32,7 @@ Your operator is now being deployed across your clusters. Check the ArgoCD dashb
 - [Contributing](#contributing)
 - [Troubleshooting](#troubleshooting)
 - [Additional Resources](#additional-resources)
-
+<a id="architecture-overview"></a>
 ## 🏗️ Architecture overview
 
 AutoShiftv2 orchestrates OpenShift infrastructure through a sophisticated GitOps and policy-driven architecture:
@@ -137,6 +137,7 @@ flowchart TD
 - **Placement matching**: Selects target clusters by using label expressions and cluster sets
 - **Dynamic behavior**: Same policy template produces different resources per cluster based on labels or config
 
+<a id="developer-setup"></a>
 ## 🛠️ Developer setup
 
 ### Prerequisites
@@ -212,20 +213,79 @@ make install-policy-generator POLICY_GENERATOR_VERSION=<tag>
 #### The devcontainer
 
 The devcontainer in `.devcontainer/` carries the whole toolchain: Git, Helm, Go, yq, gitleaks, Vale,
-Zensical, and the OpenShift CLI. Its `postCreateCommand` points `core.hooksPath` at `.githooks` and
-runs `make install-policy-generator`, so the hooks and the plugin are ready on first open. Opening
-the repository in the devcontainer is the shortest path to running every check the build runs.
+Zensical, the OpenShift CLI, kustomize and the PolicyGenerator plugin. Opening the repository in the
+devcontainer is the shortest path to running every check the build runs.
 
-The image builds with the repository root as its context, so it reads the Go version from
-`tools/go.mod` and the Zensical version from `docs/requirements.txt` rather than pinning either a
-second time. Vale itself is in the image, but the rule package is not: run `vale sync` once in the
-workspace.
+There are two configurations:
+
+| Configuration | Image | Use it for |
+|---|---|---|
+| `.devcontainer/devcontainer.json` | the published `quay.io/autoshift/devcontainer:main`, or `AUTOSHIFT_DEVCONTAINER_IMAGE` when set | everything, connected or disconnected |
+| `.devcontainer/build/devcontainer.json` | built from `.devcontainer/Containerfile` | changing the image itself |
+
+`devfile.yaml` runs the same image in OpenShift Dev Spaces. See [OpenShift Dev Spaces](#openshift-dev-spaces).
+
+Nothing in the container downloads anything, so it also works disconnected. The image carries
+kustomize and PolicyGenerator at the `Makefile` versions, the
+validation suite's Go modules, and the Red Hat Vale style package. Its `postCreateCommand` runs
+`.devcontainer/post-create.sh`, which points `core.hooksPath` at `.githooks` and copies the Vale
+package into the workspace. The tools stay in the image rather than in `.tools/`. A container
+therefore never overwrites the binaries a host uses from the same checkout. For using it without
+internet access, see [disconnected deployments](disconnected.md#use-the-development-container-disconnected).
+
+The image builds with the repository root as its context, so it reads the Go version and modules
+from `tools/go.mod` and `tools/go.sum` and the Zensical version from `docs/requirements.txt` rather
+than pinning any of them a second time.
+
+The image builds for amd64 and arm64 from one Containerfile, so it builds natively on an Apple
+silicon Mac. `TARGETARCH`, which the builder sets, selects each tool's download.
+
+The `Devcontainer` workflow builds the image from the build configuration on an amd64 and an arm64
+runner, starts it with the
+Dev Container CLI so `postCreateCommand` runs, and runs `make verify` inside it. It then starts the
+default configuration on the same image with no network and runs `make verify` again, so a change
+that adds a download fails. It runs on every pull request that changes the image or a file
+the image reads, and weekly. A run on main also publishes the image to
+`quay.io/autoshift/devcontainer:main`, one tag for both architectures.
 
 Outside the devcontainer, enable the hooks once:
 
 ```bash
 git config core.hooksPath .githooks
 ```
+
+#### OpenShift Dev Spaces
+
+`devfile.yaml` opens the repository in OpenShift Dev Spaces, with VS Code in the browser and the
+devcontainer image as the workspace. Any cluster running Dev Spaces works. On an AutoShift cluster,
+the [dev-spaces policy](../policies/stable/dev-spaces/README.md) installs it.
+
+Find the dashboard, then open the repository through it:
+
+```bash
+oc get checluster devspaces -n openshift-devspaces -o jsonpath='{.status.cheURL}'
+```
+
+```text
+https://<dashboard>/#https://github.com/auto-shift/autoshiftv2
+https://<dashboard>/#https://github.com/<fork>/autoshiftv2/tree/<branch>
+```
+
+The workspace runs `.devcontainer/post-create.sh` when it starts, so the Git hooks and the Vale style
+package are in place, and it offers `make test` and `make verify` as devfile tasks. It asks for a
+6 GiB memory limit, which the validation suite needs.
+
+- **Sign-off.** Every commit needs `git commit -s`, so set your Git name and email under **User
+  Preferences**, **Gitconfig** in the dashboard before committing.
+- **Clusters.** The workspace is not logged in to any cluster. Run `oc login` in its terminal, as on
+  a workstation.
+- **The image.** The devfile names `quay.io/autoshift/devcontainer:main`, the image CI publishes from
+  main. Dev Spaces runs it as a random user ID in group 0, so the image gives group 0 its home
+  directory and sets `HOME` and `GOPATH` itself.
+- **Disconnected.** Mirror the image, as in
+  [disconnected deployments](disconnected.md#use-the-development-container-disconnected), and
+  redirect `quay.io/autoshift` with an ImageTagMirrorSet. Open the repository from a Git server
+  inside the network.
 
 #### Keeping versions current
 
@@ -240,6 +300,10 @@ unrelated pull request and blames the wrong change.
 | Zensical | `docs/requirements.txt` | Dependabot |
 | Helm, gitleaks, Vale | `# renovate:` annotations in the Containerfile, GitLab CI, and workflows | Renovate |
 | kustomize, PolicyGenerator | `# renovate:` annotations in the `Makefile` | Renovate |
+| Devcontainer base image | tag and digest on the Containerfile `FROM` line | Renovate |
+| Dev Container CLI | `# renovate:` annotation in `.github/workflows/devcontainer.yaml` | Renovate |
+| Runner labels such as `ubuntu-24.04` | `runner:` in the build matrix of `.github/workflows/devcontainer.yaml` | Renovate |
+| OpenShift CLI in the devcontainer | the `stable-<minor>` channel, checked against `inputs.openshift` | by hand, with the OpenShift minor |
 | Go in the devcontainer | derived from `tools/go.mod` | nothing to update |
 
 Helm is pinned in four places: the devcontainer Containerfile, GitLab CI, and the two
@@ -261,7 +325,7 @@ workflow pins need the annotation.
 > | 1.19 | 3.1.9 | 3.18.4 | 5.7.0 | |
 >
 > Rows 1.20 through 1.22 come from the
-> [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/1.22/html/release_notes/gitops-release-notes),
+> [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/html/release_notes/gitops-release-notes),
 > which carries the three most recent releases. Hub and managed cluster support for Red Hat
 > Advanced Cluster Management is in the
 > [2.17 support matrix](https://access.redhat.com/articles/7142376), published per version.
@@ -323,6 +387,7 @@ make install-policy-generator          # one-time: stages kustomize + PG plugin 
 cd tools && go test -tags integration -count=1 ./internal/resolver/... && cd ..
 ```
 
+<a id="creating-your-first-policy"></a>
 ## 💡 Creating your first policy
 
 ### Step 1: research your operator
@@ -431,6 +496,7 @@ git push
 oc get applications.argoproj.io -n openshift-gitops | grep my-component
 ```
 
+<a id="policy-development-guide"></a>
 ## 📚 Policy development guide
 
 ### Policy development workflow
@@ -464,7 +530,7 @@ channel: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/my-component-c
 # Using subscription name from labels
 name: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/my-component-subscription-name" | default "my-component-operator" {{ "hub}}" }}'
 ```
-
+<a id="hub-template-pitfalls"></a>
 ### Hub template pitfalls
 
 #### Where a hub template resolves
@@ -740,6 +806,7 @@ Placement decides which clusters get a policy. Dependencies decide the order in 
 on a given cluster. Neither is a global sequencer: policies are distributed in parallel, and a
 dependency only holds back the policy that declares it.
 
+<a id="common-development-tasks"></a>
 ## 🔧 Common Development Tasks
 
 ### Updating an Existing Policy
@@ -895,6 +962,7 @@ gitops: 'true'
 gitops-channel: gitops-1.22
 ```
 
+<a id="testing-and-validation"></a>
 ## 🧪 Testing and Validation
 
 ### Local Validation
@@ -924,11 +992,26 @@ KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
 | `TestPolicyNameLengths` | Fails a Policy name over 40 characters. With a 20-character policy namespace that reaches the 62-character limit on the replicated name, and the policy never arrives on the managed cluster. |
 | `TestVersionPins` | Fails a pinned version that disagrees with `versions.yaml`. Helm alone is pinned in four files, so this replaces a comment asking the next person to keep them identical |
 | `TestObjectTemplatesRaw_ParsesAsYAML` | Parses each resolved `object-templates-raw` block. The surrounding Policy can be valid YAML while the block inside it is not |
+| `TestScenarios` | Each directory under `tools/testdata/scenarios/` as a deployment of its own: a values file layered on `_example.yaml`, rendered through the top-level chart, every policy resolved against it, and the scenario's expected objects compared with the objects it would apply. See [Scenarios](#scenarios) |
 | Unit tests | Label contract buckets, declared-label extraction, config key conventions and collisions, synthetic ConfigMap generation, spoke resolution, strip-defaults, `object-templates-raw` YAML validity |
 
 Every policy chart is resolved against five cluster profiles: the primary hub plus one per
 `autoshift/values/clusters/_example-cluster-install-*.yaml` file. Dropping in a new variant file adds
 a profile with no test-code change.
+
+### Scenarios
+
+The example values give every label one value, so each policy is tested in one configuration. A
+label such as `quay-db-mode` has three, and before scenarios two of them never rendered.
+
+A scenario is a directory under `tools/testdata/scenarios/` holding input, a fake cluster and
+expected output: a `values.yaml` in the same shape as a file under `autoshift/values/`, optional
+`cluster/` objects for the policies to look up, and `expected/` objects the deployment must render,
+compared the way an ACM `musthave` compares. Adding one needs no Go. The format,
+with a worked example, is in [the scenarios README](https://github.com/auto-shift/autoshiftv2/blob/main/tools/testdata/scenarios/README.md).
+
+Add a scenario when a policy branches on a label or config value the example does not select, and
+put in `expected/` what the branch exists to produce, not only proof that it resolves.
 
 ### Empty policies
 
@@ -977,6 +1060,7 @@ oc get policies -A \
 oc get policyreports -A
 ```
 
+<a id="contributing"></a>
 ## 🤝 Contributing
 
 ### Contribution Workflow
@@ -1045,6 +1129,7 @@ oc get policyreports -A
 - [ ] No hard-coded values (use templates)
 - [ ] Add Labels to AutoShift Values files
 
+<a id="troubleshooting"></a>
 ## 🔍 Troubleshooting
 
 ### Common Issues and Solutions
@@ -1202,11 +1287,12 @@ oc describe operatorpolicy install-operator-acs -n $CLUSTER_NAME
 oc describe configurationpolicy managed-cluster-security-ns -n $CLUSTER_NAME
 ```
 
+<a id="additional-resources"></a>
 ## 📖 Additional Resources
 
 ### Documentation
 - `scripts/README.md`
-- [OpenShift GitOps Documentation](https://docs.openshift.com/container-platform/latest/cicd/gitops/understanding-openshift-gitops.html)
+- [OpenShift GitOps Documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/html/understanding_openshift_gitops/index)
 - [Red Hat Advanced Cluster Management Policy Framework](https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes/)
 
 ### Training

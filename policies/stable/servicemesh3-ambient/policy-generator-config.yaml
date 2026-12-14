@@ -3,14 +3,13 @@ kind: PolicyGenerator
 metadata:
   name: servicemesh3-ambient
 # Per-deployment scalars (${...}) are substituted by the repo-server CMP BEFORE `kustomize build`
-# runs. They live here and in placement.yaml — never in manifests/, whose hub templates contain
+# runs. They live here and in placement*.yaml — never in manifests/, whose hub templates contain
 # `$vars` that substitution would clobber.
 #
-# Pure-config policy: every manifest is a first-class ConfigurationPolicy, so they all pass through
-# unmodified as separate policy-templates under one Policy. Drop a new manifest into manifests/ and
-# it is picked up automatically (path is a directory / wildcard).
-placementBindingDefaults:
-  name: binding-policy-servicemesh3-ambient
+# Two policies in one directory:
+#   policy-servicemesh3-ambient          — core mesh (Istio, IstioCNI, ZTunnel, Kiali baseline, metrics)
+#   policy-servicemesh3-ambient-tracing  — Tempo/OTel stack, Istio+Kiali tracing patches
+# The tracing policy has its own placement requiring both ambient and tempo labels.
 policyDefaults:
   namespace: ${POLICY_NAMESPACE}
   remediationAction: ${REMEDIATION}
@@ -29,12 +28,19 @@ policyDefaults:
     placementPath: placement.yaml
 policies:
   - name: policy-servicemesh3-ambient
-    # Waits on the operator installs (servicemesh3/kiali/tempo/opentelemetry) and a storage check.
     dependencies:
       - name: policy-servicemesh3-operator-install
       - name: policy-kiali-operator-install
+      - name: policy-uwm-enable-test
+    manifests:
+      - path: manifests
+  - name: policy-servicemesh3-ambient-tracing
+    dependencies:
+      - name: policy-servicemesh3-ambient
       - name: policy-tempo-operator-install
       - name: policy-opentelemetry-operator-install
       - name: policy-storage-cluster-test
+    placement:
+      placementPath: placement-tracing.yaml
     manifests:
-      - path: manifests
+      - path: manifests-tracing
