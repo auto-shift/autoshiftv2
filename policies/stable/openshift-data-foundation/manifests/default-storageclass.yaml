@@ -3,8 +3,19 @@ object-templates-raw: |
   {{- /* Only touch what needs it: the intended default, and any other class that claims to be the
          default. Setting "false" on every class fights operators that own their classes and strip
          the annotation (ocs-operator on ocs-storagecluster-ceph-rgw): a write every few seconds
-         and a policy flapping Compliant/NonCompliant. */}}
+         and a policy flapping Compliant/NonCompliant.
+         The intended default must exist: without it, and with no other class marked default, the
+         policy would apply nothing and report Compliant with no default StorageClass set. */}}
   {{- $storageclasses := (lookup "storage.k8s.io/v1" "StorageClass" "" "").items }}
+  {{- $found := false }}
+  {{- range $sc := $storageclasses }}
+  {{- if eq $sc.metadata.name "{{hub $defaultSC hub}}" }}
+  {{- $found = true }}
+  {{- end }}
+  {{- end }}
+  {{- if not $found }}
+  {{- fail (printf "odf: StorageClass %s, set by the odf-default-storageclass label, does not exist on this cluster, so no default StorageClass is set" "{{hub $defaultSC hub}}") }}
+  {{- end }}
   {{- range $sc := $storageclasses }}
   {{- $isDefault := "" }}
   {{- if $sc.metadata.annotations }}
