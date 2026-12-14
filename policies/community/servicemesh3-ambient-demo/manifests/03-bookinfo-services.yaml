@@ -1,0 +1,65 @@
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: details
+        namespace: bookinfo-demo
+        labels:
+          app: details
+          service: details
+      spec:
+        ports:
+          - port: 9080
+            name: http
+        selector:
+          app: details
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: ratings
+        namespace: bookinfo-demo
+        labels:
+          app: ratings
+          service: ratings
+      spec:
+        ports:
+          - port: 9080
+            name: http
+        selector:
+          app: ratings
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: reviews
+        namespace: bookinfo-demo
+        labels:
+          app: reviews
+          service: reviews
+      spec:
+        ports:
+          - port: 9080
+            name: http
+        selector:
+          app: reviews
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: productpage
+        namespace: bookinfo-demo
+        labels:
+          app: productpage
+          service: productpage
+      spec:
+        ports:
+          - port: 9080
+            name: http
+        selector:
+          app: productpage

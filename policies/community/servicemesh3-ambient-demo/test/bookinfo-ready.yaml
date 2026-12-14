@@ -1,0 +1,121 @@
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: productpage-v1
+        namespace: bookinfo-demo
+      status:
+        availableReplicas: 1
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: details-v1
+        namespace: bookinfo-demo
+      status:
+        availableReplicas: 1
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ratings-v1
+        namespace: bookinfo-demo
+      status:
+        availableReplicas: 1
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: reviews-v1
+        namespace: bookinfo-demo
+      status:
+        availableReplicas: 1
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: reviews-v2
+        namespace: bookinfo-demo
+      status:
+        availableReplicas: 1
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: reviews-v3
+        namespace: bookinfo-demo
+      status:
+        availableReplicas: 1
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata:
+        name: bookinfo-waypoint
+        namespace: bookinfo-demo
+      status:
+        conditions:
+          - type: Programmed
+            status: "True"
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata:
+        name: bookinfo-ingress
+        namespace: bookinfo-demo
+      status:
+        conditions:
+          - type: Programmed
+            status: "True"
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      metadata:
+        name: productpage
+        namespace: bookinfo-demo
+      status:
+        parents:
+          - conditions:
+              - type: Accepted
+                status: "True"
+              - type: ResolvedRefs
+                status: "True"
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: route.openshift.io/v1
+      kind: Route
+      metadata:
+        name: bookinfo
+        namespace: bookinfo-demo
+      status:
+        ingress:
+          - conditions:
+              - type: Admitted
+                status: "True"
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: traffic-gen-ingress
+        namespace: bookinfo-demo
+      status:
+        availableReplicas: 1
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: traffic-gen-mesh-internal
+        namespace: bookinfo-demo
+      status:
+        availableReplicas: 1

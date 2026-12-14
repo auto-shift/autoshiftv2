@@ -1,0 +1,14 @@
+# The GatewayClass for OpenShift's own Gateway API controller. Creating it is what makes the cluster
+# ingress operator install OpenShift Service Mesh 3, and with it the Istio CRDs. The Connectivity
+# Link 1.5 operator will not start without them: kuadrant-operator exits with
+# `no matches for kind "EnvoyFilter" in version "networking.istio.io/v1alpha3"`, the CSV goes
+# Failed, and Kuadrant never exists. Nothing else in the Connectivity Link chain creates this
+# GatewayClass, so on a cluster that has none the policies wait on each other forever.
+# Other policies (mcp-gateway, for one) apply the same object; musthave merges, so they agree.
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: openshift-default
+spec:
+  controllerName: openshift.io/gateway-controller/v1
