@@ -1,0 +1,10 @@
+# ODF as the default StorageClass on a cluster whose existing default is gp3-csi. Guards that
+# policy-default-storageclass writes only the classes that need it: ocs-storagecluster-ceph-rbd
+# set to true, gp3-csi (currently marked default) set to false, and ocs-storagecluster-ceph-rgw,
+# which has no annotation and is owned by ocs-operator, left alone.
+clusters:
+  odf-default-sc:
+    labels:
+      odf: 'true'
+      odf-multi-cloud-gateway: 'standard'
+      odf-default-storageclass: 'ocs-storagecluster-ceph-rbd'

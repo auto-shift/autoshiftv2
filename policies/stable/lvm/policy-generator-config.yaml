@@ -37,6 +37,10 @@ policies:
   - name: policy-lvmcluster
     dependencies:
       - name: policy-lvm-operator-install
+    # The device-class guard calls fail on the managed cluster; strip the template dump so only its
+    # text is reported. A message without a fail passes through unchanged.
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
     manifests:
       - path: manifests/lvmcluster.yaml
   # 3) LVMCluster readiness gate — a test/ assertion, so ALWAYS inform (a status can only be observed).

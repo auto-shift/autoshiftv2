@@ -1,0 +1,23 @@
+# LVM Storage claiming one named disk per node through config.lvm.lvmCluster, next to another
+# default StorageClass. Guards the config-mode branch of policy-lvmcluster: the spec is passed
+# through verbatim, the label-driven vg1 device class is not rendered, and the readiness test checks
+# the configured device class rather than vg1.
+hubClusterSets:
+  hub:
+    labels:
+      lvm: 'true'
+    config:
+      lvm:
+        lvmCluster:
+          storage:
+            deviceClasses:
+              - name: local
+                default: false
+                fstype: xfs
+                deviceSelector:
+                  paths:
+                    - /dev/disk/by-path/pci-0000:04:00.0-nvme-1
+                thinPoolConfig:
+                  name: thin-pool-1
+                  sizePercent: 90
+                  overprovisionRatio: 10

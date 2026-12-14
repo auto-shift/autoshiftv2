@@ -9,7 +9,9 @@ never programs without this stack.
 
 | Policy | Mode | What it does |
 |---|---|---|
-| `policy-rhcl-operator-install` | enforce | The `rhcl-operator` subscription, in `openshift-operators` |
+| `policy-rhcl-gatewayclass` | enforce | The `openshift-default` GatewayClass, which brings in the Gateway API provider and the Istio CRDs. See [The GatewayClass comes first](#the-gatewayclass-comes-first) |
+| `policy-rhcl-gatewayclass-ready` | inform | The GatewayClass is `Accepted` and the `EnvoyFilter` CRD exists |
+| `policy-rhcl-operator-install` | enforce | The `rhcl-operator` subscription, in `openshift-operators`. Waits for `policy-rhcl-gatewayclass-ready` |
 | `policy-rhcl-kuadrant` | enforce | The `kuadrant-system` namespace, the `Kuadrant` and the cluster-wide `Authorino`. Waits for the Operator |
 | `policy-rhcl-ready` | inform | `Kuadrant` reports `Ready` |
 | `policy-rhcl-authorino-cert` | enforce | Annotates the Authorino Service so service-ca issues its serving certificate. Waits for `policy-rhcl-ready` |
@@ -49,6 +51,22 @@ The policies are the same for both versions, and install none of those Operators
 
 Do not manage or delete the `KuadrantControlPlane` named `default`. The Operator creates it, and
 deleting it cascade-deletes Authorino, Limitador, DNS and the MCP Gateway.
+
+## The GatewayClass comes first
+
+On OpenShift, the Gateway API provider for Connectivity Link is the cluster's own Gateway API
+controller. Creating a GatewayClass with `controllerName: openshift.io/gateway-controller/v1` is what
+makes the cluster ingress operator install OpenShift Service Mesh 3, and with it the Istio CRDs.
+
+The 1.5 Operator needs those CRDs to start. On a cluster with no such GatewayClass,
+`kuadrant-operator-controller-manager` exits at startup with
+`no matches for kind "EnvoyFilter" in version "networking.istio.io/v1alpha3"`, the CSV goes
+`Failed`, and `Kuadrant` never exists. A cluster where something else already created a
+GatewayClass, for example for a MaaS gateway, never shows this.
+
+`policy-rhcl-gatewayclass` creates `openshift-default` with no dependencies, and the Operator
+install waits until it is `Accepted` and the `EnvoyFilter` CRD exists. Other policies that apply
+the same GatewayClass, such as mcp-gateway, agree with it.
 
 ## The Kuadrant stack
 
@@ -173,6 +191,8 @@ oc-mirror brings all of them. Two things to cover in the mirror configuration:
 ## Verifying
 
 ```bash
+oc get gatewayclass openshift-default -o jsonpath='{.status.conditions[?(@.type=="Accepted")].status}{"\n"}'
+oc get crd envoyfilters.networking.istio.io
 oc get kuadrant kuadrant -n kuadrant-system -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
 oc get authorino authorino -n kuadrant-system -o jsonpath='{.spec.listener.tls.enabled}{"\n"}'
 oc get secret authorino-server-cert -n kuadrant-system
