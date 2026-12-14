@@ -1915,6 +1915,38 @@ hubClusterSets:
           ols:
             logLevel: INFO
       # =======================================================================
+      # PTP (DATA; the ENABLE flag is the ptp label) - policy: ptp
+      # =======================================================================
+      # operatorConfig is the PtpOperatorConfig/default spec (musthave: only the keys set here are
+      # enforced). Each ptpConfigs entry becomes a PtpConfig named after its key, spec verbatim.
+      # When phc2sys disciplines the system clock, turn chronyd off on those nodes (a MachineConfig);
+      # the two would fight over the clock. See policies/stable/ptp/README.md.
+      ptp:
+        operatorConfig:
+          daemonNodeSelector:
+            node-role.kubernetes.io/worker: ''
+        ptpConfigs:
+          ordinary-clock:
+            profile:
+              - name: ordinary-clock
+                interface: ens2f0
+                ptp4lOpts: '-2 -s'
+                phc2sysOpts: '-a -r -n 24'
+                ptpSchedulingPolicy: SCHED_FIFO
+                ptpSchedulingPriority: 10
+                ptp4lConf: |
+                  [global]
+                  domainNumber 24
+                  clockClass 255
+                  network_transport L2
+                  delay_mechanism E2E
+                  time_stamping hardware
+            recommend:
+              - profile: ordinary-clock
+                priority: 4
+                match:
+                  - nodeLabel: node-role.kubernetes.io/worker
+      # =======================================================================
       # Workload Partitioning (CPU isolation via PerformanceProfile)
       # =======================================================================
       # Simple mode. For full mode (a performanceProfile spec passed through), see
@@ -3544,3 +3576,13 @@ hubClusterSets:
       # Red Hat's 'hosted' mode is refused by the chart: it disables the policy add-on for that hub,
       # so the hub of hubs could no longer configure it.
       global-hub-deploy-mode: ''
+
+      # =======================================================================
+      # Ptp
+      # =======================================================================
+      ptp: 'false'
+      ptp-subscription-name: ptp-operator
+      ptp-channel: stable
+      ptp-source: redhat-operators
+      ptp-source-namespace: openshift-marketplace
+      ptp-version: ''
