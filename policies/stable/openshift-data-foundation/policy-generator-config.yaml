@@ -60,6 +60,10 @@ policies:
   #     dependency cannot be conditional, so the split is by placement, as with standalone mode.
   #     The manifest adds the Multus network selectors itself when odf-multus is 'true'.
   - name: policy-storage-cluster-multus
+    # The guard against moving a running StorageCluster onto Multus calls fail on the managed
+    # cluster; report only its text.
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
     dependencies:
       - name: policy-odf-operator-install
       - name: policy-storage-nodes-test

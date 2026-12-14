@@ -51,7 +51,10 @@ dedicated networks through Multus:
 ODF recommends starting with the public network alone. A separate cluster network pays off only on
 separate links: two networks sharing one NIC split the same bandwidth. The networks are chosen when
 the `StorageCluster` is created, and ODF does not support moving a running cluster onto Multus or
-between networks, so decide before the first install.
+between networks, so decide before the first install. The policy enforces this: if `odf-multus` is
+set to `'true'` on a cluster whose `StorageCluster` already exists without Multus,
+`policy-storage-cluster-multus` goes NonCompliant with a message saying so, and leaves the
+`StorageCluster` unchanged.
 
 ### What the policies do
 
@@ -174,7 +177,7 @@ Apply the shim before ODF: the policies do not wait for nmstate.
 - **The whereabouts reconciler.** OpenShift does not deploy it for NADs created from YAML, and
   without it addresses from deleted pods are never released. Add the `whereabouts-shim` network to
   the cluster Network operator, as described in the OpenShift
-  [secondary networks](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/multiple_networks/secondary-networks)
+  [secondary networks](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/multiple_networks/secondary-networks)
   documentation.
 - **Validate the networks.** ODF ships a Multus validation tool, meant to run after the NADs exist
   and before the `StorageCluster` does. The policies create the `StorageCluster` as soon as the

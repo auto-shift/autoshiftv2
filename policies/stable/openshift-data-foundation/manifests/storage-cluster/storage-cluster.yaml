@@ -6,6 +6,10 @@
 # config.odf.networks is ignored, so the StorageCluster never points at NADs nobody created. With
 # the passthrough, only what its spec.network leaves unset or empty is filled in (provider,
 # selectors, addressRanges): a value the user writes always wins.
+#
+# ODF supports Multus only from creation. Neither the CRD nor a webhook stops spec.network.provider
+# changing on a running StorageCluster, so with the label set, a live StorageCluster that is not
+# already on Multus fails the policy instead of being patched onto it.
 object-templates-raw: |
   {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
   {{hub- $config := (index ($cm.data | default dict) "config" | default "" | fromYaml | default dict) hub}}
@@ -37,6 +41,12 @@ object-templates-raw: |
   {{hub- $_ := (set $scNet "addressRanges" $ranges) hub}}
   {{hub- end hub}}
   {{hub- $_ := (set $storageCluster "network" $scNet) hub}}
+  {{hub- end hub}}
+  {{hub- if $selectors hub}}
+  {{- $live := (lookup "ocs.openshift.io/v1" "StorageCluster" "openshift-storage" "ocs-storagecluster") | default dict }}
+  {{- if and $live (ne (dig "spec" "network" "provider" "" $live) "multus") }}
+  {{- fail "odf: odf-multus is 'true', but StorageCluster openshift-storage/ocs-storagecluster already exists without Multus. ODF does not support moving a running cluster onto Multus networks, so the policy will not change it. Set odf-multus back to 'false' for this cluster, or rebuild ODF with Multus from the start." }}
+  {{- end }}
   {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
