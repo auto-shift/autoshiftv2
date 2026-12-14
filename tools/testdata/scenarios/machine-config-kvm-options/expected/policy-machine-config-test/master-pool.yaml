@@ -1,0 +1,11 @@
+# The pool the MachineConfig lands in must finish rolling it out and not be Degraded.
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfigPool
+metadata:
+  name: master
+status:
+  conditions:
+    - type: Updated
+      status: 'True'
+    - type: Degraded
+      status: 'False'

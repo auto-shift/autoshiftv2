@@ -39,3 +39,11 @@ policies:
     pruneObjectBehavior: None
     manifests:
       - path: manifests/machine-config.yaml
+  # Readiness gate: each pool a configured MachineConfig lands in is Updated and not Degraded. A
+  # test/ assertion, so ALWAYS inform.
+  - name: policy-machine-config-test
+    remediationAction: inform
+    dependencies:
+      - name: policy-machine-config
+    manifests:
+      - path: test/machine-config-pools-ready.yaml

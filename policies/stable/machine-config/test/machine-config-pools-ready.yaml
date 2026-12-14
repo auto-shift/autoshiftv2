@@ -1,0 +1,38 @@
+# Readiness gate for policy-machine-config: each MachineConfigPool a configured MachineConfig lands
+# in has finished rolling it out (Updated) and is not Degraded, so a MachineConfig that breaks a
+# pool shows up as a NonCompliant policy instead of only in `oc get mcp`. Each configured Tuned
+# must exist. While a pool rolls out this is NonCompliant; it settles when the last node is done.
+# Inform only.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "machine-config: ConfigMap %s/%s.rendered-config has no config key" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $mc := (index ($raw | fromYaml | default dict) "machine-config" | default dict) hub}}
+  {{hub- $roles := list hub}}
+  {{hub- range $name, $m := (index $mc "machineConfigs" | default dict) hub}}
+  {{hub- $roles = (append $roles (index ($m | default dict) "role" | default "")) hub}}
+  {{hub- end hub}}
+  {{hub- range $role := ($roles | uniq | compact) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: machineconfiguration.openshift.io/v1
+      kind: MachineConfigPool
+      metadata:
+        name: {{hub $role hub}}
+      status:
+        conditions:
+          - type: Updated
+            status: 'True'
+          - type: Degraded
+            status: 'False'
+  {{hub- end hub}}
+  {{hub- range $name, $t := (index $mc "tuned" | default dict) hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: tuned.openshift.io/v1
+      kind: Tuned
+      metadata:
+        name: {{hub $name hub}}
+        namespace: openshift-cluster-node-tuning-operator
+  {{hub- end hub}}

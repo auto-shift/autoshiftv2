@@ -7,14 +7,35 @@
 # Both are mustonlyhave, so the objects match the values exactly. A MachineConfig change rolls the
 # pool's nodes (MCO drains and reboots them one at a time). pruneObjectBehavior is None: removing an
 # entry from the values leaves the object in place; delete it by hand when you mean to.
+#
+# The policy was asked for by the machine-config label, so a missing config.machine-config, or one
+# with neither machineConfigs nor tuned, fails rather than reporting Compliant with nothing applied.
+# Names another controller owns are refused: under mustonlyhave, ACM and that controller would
+# rewrite each other, and every rewrite of a MachineConfig renders a new config and reboots the pool.
 object-templates-raw: |
-  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
-  {{hub- $mc := (index $cfg "machine-config" | default dict) hub}}
-  {{hub- range $name, $m := (index $mc "machineConfigs" | default dict) hub}}
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "machine-config: ConfigMap %s/%s.rendered-config has no config key" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $mc := (index ($raw | fromYaml | default dict) "machine-config") hub}}
+  {{hub- $machineConfigs := (index ($mc | default dict) "machineConfigs" | default dict) hub}}
+  {{hub- $tuned := (index ($mc | default dict) "tuned" | default dict) hub}}
+  {{hub- if not (or $machineConfigs $tuned) hub}}
+  {{hub- fail (printf "machine-config: the machine-config label is set on %s, but config.machine-config has neither machineConfigs nor tuned" .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $reservedMC := "^(rendered-|00-|01-|50-nto-|50-performance-)|-generated-|^99-.*-(ssh|fips)$" hub}}
+  {{hub- range $name, $m := $machineConfigs hub}}
+  {{hub- if regexMatch $reservedMC $name hub}}
+  {{hub- fail (printf "machine-config: machineConfigs.%s matches a name the Machine Config Operator, the installer or the Node Tuning Operator owns; use 99-<pool>-autoshift-<name>" $name) hub}}
+  {{hub- end hub}}
   {{hub- $role := (index ($m | default dict) "role" | default "") hub}}
   {{hub- $spec := (index ($m | default dict) "spec" | default dict) hub}}
-  {{hub- if not $role hub}}{{hub fail (printf "machine-config: machineConfigs.%s needs a role (the MachineConfigPool, e.g. master or worker)" $name) hub}}{{hub- end hub}}
-  {{hub- if not $spec hub}}{{hub fail (printf "machine-config: machineConfigs.%s needs a spec" $name) hub}}{{hub- end hub}}
+  {{hub- if not $role hub}}
+  {{hub- fail (printf "machine-config: machineConfigs.%s needs a role (the MachineConfigPool, e.g. master or worker)" $name) hub}}
+  {{hub- end hub}}
+  {{hub- if not $spec hub}}
+  {{hub- fail (printf "machine-config: machineConfigs.%s needs a spec" $name) hub}}
+  {{hub- end hub}}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: machineconfiguration.openshift.io/v1
@@ -26,10 +47,14 @@ object-templates-raw: |
       spec:
         {{hub $spec | toYaml | autoindent hub}}
   {{hub- end hub}}
-  {{hub- range $name, $t := (index $mc "tuned" | default dict) hub}}
-  {{hub- if or (eq $name "default") (eq $name "rendered") hub}}{{hub fail (printf "machine-config: tuned.%s is owned by the Node Tuning Operator; pick another name" $name) hub}}{{hub- end hub}}
+  {{hub- range $name, $t := $tuned hub}}
+  {{hub- if or (eq $name "default") (eq $name "rendered") (hasPrefix "openshift-node-performance-" $name) hub}}
+  {{hub- fail (printf "machine-config: tuned.%s is owned by the Node Tuning Operator or a PerformanceProfile; pick another name" $name) hub}}
+  {{hub- end hub}}
   {{hub- $spec := (index ($t | default dict) "spec" | default dict) hub}}
-  {{hub- if not $spec hub}}{{hub fail (printf "machine-config: tuned.%s needs a spec (profile, recommend)" $name) hub}}{{hub- end hub}}
+  {{hub- if not $spec hub}}
+  {{hub- fail (printf "machine-config: tuned.%s needs a spec (profile, recommend)" $name) hub}}
+  {{hub- end hub}}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: tuned.openshift.io/v1
