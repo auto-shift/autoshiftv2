@@ -1163,8 +1163,8 @@ hubClusterSets:
           # Empty discovers every MachineConfigPool at evaluation time. A KubeletConfig selects a
           # pool by its own label, so naming only master and worker would skip infra, storage or
           # any custom pool. List pools explicitly only to deliberately exclude one.
-          # master is omitted when master-nodes is enabled and
-          # config.masterNodes.evictionHard.memoryAvailable is set: that policy writes the pool.
+          # master is omitted and autoshift-eviction-master is deleted when master-nodes is
+          # enabled and config.masterNodes.evictionHard.memoryAvailable is set.
           pools: []
           # Applied to every pool. The defaults are the values the profile checks for.
           evictionHard:
@@ -1962,7 +1962,8 @@ hubClusterSets:
           memory: '1536Mi'
           cpu: '500m'
         # Rendered with the disk thresholds, not as a one-key map. policy-kubelet-eviction
-        # skips the master pool while master-nodes is enabled, so this is the only writer.
+        # stops asserting master and deletes autoshift-eviction-master while master-nodes
+        # is enabled, so this is the only writer.
         evictionHard:
           memoryAvailable: '500Mi'
       # PTP (DATA; the ENABLE flag is the ptp label) - policy: ptp

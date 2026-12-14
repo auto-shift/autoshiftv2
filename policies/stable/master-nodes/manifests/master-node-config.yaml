@@ -37,8 +37,8 @@ object-templates-raw: |
   {{hub- end hub}}
   {{- /* evictionHard replaces the kubelet default set rather than merging into it, so
          memory.available is written with the disk thresholds policy-kubelet-eviction uses.
-         That policy skips the master pool when this value is set and master-nodes is
-         enabled, so the pool has one writer. */}}
+         That policy stops asserting master and deletes autoshift-eviction-master when this
+         value is set and master-nodes is enabled, so the pool has one writer. */}}
   {{hub- if not (empty $evictMem) hub}}
   {{hub- $_ := set $kubelet "evictionHard" (dict "imagefs.available" "15%" "imagefs.inodesFree" "5%" "memory.available" $evictMem "nodefs.available" "10%" "nodefs.inodesFree" "5%") hub}}
   {{hub- end hub}}

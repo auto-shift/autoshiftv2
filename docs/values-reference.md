@@ -738,7 +738,7 @@ Every field is optional. Set only the settings you want the policy to enforce. W
 
 `autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. Leave `systemReserved` and `kubeReserved` unset on a cluster that sets it.
 
-`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` skips the master pool while `master-nodes` is enabled and this field is set, so the pool has one writer. Leave the field unset to keep that policy, including `overrides.master`, as the writer.
+`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the master pool while `master-nodes` is enabled and this field is set, and deletes `autoshift-eviction-master` with `mustnothave`, so the pool has one writer. Leave the field unset to keep that policy, including `overrides.master`, as the writer.
 
 ### Workload partitioning
 

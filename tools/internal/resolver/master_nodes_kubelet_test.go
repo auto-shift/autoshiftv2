@@ -1,3 +1,5 @@
+//go:build integration
+
 package resolver
 
 import (
@@ -11,7 +13,7 @@ import (
 
 // TestMasterNodesKubeletPlacement checks two runtime facts the render suite does not:
 // autoSizingReserved is a KubeletConfig spec field, and evictionHard on the master pool
-// keeps the disk thresholds with a single writer.
+// keeps the disk thresholds with a single writer (including deleting autoshift-eviction-master).
 func TestMasterNodesKubeletPlacement(t *testing.T) {
 	root := repoRoot(t)
 	valuesDir := filepath.Join(root, "autoshift", "values")
@@ -89,18 +91,24 @@ func TestMasterNodesKubeletPlacement(t *testing.T) {
 	disabled.ManagedClusterLabels = copyLabels(ctx.ManagedClusterLabels)
 	disabled.ManagedClusterLabels["autoshift.io/master-nodes"] = "false"
 	shared := resolveBoth(t, hubR, spokeR, evictRaw, disabled)
-	if !hasKubeletConfig(shared, "autoshift-eviction-master") {
+	if !hasKubeletTemplate(shared, "autoshift-eviction-master", "musthave") {
 		t.Fatal("kubelet-eviction dropped master while master-nodes is disabled")
+	}
+	if hasKubeletTemplate(shared, "autoshift-eviction-master", "mustnothave") {
+		t.Fatal("kubelet-eviction deletes master while master-nodes is disabled")
 	}
 
 	owned := ctx
 	owned.ManagedClusterLabels = copyLabels(ctx.ManagedClusterLabels)
 	owned.ManagedClusterLabels["autoshift.io/master-nodes"] = "true"
 	sole := resolveBoth(t, hubR, spokeR, evictRaw, owned)
-	if hasKubeletConfig(sole, "autoshift-eviction-master") {
+	if hasKubeletTemplate(sole, "autoshift-eviction-master", "musthave") {
 		t.Fatal("kubelet-eviction still writes master while master-nodes owns evictionHard")
 	}
-	if !hasKubeletConfig(sole, "autoshift-eviction-worker") {
+	if !hasKubeletTemplate(sole, "autoshift-eviction-master", "mustnothave") {
+		t.Fatal("kubelet-eviction did not delete autoshift-eviction-master on ownership transfer")
+	}
+	if !hasKubeletTemplate(sole, "autoshift-eviction-worker", "musthave") {
 		t.Fatal("kubelet-eviction dropped a pool other than master")
 	}
 }
@@ -136,7 +144,7 @@ func kubeletSpec(t *testing.T, resolved, name string) map[string]any {
 	return nil
 }
 
-func hasKubeletConfig(resolved, name string) bool {
+func hasKubeletTemplate(resolved, name, complianceType string) bool {
 	dec := yaml.NewDecoder(strings.NewReader(resolved))
 	for {
 		var doc map[string]any
@@ -160,7 +168,10 @@ func hasKubeletConfig(resolved, name string) bool {
 			for _, item := range items {
 				obj, _ := item["objectDefinition"].(map[string]any)
 				meta, _ := obj["metadata"].(map[string]any)
-				if meta["name"] == name {
+				if meta["name"] != name {
+					continue
+				}
+				if item["complianceType"] == complianceType {
 					return true
 				}
 			}
