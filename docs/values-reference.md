@@ -751,22 +751,28 @@ change. Complete the transfer by hand after GitOps has applied the new config:
    the target cluster.
 2. Confirm `KubeletConfig/master-node-config` exists and carries `spec.kubeletConfig.evictionHard`
    with the disk thresholds and that memory value.
-3. Delete the previous writer on the spoke:
+3. Wait until the rendered `policy-kubelet-eviction` no longer contains a `musthave` template for
+   `autoshift-eviction-master`. Do not delete while that assertion is still present, or the policy
+   recreates the object on the next reconcile.
+4. Delete the previous writer on the spoke:
 
    ```bash
    oc delete kubeletconfig.machineconfiguration.openshift.io autoshift-eviction-master
    ```
 
-4. Verify a single writer for the master pool:
+5. After the next `policy-kubelet-eviction` reconciliation, confirm `autoshift-eviction-master` is
+   still absent (`NotFound`).
+6. Inspect every `KubeletConfig` pool selector, so any additional writer for the master pool shows
+   up. Do not filter to expected names:
 
    ```bash
    oc get kubeletconfig.machineconfiguration.openshift.io \
-     -o custom-columns=NAME:.metadata.name,POOL:.spec.machineConfigPoolSelector.matchLabels \
-     | grep -E 'master-node-config|autoshift-eviction-master|NAME'
+     -o custom-columns=NAME:.metadata.name,POOL:.spec.machineConfigPoolSelector.matchLabels
    ```
 
-   Expect `master-node-config` only. `autoshift-eviction-master` must be gone. Changing a
-   `KubeletConfig` rolls the master pool.
+   Expect only `master-node-config` to carry
+   `pools.operator.machineconfiguration.openshift.io/master`. Changing a `KubeletConfig` rolls the
+   master pool.
 
 ### Workload partitioning
 
