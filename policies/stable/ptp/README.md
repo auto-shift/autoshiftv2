@@ -64,11 +64,12 @@ config:
               - nodeLabel: node-role.kubernetes.io/worker
 ```
 
-- A `ptpConfigs` entry without a `profile` list fails the policy with a message naming the entry.
+- A `ptpConfigs` entry without `profile` and `recommend` lists, or with a `recommend` entry that has
+  no `priority` or `profile`, fails the policy with a message naming the entry.
 - Profiles follow the OpenShift PTP documentation: ordinary clock, boundary clock (one interface
   section per port, `masterOnly 0/1`), grandmaster (`ts2phc` with a GNSS receiver), and so on.
-  Use `delay_mechanism P2P` where the network uses peer delay, as IEC 61850 / IEC 61588 power
-  profile networks usually do.
+  Use `delay_mechanism P2P` where the network uses peer delay, as IEC/IEEE 61850-9-3 power profile
+  networks usually do.
 - A NIC used for PTP should not also be a bridge port, bond member or VM attachment. Frames meant
   for `ptp4l` can be delivered to the guest instead.
 

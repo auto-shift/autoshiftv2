@@ -3,7 +3,8 @@
 #                   through and applied musthave: the operator creates the object and fills in
 #                   defaults, so only the keys you set are enforced.
 #   ptpConfigs      One PtpConfig per entry, named after its key, spec passed through verbatim
-#                   (profile, recommend). mustonlyhave, so the PtpConfig matches the values exactly.
+#                   (profile, recommend; both required, and each recommend entry needs priority and
+#                   profile). mustonlyhave, so the PtpConfig matches the values exactly.
 object-templates-raw: |
   {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $ptp := (index $cfg "ptp" | default dict) hub}}
@@ -21,7 +22,14 @@ object-templates-raw: |
         {{hub $opCfg | toYaml | autoindent hub}}
   {{hub- end hub}}
   {{hub- range $name, $spec := $ptpConfigs hub}}
-  {{hub- if not (index ($spec | default dict) "profile") hub}}{{hub fail (printf "ptp: config.ptp.ptpConfigs.%s needs a profile list" $name) hub}}{{hub- end hub}}
+  {{hub- if not (and (index ($spec | default dict) "profile") (index ($spec | default dict) "recommend")) hub}}
+  {{hub- fail (printf "ptp: config.ptp.ptpConfigs.%s needs profile and recommend lists" $name) hub}}
+  {{hub- end hub}}
+  {{hub- range $i, $rec := (index $spec "recommend") hub}}
+  {{hub- if not (and (hasKey ($rec | default dict) "priority") (index ($rec | default dict) "profile")) hub}}
+  {{hub- fail (printf "ptp: config.ptp.ptpConfigs.%s.recommend[%d] needs priority and profile" $name $i) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: ptp.openshift.io/v1
