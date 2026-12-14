@@ -50,11 +50,13 @@ object-templates-raw: |
   {{- if $transitMountCfg }}
   {{-   $transitMount = (trimSuffix "/" $transitMountCfg) }}
   {{- end }}
-  {{- if not (regexMatch "^[A-Za-z0-9_.-]+$" $transitKey) }}
-  {{-   fail (printf "config.vault.transit.key %q is not a valid transit key name (letters, digits, '.', '_', '-')" $transitKey) }}
+  {{- /* A "." or ".." segment passes the character check, but Vault resolves it in a request path
+     and keeps it in an ACL path, so the token policy would never match. */ -}}
+  {{- if or (not (regexMatch "^[A-Za-z0-9_.-]+$" $transitKey)) (regexMatch "^[.][.]?$" $transitKey) }}
+  {{-   fail (printf "config.vault.transit.key %q is not a valid transit key name (letters, digits, '.', '_', '-', and not . or ..)" $transitKey) }}
   {{- end }}
-  {{- if not (regexMatch "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" $transitMount) }}
-  {{-   fail (printf "config.vault.transit.mount %q is not a valid mount path (letters, digits, '.', '_', '-', '/')" $transitMount) }}
+  {{- if or (not (regexMatch "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" $transitMount)) (regexMatch "(^|/)[.][.]?(/|$)" $transitMount) }}
+  {{-   fail (printf "config.vault.transit.mount %q is not a valid mount path (letters, digits, '.', '_', '-', '/', and no . or .. segment)" $transitMount) }}
   {{- end }}
   {{- if eq $transitMount "vault-recovery" }}
   {{-   fail "config.vault.transit.mount cannot be vault-recovery, the provider's recovery KV mount" }}
