@@ -204,7 +204,7 @@ Use one template entry per agent configuration you need on the cluster. Agent fl
 | `secretsMode` | `copy` (default) copies FAR-shaped Secrets (`--username` / `--password`) from a source namespace; `external` expects those same keys already in `openshift-workload-availability`; `eso` has `policy-far-eso-secrets` emit ExternalSecrets from `config.far.secrets` (default store `hub-bootstrap-bmc`) |
 | `secretStoreRef` | Default `secretStoreRef` for `secretsMode: eso` (`name` / `kind`). Per-entry `storeRef` overrides it. Default name is `hub-bootstrap-bmc` (must match an `eso.hubBootstrap.additionalReadStores[].name`) |
 | `secrets` | ExternalSecret entries for `secretsMode: eso`. Always land in `openshift-workload-availability`. Same entry shape as `config.eso.secrets` (`name`, optional `data` / `dataFrom`, `refreshInterval`, `target`) |
-| `trustClusterCA` | When `true`, creates ConfigMap `far-trusted-ca` with `config.openshift.io/inject-trusted-cabundle: "true"` and sets `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` on the FAR Subscription to `/etc/far-ca/ca-bundle.crt` (volume mount is always declared with `optional: true`). Requires the BMC issuing CA (or verified BMC public certificate) to already be in the cluster trust store (`Proxy/cluster` `spec.trustedCA`). Leave `--ssl-insecure` unset on templates. Default `false` |
+| `trustClusterCA` | When `true`, creates ConfigMap `far-trusted-ca` with `config.openshift.io/inject-trusted-cabundle: "true"` and sets `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` on the FAR Subscription to `/etc/far-ca/ca-bundle.crt` (volume mount is always declared with `optional: true`). Requires the BMC issuing CA (or verified BMC public certificate) to already be in the cluster truststore (`Proxy/cluster` `spec.trustedCA`). Leave `--ssl-insecure` unset on templates. Default `false` |
 | `agent` | Fence agent binary name (default `fence_redfish`) |
 | `sharedparameters` | Cluster-wide agent flags |
 | `nodeparameters` | Per-node agent flags; nested maps use Kubernetes `Node` names as keys |
@@ -247,7 +247,7 @@ templates:
 ### 3. Optional: trust BMC TLS without `--ssl-insecure`
 
 Redfish agents verify the BMC server certificate. When the BMC uses a private issuing CA (or a
-self-signed certificate), add that CA PEM to the cluster trust store, then enable
+self-signed certificate), add that CA PEM to the cluster truststore, then enable
 `config.far.trustClusterCA`.
 
 1. Put the BMC issuing CA (public certificate only, never a private key) into the cluster
