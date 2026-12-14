@@ -61,9 +61,9 @@ below the volume size so that compaction always has room.
 - Changing a `volumeClaimTemplate` recreates the Prometheus and Alertmanager pods. History held on
   `emptyDir` is lost at that point. A volume cannot shrink later.
 
-Do not place this together with the `infra-nodes` policy's monitoring placement
-(`cluster-infra-monitoring`), which asserts the whole `config.yaml`. Put the infra `nodeSelector`
-and `tolerations` in this fragment instead.
+This coexists with the `infra-nodes` policy, which merges each component's infra `nodeSelector`
+and `tolerations` into the same `config.yaml` the same way. Leave those keys out of this fragment
+when `infra-nodes` is set: if both set the same key, the two policies overwrite each other.
 
 ## Placement
 

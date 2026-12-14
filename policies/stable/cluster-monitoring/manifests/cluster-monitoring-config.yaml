@@ -26,8 +26,8 @@
 # the comparison re-reads on every evaluation. The merge cannot set a key to false, 0 or an empty
 # string over an existing value: remove such a key from the ConfigMap by hand.
 #
-# Conflicts with the infra-nodes policy's cluster-infra-monitoring, which asserts the whole
-# config.yaml: do not place both on one cluster. Put infra placement in this fragment instead.
+# The infra-nodes policy's cluster-infra-monitoring merges its nodeSelector and tolerations the same
+# way, so the two coexist: each keeps the other's keys, including inside the same component.
 #
 # config.clusterMonitoring is required: a placed policy without it fails loudly rather than
 # reporting Compliant with nothing applied.

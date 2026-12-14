@@ -1,0 +1,17 @@
+# cluster-monitoring adds the rest of its fragment (from _example.yaml) and keeps enableUserWorkload.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-monitoring-config
+  namespace: openshift-monitoring
+data:
+  config.yaml:
+    enableUserWorkload: true
+    prometheusK8s:
+      retentionSize: 85GB
+    alertmanagerMain:
+      volumeClaimTemplate:
+        spec:
+          resources:
+            requests:
+              storage: 10Gi

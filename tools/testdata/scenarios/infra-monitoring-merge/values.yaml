@@ -1,0 +1,10 @@
+# Infra nodes and persistent platform monitoring storage on one cluster: infra-nodes places the
+# monitoring components on the infra nodes, and cluster-monitoring gives Prometheus a PVC. Both
+# write openshift-monitoring/cluster-monitoring-config. Guards that each merges into the live
+# document and keeps the other's keys, and user-workload-monitoring's enableUserWorkload, instead of
+# asserting a whole config.yaml and fighting.
+clusters:
+  infra-cmon:
+    labels:
+      infra-nodes: '3'
+      cluster-monitoring: 'true'
