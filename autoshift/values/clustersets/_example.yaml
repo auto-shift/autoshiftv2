@@ -801,6 +801,8 @@ hubClusterSets:
           # Empty discovers every MachineConfigPool at evaluation time. A KubeletConfig selects a
           # pool by its own label, so naming only master and worker would skip infra, storage or
           # any custom pool. List pools explicitly only to deliberately exclude one.
+          # master is omitted when master-nodes is enabled and
+          # config.masterNodes.evictionHard.memoryAvailable is set: that policy writes the pool.
           pools: []
           # Applied to every pool. The defaults are the values the profile checks for.
           evictionHard:
@@ -1400,8 +1402,9 @@ hubClusterSets:
       # Every field is optional; omit any you do not want the policy to set.
       # Only declare keys you intend to enforce: clusterset + cluster config deep-merge,
       # so a reserved value here is applied even when a cluster only sets maxPods.
-      # autoSizingReserved lives on clusters/_example.yaml (and the aws cluster-install
-      # example for suite coverage). Do not set it here with systemReserved/kubeReserved.
+      # autoSizingReserved is spec.autoSizingReserved, not a kubeletConfig key. It lives on
+      # clusters/_example.yaml (and the aws cluster-install example for suite coverage).
+      # Do not set it here with systemReserved/kubeReserved.
       # =======================================================================
       masterNodes:
         maxPods: 250
@@ -1411,6 +1414,8 @@ hubClusterSets:
         kubeReserved:
           memory: '1536Mi'
           cpu: '500m'
+        # Rendered with the disk thresholds, not as a one-key map. policy-kubelet-eviction
+        # skips the master pool while master-nodes is enabled, so this is the only writer.
         evictionHard:
           memoryAvailable: '500Mi'
       # =======================================================================

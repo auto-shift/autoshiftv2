@@ -12,9 +12,6 @@ object-templates-raw: |
     {{ fail "master-nodes is enabled but config.masterNodes has no settings. Set at least one of maxPods, systemReserved.memory, systemReserved.cpu, kubeReserved.memory, kubeReserved.cpu, evictionHard.memoryAvailable, or autoSizingReserved: true." }}
   {{hub- end hub}}
   {{hub- $kubelet := dict hub}}
-  {{hub- if $autoSizingReserved hub}}
-  {{hub- $_ := set $kubelet "autoSizingReserved" true hub}}
-  {{hub- end hub}}
   {{hub- if not (empty $maxPods) hub}}
   {{hub- $_ := set $kubelet "maxPods" (int $maxPods) hub}}
   {{hub- end hub}}
@@ -38,8 +35,12 @@ object-templates-raw: |
   {{hub- if not (empty $kubeReserved) hub}}
   {{hub- $_ := set $kubelet "kubeReserved" $kubeReserved hub}}
   {{hub- end hub}}
+  {{- /* evictionHard replaces the kubelet default set rather than merging into it, so
+         memory.available is written with the disk thresholds policy-kubelet-eviction uses.
+         That policy skips the master pool when this value is set and master-nodes is
+         enabled, so the pool has one writer. */}}
   {{hub- if not (empty $evictMem) hub}}
-  {{hub- $_ := set $kubelet "evictionHard" (dict "memory.available" $evictMem) hub}}
+  {{hub- $_ := set $kubelet "evictionHard" (dict "imagefs.available" "15%" "imagefs.inodesFree" "5%" "memory.available" $evictMem "nodefs.available" "10%" "nodefs.inodesFree" "5%") hub}}
   {{hub- end hub}}
   {{- $cores := 0 }}
   {{- range (lookup "v1" "Node" "" "").items }}
@@ -50,8 +51,17 @@ object-templates-raw: |
     {{- end }}
   {{- end }}
   {{- $kubelet := ({{hub $kubelet | toRawJson | quote hub}} | fromJson) }}
+  {{- $autoSizingReserved := ({{hub $autoSizingReserved | toRawJson | quote hub}} | fromJson) }}
   {{- if and (hasKey $kubelet "maxPods") (gt $cores 0) }}
   {{- $_ := set $kubelet "podsPerCore" (add 1 (div (index $kubelet "maxPods" | int) $cores)) }}
+  {{- end }}
+  {{- /* autoSizingReserved is a spec field. It is not part of kubeletConfig. */}}
+  {{- $spec := dict "machineConfigPoolSelector" (dict "matchLabels" (dict "pools.operator.machineconfiguration.openshift.io/master" "")) }}
+  {{- if $autoSizingReserved }}
+  {{- $_ := set $spec "autoSizingReserved" true }}
+  {{- end }}
+  {{- if not (empty $kubelet) }}
+  {{- $_ := set $spec "kubeletConfig" $kubelet }}
   {{- end }}
   - complianceType: mustonlyhave
     objectDefinition:
@@ -59,8 +69,4 @@ object-templates-raw: |
       kind: KubeletConfig
       metadata:
         name: master-node-config
-      spec:
-        machineConfigPoolSelector:
-          matchLabels:
-            pools.operator.machineconfiguration.openshift.io/master: ""
-        kubeletConfig: {{ $kubelet | toRawJson }}
+      spec: {{ $spec | toRawJson }}

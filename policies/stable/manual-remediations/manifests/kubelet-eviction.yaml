@@ -8,9 +8,11 @@
 # a pool whose disks or workload differ (storage, or a future accelerator pool) can move one
 # threshold without restating the rest. Any pool name works: nothing here is a fixed list of roles.
 #
-# This is the only policy that sets evictionHard. The <role>-nodes policies deliberately leave it
-# alone, because the field replaces the kubelet default set rather than merging into it, so two
-# writers on one pool produce two MachineConfigs and name ordering picks the winner.
+# worker-nodes and infra-nodes never set evictionHard. master-nodes sets it for the master pool
+# only when config.masterNodes.evictionHard.memoryAvailable is set, with the disk defaults below
+# and that memory value. This policy then skips master, so the pool has one writer. The field
+# replaces the kubelet default set rather than merging into it, so two writers on one pool produce
+# two MachineConfigs and name ordering picks the winner.
 #
 # pools defaults to every MachineConfigPool on the cluster, discovered at evaluation time, because a
 # KubeletConfig selects the pool by its own label: naming only master and worker would silently skip
@@ -24,6 +26,8 @@ object-templates-raw: |
   {{hub- $cfg := ((dig "data" "config" "" $cm) | fromYaml | default dict) hub}}
   {{hub- $ke := (dig "manualRemediations" "kubeletEviction" dict $cfg) hub}}
   {{hub- $hard := (dig "evictionHard" (dict "imagefs.available" "15%" "imagefs.inodesFree" "5%" "memory.available" "100Mi" "nodefs.available" "10%" "nodefs.inodesFree" "5%") $ke) hub}}
+  {{hub- $masterEvict := dig "masterNodes" "evictionHard" "memoryAvailable" "" $cfg hub}}
+  {{hub- $skipMaster := and (eq (index .ManagedClusterLabels "autoshift.io/master-nodes" | default "") "true") (not (empty $masterEvict)) hub}}
   {{- $spoke := `
   pools:
     {{hub (dig "pools" (list) $ke) | toYaml | autoindent hub}}
@@ -31,6 +35,7 @@ object-templates-raw: |
     {{hub $hard | toYaml | autoindent hub}}
   overrides:
     {{hub (dig "overrides" dict $ke) | toYaml | autoindent hub}}
+  skipMaster: {{hub $skipMaster hub}}
   ` | fromYaml }}
   {{- $names := (dig "pools" (list) $spoke) }}
   {{- $hard := (dig "hard" dict $spoke) }}
@@ -39,6 +44,16 @@ object-templates-raw: |
   {{- range $mcp := (dig "items" (list) ((lookup "machineconfiguration.openshift.io/v1" "MachineConfigPool" "" "") | default dict)) }}
   {{- $names = append $names $mcp.metadata.name }}
   {{- end }}
+  {{- end }}
+  {{- /* master-nodes owns evictionHard on master when memoryAvailable is set. */}}
+  {{- if (dig "skipMaster" false $spoke) }}
+  {{- $kept := (list) }}
+  {{- range $pool := $names }}
+  {{- if ne $pool "master" }}
+  {{- $kept = append $kept $pool }}
+  {{- end }}
+  {{- end }}
+  {{- $names = $kept }}
   {{- end }}
   {{- range $pool := $names }}
   - complianceType: musthave

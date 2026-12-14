@@ -520,12 +520,16 @@ Every field is optional. Set only the settings you want the policy to enforce. W
 | Field | Type | Description |
 |-------|------|-------------|
 | `maxPods` | int | Maximum pods per master node (up to 2500, hardware dependent). Also drives `podsPerCore` when master CPU capacity is known |
-| `autoSizingReserved` | bool | When `true`, lets the kubelet auto-size system and kube reserved resources |
+| `autoSizingReserved` | bool | When `true`, sets `spec.autoSizingReserved` so the kubelet sizes system and kube reserved resources |
 | `systemReserved.memory` | string | Memory reserved for operating system processes, including etcd (for example `3Gi`) |
 | `systemReserved.cpu` | string | CPU reserved for operating system processes (for example `500m`) |
 | `kubeReserved.memory` | string | Memory reserved for kubelet and CRI-O (for example `1536Mi`) |
 | `kubeReserved.cpu` | string | CPU reserved for kubelet and CRI-O (for example `500m`) |
-| `evictionHard.memoryAvailable` | string | Hard eviction threshold for `memory.available` (for example `500Mi`) |
+| `evictionHard.memoryAvailable` | string | `memory.available` threshold (for example `500Mi`), written together with the disk thresholds |
+
+`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. Leave `systemReserved` and `kubeReserved` unset on a cluster that sets it.
+
+`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` skips the master pool while `master-nodes` is enabled and this field is set, so the pool has one writer. Leave the field unset to keep that policy, including `overrides.master`, as the writer.
 
 ### Workload partitioning
 

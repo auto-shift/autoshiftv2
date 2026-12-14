@@ -336,6 +336,12 @@ All three take `pools`. `kubeletEviction` also takes `overrides`, keyed by pool 
 `MachineConfigPool` found on the cluster, because naming only master and worker leaves a custom pool
 unhardened. `auditdConfig` and `sshdAccess` default to master and worker.
 
+`policy-master-node-config` writes `evictionHard` for the master pool when
+`config.masterNodes.evictionHard.memoryAvailable` is set, with these disk defaults and that memory
+value. While `master-nodes` is enabled, `policy-kubelet-eviction` skips master so the pool has one
+writer. Leave `memoryAvailable` unset to keep master on this policy, including any `overrides.master`
+entry.
+
 Read these before turning them on:
 
 - `auditdConfig` sets `disk_error_action` and `disk_full_action` to `single`, which drops a node to
