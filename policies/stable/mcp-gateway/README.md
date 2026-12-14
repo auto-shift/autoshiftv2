@@ -260,7 +260,7 @@ Who the caller is depends on `auth.type`:
 Two enforcement points, both rendered from the same access entries:
 
 1. **`tools/list`.** The public `AuthPolicy` computes the caller's allowed tools per server and
-   sends them to the broker as `x-authorized-tools`, a JWT that Authorino signs with the private
+   sends them to the broker as `x-mcp-authorized`, a JWT that Authorino signs with the private
    key and that expires after five minutes. The broker verifies it with the public key named in the
    `MCPGatewayExtension` `trustedHeadersKey` and lists only those tools. A client cannot forge
    the header without the private key.

@@ -6,7 +6,9 @@
 #   Gateway               openshift-ingress/<name>, two plain-HTTP listeners on the same port:
 #                         "mcp" is the authenticated endpoint; "mcp-internal" carries the
 #                         *.mcp.local hostnames that server HTTPRoutes attach to
-#   Route                 mcp.<ingress domain> (or gateway.hostname), edge TLS through the
+#   ConfigMap             <name>-options, which the Gateway's parametersRef names: its generated
+#                         Service is ClusterIP, so no cloud load balancer exposes the HTTP port
+#   Route                mcp.<ingress domain> (or gateway.hostname), edge TLS through the
 #                         default router, to the "mcp" listener
 #   ReferenceGrant        lets the MCPGatewayExtension, in the gateway namespace, name the
 #                         Gateway in openshift-ingress
@@ -14,7 +16,7 @@
 #                         the gateway namespace, an EnvoyFilter in openshift-ingress, and the
 #                         HTTPRoute for /mcp on the public listener
 #   AuthPolicy <name>-mcp authentication on the public listener. With tool authorization, also
-#                         a signed x-authorized-tools header the broker filters tools/list by
+#                         a signed x-mcp-authorized header the broker filters tools/list by
 #   AuthPolicy            with tool authorization: authentication and a per-tool check on
 #     <name>-tools        the internal listener, where tools/call is routed
 #   AuthPolicy            without tool authorization: authentication alone on the internal
@@ -137,6 +139,23 @@ object-templates-raw: |
       kind: Namespace
       metadata:
         name: {{hub $ns hub}}
+  # The Service the gateway controller generates for the Gateway, set to ClusterIP through the
+  # Gateway's spec.infrastructure.parametersRef. Its default is LoadBalancer: on a cloud cluster,
+  # an internet-facing load balancer serving the plain-HTTP listener port beside the TLS Route
+  # below, so bearer tokens could cross the internet in clear text. On a cluster that already has
+  # the Gateway, this switches the existing Service and the cloud provider removes the load
+  # balancer.
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: {{hub $name hub}}-options
+        namespace: {{hub $gwNs hub}}
+      data:
+        service: |
+          spec:
+            type: ClusterIP
   # mustonlyhave: listeners and the namespace selector values are lists, and musthave
   # merges lists. Removing a server namespace from config would leave it attached.
   # The internal listener accepts routes from the gateway namespace, the namespace of every
@@ -152,6 +171,11 @@ object-templates-raw: |
         namespace: {{hub $gwNs hub}}
       spec:
         gatewayClassName: {{hub $gwClass hub}}
+        infrastructure:
+          parametersRef:
+            group: ''
+            kind: ConfigMap
+            name: {{hub $name hub}}-options
         listeners:
           # Same port as mcp-internal, because the MCP Gateway controller matches a server's
           # route to the extension by the port of the listener it attaches to: with the public
@@ -256,7 +280,7 @@ object-templates-raw: |
             - {{hub $issuer | toJson hub}}
         {{hub- end hub}}
         {{hub- if $toolAuthz hub}}
-        # The public half of the key pair that signs x-authorized-tools. Created out of band,
+        # The public half of the key pair that signs x-mcp-authorized. Created out of band,
         # never by the operator: generate Enabled would put the private half in this
         # namespace, and Authorino reads its signing key from the Kuadrant namespace.
         trustedHeadersKey:
@@ -344,8 +368,10 @@ object-templates-raw: |
           {{hub- if $toolAuthz hub}}
           # Which tools this identity may see, per server, from the access entries in config.
           # Every authenticated request is allowed here; the result only feeds the header below.
+          # capabilities is nested by capability type, the shape the Connectivity Link 1.5 broker
+          # reads from the allowed-capabilities claim (Administer, 6.3).
           authorization:
-            authorized-tools:
+            authorized-capabilities:
               opa:
                 version: v1
                 allValues: true
@@ -359,6 +385,7 @@ object-templates-raw: |
                     names := {t | some e in entries; some g in e.groups; g in groups; some t in e.tools} | {t | some e in entries; user in e.users; some t in e.tools}
                     count(names) > 0
                   }
+                  capabilities := {"tools": tools}
           {{hub- end hub}}
           {{hub- if or $toolAuthz (eq $authType "jwt") hub}}
           response:
@@ -372,15 +399,17 @@ object-templates-raw: |
             {{hub- if $toolAuthz hub}}
             # A short-lived JWT the broker verifies with the public key on the
             # MCPGatewayExtension, then uses to filter tools/list. Signed with the private key
-            # Secret in the Kuadrant namespace, which must hold it under key.pem.
+            # Secret in the Kuadrant namespace, which must hold it under key.pem. The header and
+            # claim names are the ones the Connectivity Link 1.5 broker reads (mcp-gateway 0.7.0
+            # renamed them from x-authorized-tools and allowed-tools).
             success:
               headers:
-                x-authorized-tools:
+                x-mcp-authorized:
                   wristband:
                     issuer: authorino
                     customClaims:
-                      allowed-tools:
-                        selector: auth.authorization.authorized-tools.tools.@tostr
+                      allowed-capabilities:
+                        selector: auth.authorization.authorized-capabilities.capabilities.@tostr
                     tokenDuration: 300
                     signingKeyRefs:
                       - name: {{hub $keySecret hub}}-private

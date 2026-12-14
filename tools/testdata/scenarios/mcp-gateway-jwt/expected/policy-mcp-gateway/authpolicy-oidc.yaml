@@ -1,7 +1,9 @@
 # The public AuthPolicy must authenticate with oidc from the configured issuer on the jwt path,
 # where the example profile renders a TokenReview. The OPA check that feeds the signed
-# x-authorized-tools header reads the token through the configured groupsClaim and
+# x-mcp-authorized header reads the token through the configured groupsClaim and
 # usernameClaim, not the defaults, so a regression to groups and preferred_username fails here.
+# The header and claim names are the ones the Connectivity Link 1.5 broker reads: with the older
+# x-authorized-tools / allowed-tools names the broker ignores the header and lists every tool.
 apiVersion: kuadrant.io/v1
 kind: AuthPolicy
 metadata:
@@ -14,7 +16,7 @@ spec:
         jwt:
           issuerUrl: 'https://keycloak.apps.test-cluster.test.example.com/realms/mcp'
     authorization:
-      authorized-tools:
+      authorized-capabilities:
         opa:
           rego: |
             allow := true
@@ -26,5 +28,14 @@ spec:
               names := {t | some e in entries; some g in e.groups; g in groups; some t in e.tools} | {t | some e in entries; user in e.users; some t in e.tools}
               count(names) > 0
             }
+            capabilities := {"tools": tools}
+    response:
+      success:
+        headers:
+          x-mcp-authorized:
+            wristband:
+              customClaims:
+                allowed-capabilities:
+                  selector: auth.authorization.authorized-capabilities.capabilities.@tostr
   when:
     - predicate: '!request.path.startsWith("/.well-known/oauth-protected-resource")'

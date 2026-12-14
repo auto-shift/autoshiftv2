@@ -101,7 +101,7 @@ object-templates-raw: |
         conditions:
           - type: Enforced
             status: 'True'
-  # The public key the broker verifies x-authorized-tools with, under the key "key".
+  # The public key the broker verifies x-mcp-authorized with, under the key "key".
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -109,7 +109,7 @@ object-templates-raw: |
       metadata:
         name: {{hub $keySecret hub}}
         namespace: {{hub $ns hub}}
-  # The private key Authorino signs x-authorized-tools with, under the key "key.pem". Authorino
+  # The private key Authorino signs x-mcp-authorized with, under the key "key.pem". Authorino
   # resolves signing keys in the namespace of the AuthConfig Kuadrant generates, which is the
   # Kuadrant namespace, not openshift-ingress.
   - complianceType: musthave
