@@ -17,7 +17,7 @@ All of it lives under `config.localStorage`. A full commented example is in
 
 | Key | Creates | Selects disks by |
 |---|---|---|
-| `localVolumeDiscovery` | `LocalVolumeDiscovery` `auto-discover-devices` (inventory only) | — |
+| `localVolumeDiscovery` | `LocalVolumeDiscovery` `auto-discover-devices` (inventory only) | |
 | `localVolumeSets.<id>` | `LocalVolumeSet` `<id>-localvolumeset` | `deviceInclusionSpec`: device type, size, model, vendor, rotational |
 | `localVolumes.<id>` | `LocalVolume` `<id>-localvolume` | `devicePaths`: exact disks |
 | neither of the two above | `LocalVolumeSet` `nvme-localvolumeset` | every disk ≥ 200G on nodes labeled `cluster.ocs.openshift.io/openshift-storage` |
@@ -53,7 +53,18 @@ config:
 - One entry applies to every node its `nodeSelector` matches. If the paths differ between nodes,
   use one entry per group of nodes, each with its own `nodeSelector`.
 - `devicePaths` is required. The policy fails with a message naming the entry if it is empty.
-- Setting `localVolumes` (or `localVolumeSets`) turns off the default `nvme-localvolumeset`.
+- Give a `LocalVolume` its own `storageClassName` when a `LocalVolumeSet` also exists. Two objects
+  sharing `nvme-storageclass` means two controllers managing one StorageClass.
+- Setting `localVolumes` (or `localVolumeSets`) stops the policy from creating the default
+  `nvme-localvolumeset`. On a new cluster that is all it takes. On a cluster where
+  `nvme-localvolumeset` already exists, the policy stops managing it but does not delete it
+  (`pruneObjectBehavior: None`), and it has already claimed every disk of 200G or more, including
+  the one you meant to keep free. Remove it by hand:
+  1. Delete the `nvme-localvolumeset` LocalVolumeSet in `openshift-local-storage`.
+  2. For each disk that must leave Local Storage Operator, such as the one meant for LVM Storage,
+     make sure no PVC uses its PV, delete the PV, and wipe the disk (`wipefs -a` from a debug pod
+     on the node).
+  3. Disks that stay with Local Storage Operator are claimed again by the `LocalVolume`.
 
 ## Verify
 

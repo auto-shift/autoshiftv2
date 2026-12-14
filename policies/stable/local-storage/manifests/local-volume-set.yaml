@@ -81,6 +81,10 @@ object-templates-raw: |
         name: {{hub $id hub}}-localvolume
         namespace: openshift-local-storage
       spec:
+        # The operator writes these two on its first reconcile. mustonlyhave would strip them, so
+        # they are rendered with the operator's values.
+        logLevel: Normal
+        managementState: Managed
         storageClassDevices:
           - storageClassName: {{hub $storageClassName hub}}
             volumeMode: {{hub $volumeMode hub}}
