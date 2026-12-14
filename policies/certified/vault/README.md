@@ -14,6 +14,8 @@ policy: see [Third-party charts](#third-party-charts).
 - `autoshift.io/vault: 'true'` on the clusterset/cluster.
 - **cert-manager** operator + a **ClusterIssuer** (default `autoshift-ca`; override with
   `config.vault.tlsIssuer`). The policy depends on `policy-cert-manager-operator-install`.
+  `policy-vault` waits for `policy-vault-config`, which reports NonCompliant until cert-manager has
+  issued the `vault-tls` Secret, so an issuer that cannot sign shows there.
   The `autoshift-ca` issuer is provisioned per-cluster by **`policy-cert-manager-ca`** (each cluster its
   own CA; keys never leave the cluster). For **two-tier transit**, the spoke cannot use its own CA to trust
   the hub, so the transit sync distributes the hub CA's **public** cert (`vault-transit-ca`) to spokes and
@@ -47,20 +49,28 @@ and centrally recoverable, but a compromised/unavailable hub affects them. Pick 
   need no address config and never drift from the hub's actual Route. (`config.vault.transit.address` remains an
   optional override for an external LB / custom DNS / a non-local hub.) The in-cluster Service is never
   used — it is unreachable cross-cluster. `policy-vault-transit-token` copies the provider's token onto
-  each spoke, along with the hub CA's **public** cert (`vault-transit-ca`). The Route is passthrough, so the
+  each spoke, along with the **public** cert of the CA that issued the hub Vault certificate (`vault-transit-ca`, from the hub's `vault-tls` Secret, so it follows `config.vault.tlsIssuer`). The Route is passthrough, so the
   spoke's transit seal validates the hub Vault cert against the distributed hub CA (therefore the Route hostname
   must be in the hub cert SANs, handled above). CAs are per-cluster — only the hub's public cert crosses.
 - Recovery keys for spokes are stored in the hub Vault's recovery KV — self-contained, no cloud dependency.
 - `config.vault.transit.key` and `config.vault.transit.mount` (default `autoshift-unseal` and `transit/`)
   must be the same on the provider and on its spokes. The provider creates the key and scopes the
-  distributed token to that key and mount, and each spoke's seal names them. The provider configures
-  transit once: it does nothing while `vault-transit-unseal-token` exists in the `vault` namespace, so to
-  change the key or mount later, delete that Secret and the spokes' copies so the provider runs again.
+  distributed token to that key and mount, and each spoke's seal names them. The provider's Job is
+  named for the mount and key, so changing either on the provider runs it again: it creates the new
+  key, adds it to the token's policy and keeps the earlier grants, so the existing token and its spoke
+  copies keep working. It refuses a mount that already holds another engine, and `vault-recovery`.
+- Changing the key or mount on a spoke that is already initialized is a seal migration, not a config
+  change: the spoke's root key is encrypted with the old key, so a spoke restarted on the new one
+  stays sealed. Change the provider first, which keeps the old key usable, then migrate each spoke
+  by following [seal migration](https://developer.hashicorp.com/vault/docs/concepts/seal#seal-migration),
+  and only then change the spoke's config. Rotating the key in place (`vault write
+  <mount>/keys/<key>/rotate`) keeps the earlier versions for decryption and needs no migration.
 
 ### Cloud KMS (`awskms` / `gcpckms` / `azurekeyvault`)
 Set `vault-seal-type` and the `config.vault.kms` keys: `keyId` for every provider, `region` for AWS and
-Google Cloud, `project` and `keyRing` for Google Cloud, `tenantId` and `vaultName` for Azure. The policy
-fails, naming the missing keys, when one a provider needs is empty. Grant the KMS via **workload identity** (IRSA / GKE WI / Azure WI) on the Vault ServiceAccount —
+Google Cloud, `project` and `keyRing` for Google Cloud, `tenantId` and `vaultName` for Azure.
+`policy-vault-config` fails, naming the missing keys, when one a provider needs is empty, and
+`policy-vault` waits for it. Grant the KMS via **workload identity** (IRSA / GKE WI / Azure WI) on the Vault ServiceAccount —
 no stored credentials. Fully independent auto-unseal.
 
 ### Shamir (default) — one-time manual ceremony
@@ -166,14 +176,15 @@ The chart's StatefulSet uses the `OnDelete` update strategy. A new release reach
 the policy is compliant, but each pod keeps its old image until it is deleted. Upgrade one pod at a
 time, standbys first and the leader last, and wait for each to rejoin before the next:
 
-`vault operator raft list-peers` needs a token that can read `sys/storage/raft/configuration`, such as
-the root or admin token from the initial ceremony. For an auto-unsealed Vault it is in the `vault-init`
-Secret; on a Shamir Vault use the token you saved.
+`vault operator raft list-peers` needs a token that can read `sys/storage/raft/configuration`: the
+root token from the initial ceremony, from the `vault-init` Secret if you have not removed it, or any
+token whose policy grants that read. The listener uses the cluster's own CA, so pass it as well:
 
 ```sh
-oc exec -n vault vault-0 -- env VAULT_TOKEN=<token> vault operator raft list-peers   # find the leader
+CA=/vault/userconfig/vault-tls/ca.crt
+oc exec -n vault vault-0 -- env VAULT_CACERT=$CA VAULT_TOKEN=<token> vault operator raft list-peers   # find the leader
 oc delete pod -n vault <standby>
-oc exec -n vault <standby> -- vault operator unseal <key>     # Shamir only; auto-unseal needs nothing
+oc exec -n vault <standby> -- env VAULT_CACERT=$CA vault operator unseal <key>   # Shamir only; auto-unseal needs nothing
 ```
 
 Read the HashiCorp upgrade notes for every release between the two versions first.

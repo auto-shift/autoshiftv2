@@ -1,7 +1,9 @@
 # Component B: configure the hub Vault as the transit unseal provider for two-tier spokes.
-# Idempotent (no-op once vault-transit-unseal-token exists). Needs an admin token: reads it from the
-# vault-init secret (KMS-sealed provider, created by Component D) or an operator-supplied
-# vault-bootstrap-token secret (Shamir/air-gap provider, after the manual unseal ceremony).
+# The Job is named for the transit mount and key, so changing either runs a new Job. It records the
+# mount and key on vault-transit-unseal-token and does nothing while they match, so an unchanged
+# provider needs no admin token. Otherwise it needs one: from the vault-init secret (KMS-sealed
+# provider, created by Component D) or an operator-supplied vault-bootstrap-token secret
+# (Shamir/air-gap provider, after the manual unseal ceremony).
 # Gated on label autoshift.io/vault-transit-provider In [true].
 object-templates-raw: |
   {{- /* CLI image, highest priority first: config.images.cli, then this cluster's own
@@ -10,8 +12,7 @@ object-templates-raw: |
      deployment; the in-cluster registry does not exist wherever the registry Operator is
      Removed. The fallback is assigned up front rather than written as `| default "<literal>"`,
      which the validation suite strips. */ -}}
-  {{hub- $ownCM := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
-  {{hub- $ownCfg := (index ($ownCM.data | default dict) "config" | default "" | fromYaml | default dict) hub}}
+  {{hub- $ownCfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{- $cliImage := "image-registry.openshift-image-registry.svc:5000/openshift/cli:latest" }}
   {{- $cliOverride := "{{hub (index (index $ownCfg "images" | default dict) "cli" | default "") hub}}" }}
   {{- $cliFromIS := "" }}
@@ -55,6 +56,10 @@ object-templates-raw: |
   {{- if not (regexMatch "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" $transitMount) }}
   {{-   fail (printf "config.vault.transit.mount %q is not a valid mount path (letters, digits, '.', '_', '-', '/')" $transitMount) }}
   {{- end }}
+  {{- if eq $transitMount "vault-recovery" }}
+  {{-   fail "config.vault.transit.mount cannot be vault-recovery, the provider's recovery KV mount" }}
+  {{- end }}
+  {{- $transitId := printf "%s/%s" $transitMount $transitKey }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -113,7 +118,7 @@ object-templates-raw: |
       apiVersion: batch/v1
       kind: Job
       metadata:
-        name: vault-transit-provider-v2
+        name: vault-transit-provider-{{ $transitId | sha256sum | trunc 8 }}
         namespace: vault
       spec:
         backoffLimit: 10
@@ -132,10 +137,20 @@ object-templates-raw: |
                     set -eo pipefail
                     NS=vault
                     CA=/vault/userconfig/vault-tls/ca.crt
+                    TMOUNT='{{ $transitMount }}'
+                    TKEY='{{ $transitKey }}'
+                    WANT="$TMOUNT/$TKEY"
+                    ANN='autoshift.io/transit-key'
                     #
+                    # Done when the token exists and was built for this mount and key. A token from
+                    # before the annotation was built for the defaults.
                     if oc get secret vault-transit-unseal-token -n "$NS" &>/dev/null; then
-                      echo "transit provider already configured — nothing to do"
-                      exit 0
+                      HAVE="$(oc get secret vault-transit-unseal-token -n "$NS" -o jsonpath="{.metadata.annotations.autoshift\.io/transit-key}")"
+                      [ -n "$HAVE" ] || HAVE="transit/autoshift-unseal"
+                      if [ "$HAVE" = "$WANT" ]; then
+                        echo "transit provider already configured for $WANT"
+                        exit 0
+                      fi
                     fi
                     #
                     ROOT="$(oc get secret vault-init -n "$NS" -o jsonpath='{.data.init\.json}' 2>/dev/null \
@@ -146,15 +161,40 @@ object-templates-raw: |
                       exit 1
                     fi
                     vex() { oc exec -n "$NS" vault-0 -- env VAULT_CACERT="$CA" VAULT_TOKEN="$ROOT" "$@"; }
+                    mount_type() {
+                      vex vault read -format=json sys/mounts \
+                        | python3 -c 'import sys,json; m=json.load(sys.stdin)["data"].get(sys.argv[1] + "/"); print(m["type"] if m else "")' "$1"
+                    }
                     #
-                    TKEY='{{ $transitKey }}'
-                    TMOUNT='{{ $transitMount }}'
-                    vex vault secrets enable -path="$TMOUNT" transit 2>/dev/null || true
-                    vex vault write -f "$TMOUNT/keys/$TKEY" 2>/dev/null || true
-                    printf 'path "%s/encrypt/%s" { capabilities = ["update"] }\npath "%s/decrypt/%s" { capabilities = ["update"] }\n' "$TMOUNT" "$TKEY" "$TMOUNT" "$TKEY" \
-                      | oc exec -i -n "$NS" vault-0 -- env VAULT_CACERT="$CA" VAULT_TOKEN="$ROOT" vault policy write autoshift-unseal -
-                    UNSEAL="$(vex vault token create -policy=autoshift-unseal -period=768h -format=json \
-                                | python3 -c 'import sys,json; print(json.load(sys.stdin)["auth"]["client_token"])')"
-                    oc create secret generic vault-transit-unseal-token -n "$NS" --from-literal=token="$UNSEAL"
-                    vex vault secrets enable -path=vault-recovery kv-v2 2>/dev/null || true
-                    echo "transit provider configured: $TMOUNT engine + $TKEY key + scoped token + recovery KV"
+                    # The transit engine and key: create what is missing, refuse a mount that holds
+                    # another engine rather than issue a token that cannot unseal.
+                    case "$(mount_type "$TMOUNT")" in
+                      "") vex vault secrets enable -path="$TMOUNT" transit ;;
+                      transit) ;;
+                      *) echo "mount $TMOUNT/ holds a $(mount_type "$TMOUNT") engine, not transit" >&2; exit 1 ;;
+                    esac
+                    vex vault read "$TMOUNT/keys/$TKEY" >/dev/null 2>&1 || vex vault write -f "$TMOUNT/keys/$TKEY"
+                    #
+                    # The token policy only gains paths: a spoke still sealed with an earlier key keeps
+                    # decrypting with it until its seal is migrated.
+                    POLICY="$(vex vault policy read autoshift-unseal 2>/dev/null || true)"
+                    for op in encrypt decrypt; do
+                      LINE="$(printf 'path "%s/%s/%s" { capabilities = ["update"] }' "$TMOUNT" "$op" "$TKEY")"
+                      grep -qxF "$LINE" <<<"$POLICY" || POLICY="$(printf '%s\n%s' "$POLICY" "$LINE")"
+                    done
+                    printf '%s\n' "$POLICY" | oc exec -i -n "$NS" vault-0 -- env VAULT_CACERT="$CA" VAULT_TOKEN="$ROOT" vault policy write autoshift-unseal -
+                    #
+                    # An existing token picks up the new policy paths; it is created only once.
+                    if ! oc get secret vault-transit-unseal-token -n "$NS" &>/dev/null; then
+                      UNSEAL="$(vex vault token create -policy=autoshift-unseal -period=768h -format=json \
+                                  | python3 -c 'import sys,json; print(json.load(sys.stdin)["auth"]["client_token"])')"
+                      oc create secret generic vault-transit-unseal-token -n "$NS" --from-literal=token="$UNSEAL"
+                    fi
+                    #
+                    case "$(mount_type vault-recovery)" in
+                      "") vex vault secrets enable -path=vault-recovery kv-v2 ;;
+                      kv) ;;
+                      *) echo "mount vault-recovery/ holds a $(mount_type vault-recovery) engine, not kv" >&2; exit 1 ;;
+                    esac
+                    oc annotate secret vault-transit-unseal-token -n "$NS" --overwrite "$ANN=$WANT"
+                    echo "transit provider configured: $WANT + scoped token + recovery KV"

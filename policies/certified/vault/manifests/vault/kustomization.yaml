@@ -105,6 +105,7 @@ helmCharts:
                   retry_join { leader_api_addr = "https://vault-2.vault-internal:8200" leader_ca_cert_file = "/vault/userconfig/vault-tls/ca.crt" }
                 }
                 service_registration "kubernetes" {}
+                # policy-vault-config checks these seal settings before this policy applies.
                 {{ `{{hub- $vault := (dig "vault" (dict) (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml)) hub}}` }}
                 {{ `{{hub- $labels := .ManagedClusterLabels hub}}` }}
                 {{ `{{hub- $sealType := (index $labels "autoshift.io/vault-seal-type" | default "shamir") hub}}` }}
@@ -113,9 +114,6 @@ helmCharts:
                 {{ `{{hub- $transitAddress := (dig "transit" "address" "" $vault | default (index $labels "autoshift.io/vault-transit-address")) hub}}` }}
                 {{ `{{hub- if not $transitAddress hub}}` }}
                 {{ `{{hub- $transitHost := (dig "spec" "host" "" (lookup "route.openshift.io/v1" "Route" "vault" "vault" | default dict)) hub}}` }}
-                {{ `{{hub- if not $transitHost hub}}` }}
-                {{ `{{hub- fail "vault-seal-type transit needs config.vault.transit.address, or the hub Vault Route vault/vault to discover it from" hub}}` }}
-                {{ `{{hub- end hub}}` }}
                 {{ `{{hub- $transitAddress = printf "https://%s" $transitHost hub}}` }}
                 {{ `{{hub- end hub}}` }}
                 seal "transit" {
@@ -126,9 +124,6 @@ helmCharts:
                 }
                 {{ `{{hub- end hub}}` }}
                 {{ `{{hub- if eq $sealType "awskms" hub}}` }}
-                {{ `{{hub- if not $kmsKeyId hub}}` }}
-                {{ `{{hub- fail "vault-seal-type awskms needs config.vault.kms.keyId" hub}}` }}
-                {{ `{{hub- end hub}}` }}
                 seal "awskms" {
                   region     = "{{ `{{hub dig "kms" "region" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-region") | default "us-east-1" hub}}` }}"
                   kms_key_id = "{{ `{{hub $kmsKeyId hub}}` }}"
@@ -137,9 +132,6 @@ helmCharts:
                 {{ `{{hub- if eq $sealType "gcpckms" hub}}` }}
                 {{ `{{hub- $kmsProject := (dig "kms" "project" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-project")) hub}}` }}
                 {{ `{{hub- $kmsKeyRing := (dig "kms" "keyRing" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-key-ring")) hub}}` }}
-                {{ `{{hub- if not (and $kmsProject $kmsKeyRing $kmsKeyId) hub}}` }}
-                {{ `{{hub- fail "vault-seal-type gcpckms needs config.vault.kms.project, keyRing and keyId" hub}}` }}
-                {{ `{{hub- end hub}}` }}
                 seal "gcpckms" {
                   project    = "{{ `{{hub $kmsProject hub}}` }}"
                   region     = "{{ `{{hub dig "kms" "region" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-region") | default "global" hub}}` }}"
@@ -150,9 +142,6 @@ helmCharts:
                 {{ `{{hub- if eq $sealType "azurekeyvault" hub}}` }}
                 {{ `{{hub- $kmsTenantId := (dig "kms" "tenantId" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-tenant-id")) hub}}` }}
                 {{ `{{hub- $kmsVaultName := (dig "kms" "vaultName" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-vault-name")) hub}}` }}
-                {{ `{{hub- if not (and $kmsTenantId $kmsVaultName $kmsKeyId) hub}}` }}
-                {{ `{{hub- fail "vault-seal-type azurekeyvault needs config.vault.kms.tenantId, vaultName and keyId" hub}}` }}
-                {{ `{{hub- end hub}}` }}
                 seal "azurekeyvault" {
                   tenant_id  = "{{ `{{hub $kmsTenantId hub}}` }}"
                   vault_name = "{{ `{{hub $kmsVaultName hub}}` }}"

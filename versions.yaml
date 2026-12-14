@@ -235,8 +235,9 @@ pins:
         pattern: '\| Go \| (\S+) \|'
 
   # The Red Hat certified HashiCorp Vault chart the vault policy renders, vendored as an archive in
-  # the wrapper chart so the policy renders without network access. Not tied to a channel. The
-  # archive's file name carries the version too, and a render fails when it disagrees.
+  # the wrapper chart so the policy renders without network access. Not tied to a channel. Helm
+  # renders whatever archive is in charts/ even when Chart.yaml asks for another version, so the
+  # archive's file name is checked too.
   - name: vault-chart
     value: 0.35.0
     derivedFrom: none
@@ -245,6 +246,8 @@ pins:
         pattern: '^    version: (\S+)'
       - file: policies/certified/vault/manifests/vault/chart/autoshift-vault/Chart.lock
         pattern: '^  version: (\S+)'
+      - dir: policies/certified/vault/manifests/vault/chart/autoshift-vault/charts
+        pattern: '^vault-(\S+)\.tgz$'
 
   # The default Vault release, the vault chart's appVersion. The server and the agent the injector
   # adds to workloads run it; autoshift.io/vault-version overrides it per cluster.

@@ -38,7 +38,11 @@ moves separately.
 {{- define "autoshift.deprecationNotices" -}}
 {{- $notices := list -}}
 {{- if hasKey .Values "autoshiftOciRegistry" -}}
-  {{- $notices = append $notices "autoshiftOciRegistry still decides the deploy mode, but autoshiftOciRepo alone now selects OCI. Delete autoshiftOciRegistry" -}}
+  {{- if and (not .Values.autoshiftOciRegistry) .Values.autoshiftOciRepo -}}
+    {{- $notices = append $notices "autoshiftOciRegistry: false keeps Git mode only while it is set, because autoshiftOciRepo alone now selects OCI. To stay on Git, clear autoshiftOciRepo, then delete autoshiftOciRegistry" -}}
+  {{- else -}}
+    {{- $notices = append $notices "autoshiftOciRegistry still decides the deploy mode, but autoshiftOciRepo alone now selects OCI. Delete autoshiftOciRegistry" -}}
+  {{- end -}}
 {{- end -}}
 {{- $vaultLabels := dict
       "vault-tls-issuer" "tlsIssuer"

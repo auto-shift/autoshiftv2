@@ -15,9 +15,30 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// location is where a pin is written: a pattern over a file's content, or, with dir, over the
+// names of the files in a directory, one per line, for a version carried in a file name such as a
+// vendored chart archive.
 type location struct {
 	File    string `yaml:"file"`
+	Dir     string `yaml:"dir"`
 	Pattern string `yaml:"pattern"`
+}
+
+// read returns the text a location's pattern runs over, and the path to name in a failure.
+func (l location) read(root string) (string, string, error) {
+	if l.Dir == "" {
+		body, err := os.ReadFile(filepath.Join(root, l.File))
+		return string(body), l.File, err
+	}
+	entries, err := os.ReadDir(filepath.Join(root, l.Dir))
+	if err != nil {
+		return "", l.Dir, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return strings.Join(names, "\n"), l.Dir, nil
 }
 
 type pin struct {
@@ -88,9 +109,9 @@ func TestVersionPins(t *testing.T) {
 				t.Fatalf("pin %q lists no locations, so nothing enforces it", p.Name)
 			}
 			for _, loc := range p.Locations {
-				body, err := os.ReadFile(filepath.Join(root, loc.File))
+				body, where, err := loc.read(root)
 				if err != nil {
-					t.Errorf("%s: %v", loc.File, err)
+					t.Errorf("%s: %v", where, err)
 					continue
 				}
 				re, err := regexp.Compile(`(?m)` + loc.Pattern)
@@ -98,12 +119,12 @@ func TestVersionPins(t *testing.T) {
 					t.Errorf("pin %q: bad pattern %q: %v", p.Name, loc.Pattern, err)
 					continue
 				}
-				matches := re.FindAllStringSubmatch(string(body), -1)
+				matches := re.FindAllStringSubmatch(body, -1)
 				if len(matches) == 0 {
 					t.Errorf(`%s: pattern %q matched nothing.
 	       Either the pin moved to a different line or the file no longer sets it. Update the
 	       pattern in versions.yaml, or drop this location if the version left that file.`,
-						loc.File, loc.Pattern)
+						where, loc.Pattern)
 					continue
 				}
 				for _, mt := range matches {
@@ -111,7 +132,7 @@ func TestVersionPins(t *testing.T) {
 						t.Errorf(`%s: %s is %q, want %q
 	       versions.yaml is the source of truth. Update this file, or change the value in
 	       versions.yaml if the pin genuinely moved.`,
-							loc.File, p.Name, mt[1], p.Value)
+							where, p.Name, mt[1], p.Value)
 					}
 				}
 			}
