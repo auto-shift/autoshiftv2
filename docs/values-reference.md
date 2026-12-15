@@ -797,7 +797,7 @@ Every field is optional. Set only the settings you want the policy to enforce. W
 
 #### Migrating from the old `worker-*` labels
 
-Settings used to live only on labels (`worker-max-pods`, `worker-system-reserved-memory`, `worker-system-reserved-cpu`, `worker-kube-reserved-memory`, `worker-kube-reserved-cpu`), and a missing label fell back to a built-in default (`250`, `1Gi`, `250m`, `512Mi`, `250m`). Move them into `config.workerNodes` and remove the labels. Until you do, the policy still reads each label when the matching config field is empty. There is no built-in default when both config and label are unset: set at least one field, or the policy fails with that message.
+Settings used to live-only on labels (`worker-max-pods`, `worker-system-reserved-memory`, `worker-system-reserved-cpu`, `worker-kube-reserved-memory`, `worker-kube-reserved-cpu`), and a missing label fell back to a built-in default (`250`, `1Gi`, `250m`, `512Mi`, `250m`). Move them into `config.workerNodes` and remove the labels. Until you do, the policy still reads each label when the matching config field is empty. There is no built-in default when both config and label are unset: set at least one field, or the policy fails with that message.
 
 `evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the worker pool while `worker-nodes` is `'true'` and this field is set. It does not delete a leftover `autoshift-eviction-worker`. Leave the field unset to keep that policy, including `overrides.worker`, as the writer.
 
