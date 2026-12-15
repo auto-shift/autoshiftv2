@@ -328,7 +328,7 @@ workflow pins need the annotation.
 > [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/html/release_notes/gitops-release-notes),
 > which carries the three most recent releases. Hub and managed cluster support for Red Hat
 > Advanced Cluster Management is in the
-> [2.17 support matrix](https://access.redhat.com/articles/7142376), published per version.
+> [5.0 support matrix](https://access.redhat.com/articles/7149098), published per version.
 >
 > `renovate.json` constrains Helm and kustomize with `allowedVersions`, so Renovate proposes
 > patches inside the current line and cannot raise Helm to 4. Note that OpenShift GitOps 1.22

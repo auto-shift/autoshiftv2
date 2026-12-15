@@ -787,6 +787,37 @@ sync_version_pin() {
         sed -i.bak -E "/^  - name: ${pin}$/,/^  - name: /s|^    value: .*$|    value: ${new_value}|" "$file"
         rm -f "$file.bak"
     fi
+    sync_pin_locations "$pin" "$new_value"
+}
+
+# Rewrite every location a pin lists, so a file the values-file updates never reach, such as the
+# advanced-cluster-management bootstrap chart, moves with the pin. Each location's pattern is a
+# regular expression whose first group holds the value. versions.yaml is read with awk, because
+# the repo does not require yq; the rewrite needs perl, as awk has no portable capture groups.
+sync_pin_locations() {
+    local pin="$1" new_value="$2" file="$PROJECT_ROOT/versions.yaml" loc_file pattern
+    if ! command -v perl >/dev/null 2>&1; then
+        echo "  perl not found: update the locations of ${pin} in versions.yaml by hand" >&2
+        return 0
+    fi
+    while IFS=$'\t' read -r loc_file pattern; do
+        [[ -f "$PROJECT_ROOT/$loc_file" ]] || continue
+        if $DRY_RUN; then
+            echo "  Would update $loc_file: ${pin} -> $new_value"
+            continue
+        fi
+        PIN_PATTERN="$pattern" PIN_VALUE="$new_value" perl -i -pe \
+            'if (/$ENV{PIN_PATTERN}/) { substr($_, $-[1], $+[1] - $-[1]) = $ENV{PIN_VALUE} }' \
+            "$PROJECT_ROOT/$loc_file"
+    done < <(awk -v pin="$pin" '
+        /^  - name: / { inpin = ($0 == "  - name: " pin); next }
+        inpin && /^      - file: / { f = $0; sub(/^      - file: /, "", f); next }
+        inpin && /^        pattern: / {
+            p = $0; sub(/^        pattern: /, "", p)
+            if (p ~ /^".*"$/) { p = substr(p, 2, length(p) - 2); gsub(/\\\\/, "\\", p) }
+            else if (p ~ /^'"'"'.*'"'"'$/) { p = substr(p, 2, length(p) - 2) }
+            print f "\t" p
+        }' "$file")
 }
 
 # Update a channel in autoshift values files
@@ -813,8 +844,27 @@ update_autoshift_channel() {
         fi
     done < <(get_update_files)
     sync_version_pin "${label}-channel" "$new_channel"
+    sync_channel_default "$label" "$new_channel"
 
     return $updated
+}
+
+# Move the built-in channel of the operator-install caller that reads autoshift.io/<label>-channel.
+# A cluster without the label installs that default, and TestOperatorChannelDefaults fails when it
+# disagrees with _example.yaml.
+sync_channel_default() {
+    local label="$1" new_channel="$2" caller current
+    for caller in "$PROJECT_ROOT"/policies/*/*/manifests/operator-install/kustomization.yaml; do
+        grep -q "autoshift.io/${label}-channel\" | default \"" "$caller" 2>/dev/null || continue
+        current=$(sed -n "s@.*autoshift.io/${label}-channel\" | default \"\([^\"]*\)\".*@\1@p" "$caller" | head -1)
+        [[ "$current" == "$new_channel" ]] && continue
+        if $DRY_RUN; then
+            echo "  Would update ${caller#"$PROJECT_ROOT"/}: default ${label}-channel: $current -> $new_channel"
+        else
+            sed -i.bak "s@\(autoshift.io/${label}-channel\" | default \"\)[^\"]*\"@\1${new_channel}\"@" "$caller"
+            rm -f "$caller.bak"
+        fi
+    done
 }
 
 # Report values files whose <label>-channel disagrees with the channel we settled on.
