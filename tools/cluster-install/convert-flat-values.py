@@ -44,6 +44,8 @@ def parse_bmc(addr):
     u = urlsplit(addr)
     if not u.scheme or not u.hostname:
         die(f"can't parse bmcAddress {addr!r}")
+    if ":" in u.hostname:
+        die(f"bmcAddress {addr!r}: IPv6 BMC addresses are not supported by this converter; convert by hand")
     host = u.hostname if not u.port else f"{u.hostname}:{u.port}"
     return u.scheme, host, u.path or ""
 
@@ -91,7 +93,14 @@ def topology_from_nmstate(cfg):
     for n, r in enumerate((cfg.get("routes") or {}).get("config", [])):
         key = "default" if r.get("destination") in ("0.0.0.0/0", "::/0") and "default" not in routes else f"route{n}"
         routes[key] = {"destination": r["destination"], "gateway": r["next-hop-address"], "interface": r["next-hop-interface"]}
-    dns = list(((cfg.get("dns-resolver") or {}).get("config") or {}).get("server", []))
+        dropped = sorted(set(r) - {"destination", "next-hop-address", "next-hop-interface"})
+        if dropped:
+            warn(f"route to {r['destination']}: {', '.join(dropped)} not converted (the install network takes "
+                 f"destination, gateway and interface only); add them by hand where supported")
+    resolver = (cfg.get("dns-resolver") or {}).get("config") or {}
+    dns = {"servers": list(resolver.get("server", []))}
+    if resolver.get("search"):
+        dns["search"] = list(resolver["search"])
     return topo, addrs, routes, dns
 
 
@@ -105,11 +114,13 @@ def node_network(node):
     if "interface" in net:
         name = net["interface"]
         topo = {name: {"type": "ethernet", "name": name, "ipv4": "static"}}
+        if net.get("mtu"):
+            topo[name]["mtu"] = int(net["mtu"])
         v4 = net.get("ipv4") or {}
         addrs = {name: [{"ip": v4["address"], "prefixLength": int(v4["prefixLength"])}]}
         routes = {"default": {"destination": "0.0.0.0/0", "gateway": net["gateway"], "interface": name}} if net.get("gateway") else {}
         hw = [{"name": name, "macAddress": net.get("macAddress", node.get("bootMACAddress"))}]
-        return topo, addrs, routes, list(net.get("dns", [])), hw
+        return topo, addrs, routes, {"servers": list(net.get("dns", []))}, hw
     die(f"node {node.get('name')}: unsupported network block (need network.config or network.interface)")
 
 
@@ -136,10 +147,13 @@ def convert(flat, secret_ns):
             die(f"node {node.get('name')}: network topology differs from the first node; convert by hand")
         hostname = node.get("hostname") or node["name"]
         key = hostname.split(".")[0]
+        if key in hosts:
+            die(f"node {node['name']}: host key {key!r} (short hostname) is already used by another node; "
+                f"AutoShift keys hosts by short hostname, so rename one of them")
         if node.get("hostname") and key != node["name"]:
             warn(f"node {node['name']}: host key is {key!r} (from hostname) so the FQDN stays {key}.{name}.{base_domain}; "
                  f"the BMH is renamed from {node['name']!r}")
-        prefix, ip, endpoint = parse_bmc(node["bmcAddress"])
+        prefix, ip, endpoint = parse_bmc(node.get("bmcAddress") or die(f"node {node.get('name')}: bmcAddress missing"))
         h = {"role": node.get("role", "master"), "bmcIP": ip, "bmcPrefix": prefix}
         if endpoint:
             h["bmcEndpoint"] = endpoint
@@ -148,6 +162,8 @@ def convert(flat, secret_ns):
             h["rootDeviceHints"] = node["rootDeviceHints"]
         elif node.get("rootDeviceWWN"):
             h["rootDeviceHints"] = {"wwn": node["rootDeviceWWN"]}
+        elif node.get("rootDeviceByPath"):
+            h["rootDeviceHints"] = {"deviceName": node["rootDeviceByPath"]}
         if node.get("bootMode"):
             h["bootMode"] = node["bootMode"]
         h["interfaces"] = hw
@@ -172,8 +188,8 @@ def convert(flat, secret_ns):
     networking["interfaces"] = topo0
     if routes0:
         networking["routes"] = routes0
-    if dns0:
-        networking["dns"] = {"servers": dns0}
+    if dns0 and dns0.get("servers"):
+        networking["dns"] = dns0
 
     ci = {"createCluster": "true", "method": "argocd", "platform": "baremetal", "baseDomain": base_domain}
     m = re.match(r"^img(\d+\.\d+\.\d+)", str(aci.get("imageSetRef", "")))
@@ -183,6 +199,8 @@ def convert(flat, secret_ns):
         ci["openshiftVersion"] = "CHANGE-ME"
         warn(f"can't derive openshiftVersion from imageSetRef {aci.get('imageSetRef')!r}; set it by hand")
     ci["controlPlaneAgents"] = int(prov.get("controlPlaneAgents", len(nodes)))
+    if as_bool(flat.get("fencing", False)):
+        ci["fencing"] = True
     if int(prov.get("workerAgents", 0)):
         ci["workerAgents"] = int(prov["workerAgents"])
     if aci.get("apiVIP"):
@@ -240,9 +258,14 @@ def convert(flat, secret_ns):
 
     secrets = [f"{secret_ns}/{name}-pull-secret (kubernetes.io/dockerconfigjson, key .dockerconfigjson)",
                f"{secret_ns}/{name}-bmc-cred (keys username, password)"]
-    users = {(n.get("bmcCredentials") or {}).get("username") for n in nodes}
-    if len(users) > 1:
-        warn("nodes use different BMC usernames; add hosts.<host>.bmcCredentialRef per host")
+    # Compare whole credential pairs (never printed): one shared Secret cannot hold two of them.
+    pairs = {tuple((n.get("bmcCredentials") or {}).get(k) for k in ("username", "password")) for n in nodes}
+    if len(pairs) > 1:
+        warn("nodes use different BMC credentials; each host now references its own BMC Secret")
+        secrets = secrets[:1]
+        for key, h in hosts.items():
+            h["bmcCredentialRef"] = {"name": f"{key}-bmc-cred"}
+            secrets.append(f"{secret_ns}/{key}-bmc-cred (keys username, password)")
     return {"clusters": {name: cluster}}, secrets
 
 
