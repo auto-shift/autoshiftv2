@@ -89,7 +89,10 @@ spec:
 {{- else if .rootDeviceByPath }}
 {{- $hints = dict "deviceName" .rootDeviceByPath }}
 {{- end }}
-{{- if and $hints .bootMACAddress }}
+{{- if and $hints (not .bootMACAddress) }}
+{{- fail (printf "nodes[%s]: a root device setting (rootDeviceHints, rootDeviceWWN or rootDeviceByPath) needs bootMACAddress with autoApproveHosts, to match the node to its Agent" $node) }}
+{{- end }}
+{{- if $hints }}
 {{- $mac := lower .bootMACAddress }}
               HINTS[{{ printf "%s|_node" $mac | squote }}]={{ $node | squote }}
 {{- range $k, $v := $hints }}
@@ -108,7 +111,8 @@ spec:
               declare -A DONE=()
               if [ ${#HINTS[@]} -gt 0 ]; then
                 echo "Applying root device hints to agents..."
-                for agent in $(oc get agents -n "$ns" -o name); do
+                agents="$(oc get agents -n "$ns" -o name)"   # checked: a failed list fails the Job
+                for agent in $agents; do
                   # An Agent can exist before its inventory: without interfaces it cannot be matched
                   # to its node, so wait for them rather than treating it as an unhinted host.
                   macs=""
@@ -178,7 +182,8 @@ spec:
               fi
 
               echo "All agents registered. Approving..."
-              for agent in $(oc get agents -n "$ns" -o name); do
+              agents="$(oc get agents -n "$ns" -o name)"   # checked: a failed list fails the Job
+              for agent in $agents; do
                 approved=$(oc get "$agent" -n "$ns" -o jsonpath='{.spec.approved}')
                 if [ "$approved" = "true" ]; then
                   echo "$agent already approved, skipping"
@@ -188,5 +193,5 @@ spec:
                 oc patch "$agent" -n "$ns" --type=merge -p '{"spec":{"approved":true}}'
               done
 
-              echo "All agents approved — installation should begin automatically"
+              echo "All agents approved; installation should begin automatically"
 {{- end }}

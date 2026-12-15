@@ -64,7 +64,8 @@ declare the interface under `hosts.<host>.networking.interfaces` on the hosts wh
 uplink; those per-host entries are rendered.
 
 Everything else is rendered as before: other bonds, VLANs, ethernet NICs, OVS bridges, OVN
-mappings and their routes. Without a default route in `networking.routes`, nothing is skipped.
+mappings and their routes. With no default route in `networking.routes` and none in any host's
+`routes`, nothing is skipped (except items marked `day2: false`).
 
 Override per item with `day2`:
 

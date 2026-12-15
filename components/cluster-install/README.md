@@ -154,8 +154,11 @@ flowchart TD
 ## Installation
 
 ```bash
-helm install my-cluster ./components/cluster-install -f my-values.yaml
+helm install my-cluster ./components/cluster-install -n <namespace> -f my-values.yaml
 ```
+
+The release namespace (`-n`) must equal `namespace` in the values. The chart then leaves the namespace
+to you. Create it first (`oc create namespace <namespace>`), along with any Secrets the chart consumes.
 
 ### ArgoCD Deployment
 
@@ -359,13 +362,13 @@ To customize for your environment:
    - Root device WWNs
 4. Install with your custom values:
    ```bash
-   helm install my-cluster ./components/cluster-install -f my-values.yaml
+   helm install my-cluster ./components/cluster-install -n <namespace> -f my-values.yaml
    ```
 
 ## Uninstallation
 
 ```bash
-helm uninstall my-cluster
+helm uninstall my-cluster -n <namespace>
 ```
 
 Note: BareMetalHost resources will be kept due to the resource policy annotation. Clean these up manually if needed.

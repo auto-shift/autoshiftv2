@@ -65,7 +65,7 @@ chart's Namespace object adopts it.
 
 ## Resource Policies
 
-Resources respect both Helm and ArgoCD resource policies:
+Resources carry both a Helm and an ArgoCD annotation:
 
 **Namespace** (when `namespaceResourcePolicy: keep`):
 ```yaml
@@ -80,6 +80,11 @@ annotations:
   "helm.sh/resource-policy": keep
   "argocd.argoproj.io/sync-options": "Prune=false"
 ```
+
+`helm.sh/resource-policy: keep` keeps the object on `helm uninstall`. `Prune=false` only stops ArgoCD
+from pruning the object during a sync when it drops out of the rendered manifests. It does **not**
+protect against Application deletion: with the `resources-finalizer.argocd.argoproj.io` finalizer,
+deleting the Application deletes the Namespace and the BareMetalHosts with everything else.
 
 ## Deployment Options
 
@@ -145,7 +150,7 @@ spec:
   project: default
   source:
     repoURL: https://charts.example.com
-    chart: cluster
+    chart: cluster-installer
     targetRevision: 0.1.0
     helm:
       values: |
@@ -208,10 +213,10 @@ oc delete clusterrolebinding my-cluster-reset-bmcs my-cluster-configure-bmcs my-
 
 **3. Namespace**
 
-The namespace is created by ArgoCD via `CreateNamespace=true`, not as a managed resource, so the finalizer will not delete it. After deleting the ManagedCluster (which holds finalizers on namespace resources), delete the namespace:
+The chart's Namespace object (sync wave -5) is a managed resource, so the finalizer deletes it, but the deletion stalls until the ManagedCluster's finalizers clear. If the namespace is still there after deleting the ManagedCluster, delete it:
 
 ```bash
-oc delete ns my-cluster
+oc delete ns my-cluster --ignore-not-found
 ```
 
 **Full teardown sequence:**
@@ -219,8 +224,8 @@ oc delete ns my-cluster
 ```bash
 oc delete application.argoproj.io my-cluster -n argocd   # the Application's namespace
 oc delete managedcluster my-cluster
-# Wait for ManagedCluster finalizers to clear, then:
-oc delete ns my-cluster
+# Wait for ManagedCluster finalizers to clear, then (if still present):
+oc delete ns my-cluster --ignore-not-found
 # Clean up any leftover cluster-scoped resources:
 oc delete clusterrole my-cluster-reset-bmcs my-cluster-configure-bmcs my-cluster-update-agents --ignore-not-found
 oc delete clusterrolebinding my-cluster-reset-bmcs my-cluster-configure-bmcs my-cluster-update-agents --ignore-not-found
@@ -347,7 +352,7 @@ Ensure the ManagedClusterSet exists in Autoshift before deploying the cluster ch
 ### Resource Deletion
 
 - **Helm**: `helm.sh/resource-policy: keep` prevents deletion
-- **ArgoCD**: `argocd.argoproj.io/sync-options: Prune=false` prevents deletion
+- **ArgoCD**: `argocd.argoproj.io/sync-options: Prune=false` prevents pruning during a sync only; deleting the Application with the resources finalizer still deletes the object
 - **Chart**: Includes both annotations for compatibility
 
 ### NOTES.txt Behavior

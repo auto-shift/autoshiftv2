@@ -66,3 +66,42 @@ func TestClusterInstallChart_AutoshiftAdapter(t *testing.T) {
 		}
 	}
 }
+
+// TestClusterInstallChart_RootDeviceNeedsBootMAC: with autoApproveHosts, the approve Job matches a
+// node to its Agent by boot MAC. A root device setting without one would be silently dropped and the
+// Agent approved without its installation disk, so rendering must fail instead.
+func TestClusterInstallChart_RootDeviceNeedsBootMAC(t *testing.T) {
+	root := repoRoot(t)
+	chart := filepath.Join(root, "components", "cluster-install")
+	base := filepath.Join(chart, "examples", "sno.yaml")
+	raw, err := os.ReadFile(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vals map[string]interface{}
+	if err := yaml.Unmarshal(raw, &vals); err != nil {
+		t.Fatal(err)
+	}
+	vals["autoApproveHosts"] = "true"
+	node := vals["nodes"].([]interface{})[0].(map[string]interface{})
+	node["rootDeviceWWN"] = "eui.0000000000000001"
+
+	render := func() (string, error) {
+		b, err := yaml.Marshal(vals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(t.TempDir(), "values.yaml")
+		if err := os.WriteFile(f, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return HelmTemplate(chart, f)
+	}
+	if _, err := render(); err != nil {
+		t.Fatalf("with bootMACAddress: %v", err)
+	}
+	delete(node, "bootMACAddress")
+	if _, err := render(); err == nil || !strings.Contains(err.Error(), "needs bootMACAddress") {
+		t.Fatalf("without bootMACAddress: want a render error naming bootMACAddress, got %v", err)
+	}
+}

@@ -181,15 +181,26 @@ spec:
                               # Import, then drop the bootstrap credentials, then this Job's cluster-admin
                               # binding, each retried until it succeeds. The ConfigMap is only deleted after
                               # a successful import, so a retry Pod that finds it gone (optional volume)
-                              # only finishes the cleanup.
+                              # only finishes the cleanup. The binding is this Job's only grant, and it is
+                              # deleted last: Forbidden on a delete means it is already gone (a lost delete
+                              # response), so the cleanup is done rather than retried forever.
+                              # (\$ is escaped: this text is written through an unquoted heredoc.)
                               - |
+                                del() {
+                                  until out=\$(oc delete "\$@" --ignore-not-found 2>&1); do
+                                    echo "\$out"
+                                    case "\$out" in *[Ff]orbidden*) echo "binding already removed"; return 0;; esac
+                                    sleep 5
+                                  done
+                                  echo "\$out"
+                                }
                                 if [ -f /data/import.yaml ]; then
                                   until oc apply --server-side=true -f /data/import.yaml; do sleep 5; done
                                 else
                                   echo "spoke-config already removed: import done, finishing cleanup"
                                 fi
-                                until oc delete configmap spoke-config -n import-hub --ignore-not-found; do sleep 5; done
-                                until oc delete clusterrolebinding spoke-config --ignore-not-found; do sleep 5; done
+                                del configmap spoke-config -n import-hub
+                                del clusterrolebinding spoke-config
                             volumeMounts:
                               - name: spoke-config
                                 mountPath: /data

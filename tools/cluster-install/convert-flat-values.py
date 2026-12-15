@@ -188,6 +188,9 @@ def convert(flat, secret_ns):
     networking["interfaces"] = topo0
     if routes0:
         networking["routes"] = routes0
+    if dns0 and dns0.get("search") and not dns0.get("servers"):
+        die("DNS search domains without DNS servers (servers from DHCP) cannot be converted: "
+            "AutoShift networking.dns needs servers. Add the servers or drop the search domains.")
     if dns0 and dns0.get("servers"):
         networking["dns"] = dns0
 
@@ -264,8 +267,9 @@ def convert(flat, secret_ns):
         warn("nodes use different BMC credentials; each host now references its own BMC Secret")
         secrets = secrets[:1]
         for key, h in hosts.items():
-            h["bmcCredentialRef"] = {"name": f"{key}-bmc-cred"}
-            secrets.append(f"{secret_ns}/{key}-bmc-cred (keys username, password)")
+            # Prefixed with the cluster name: the source Secrets share one namespace across clusters.
+            h["bmcCredentialRef"] = {"name": f"{name}-{key}-bmc-cred"}
+            secrets.append(f"{secret_ns}/{name}-{key}-bmc-cred (keys username, password)")
     return {"clusters": {name: cluster}}, secrets
 
 

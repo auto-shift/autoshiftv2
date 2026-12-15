@@ -20,7 +20,7 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ .Values.clusterName }}-argocd-agent
+  name: {{ .Values.clusterName }}-argocd-agent-principal
   namespace: {{ $principalNs }}
   annotations:
     "argocd.argoproj.io/sync-wave": "5"
@@ -35,14 +35,14 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ .Values.clusterName }}-argocd-agent
+  name: {{ .Values.clusterName }}-argocd-agent-principal
   namespace: {{ $principalNs }}
   annotations:
     "argocd.argoproj.io/sync-wave": "5"
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ .Values.clusterName }}-argocd-agent
+  name: {{ .Values.clusterName }}-argocd-agent-principal
 subjects:
   - kind: ServiceAccount
     name: {{ .Values.clusterName }}-argocd-agent
@@ -219,11 +219,13 @@ spec:
               # cluster Secret owned by this chart's Certificate, so deleting the Application cleans them up.
               cert_uid="$(oc get certificate "$AGENT_NAME-agent-client" -n "$PRINCIPAL_NAMESPACE" -o jsonpath='{.metadata.uid}')"
               owner="{\"metadata\":{\"ownerReferences\":[{\"apiVersion\":\"cert-manager.io/v1\",\"kind\":\"Certificate\",\"name\":\"$AGENT_NAME-agent-client\",\"uid\":\"$cert_uid\"}]}}"
-              # Retried, but never fatal: ownership only affects cleanup, and must not hold an install.
+              # Retried, then fatal: an unowned Secret would outlive the cluster's teardown. A failed Job is
+              # retried (backoffLimit) and every step above is idempotent.
               for s in "cluster-$AGENT_NAME" "$client_secret"; do
                 for i in 1 2 3 4 5; do
                   oc patch secret "$s" -n "$PRINCIPAL_NAMESPACE" --type merge -p "$owner" >/dev/null && break
-                  if [ "$i" = 5 ]; then echo "WARN: could not set ownerReference on $s (delete it by hand on teardown)"; else sleep 5; fi
+                  if [ "$i" = 5 ]; then echo "ERROR: could not set ownerReference on $s"; exit 1; fi
+                  sleep 5
                 done
               done
 

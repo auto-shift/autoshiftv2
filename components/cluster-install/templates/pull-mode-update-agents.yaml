@@ -69,7 +69,10 @@ spec:
               ns="{{ .Values.namespace }}"
 
               # Get all hosts from node-configs ConfigMap
-              mapfile -t hosts < <(oc get configmap -n "$ns" node-configs -ogo-template='{{`{{ range $k, $v := .data }}{{ $k }}{{ "\n" }}{{ end }}`}}')
+              # Checked assignment: mapfile over a process substitution would hide a failed read.
+              host_list="$(oc get configmap -n "$ns" node-configs -ogo-template='{{`{{ range $k, $v := .data }}{{ $k }}{{ "\n" }}{{ end }}`}}')"
+              hosts=()
+              if [ -n "$host_list" ]; then mapfile -t hosts <<< "$host_list"; fi
 
               # Track patched agents
               patched_agents=()
