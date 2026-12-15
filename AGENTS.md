@@ -54,7 +54,7 @@ Every pinned version lives in `versions.yaml`. When adding one, record it there 
 
 ```bash
 make install-policy-generator   # one-time: kustomize + PolicyGenerator plugin into .tools/
-make test                       # the validation suite, what CI's validate-policies job runs (~30s)
+make test                       # the validation suite, what CI's validate-policies job runs (under a minute)
 make verify                     # make test + helm lint + prose lint + docs build
 ```
 
