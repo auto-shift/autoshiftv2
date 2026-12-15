@@ -125,7 +125,7 @@ Every managed operator supports version control through its respective label:
 | MetalLB                     | `metallb-version`       | `metallb-operator.v4.22.0-202608122145`            |
 | Quay                        | `quay-version`          | `quay-operator.v3.18.2`                            |
 | Developer Hub               | `dev-hub-version`       | `rhdh.v1.5.0`                                      |
-| Developer Spaces            | `dev-spaces-version`    | `devspaces.v3.21.0`                                |
+| Developer Spaces            | `dev-spaces-version`    | `devspacesoperator.v3.21.0`                        |
 | Trusted Artifact Signer     | `tas-version`           | `rhtas-operator.v1.2.0`                            |
 | Loki                        | `loki-version`          | `loki-operator.v6.3.0`                             |
 | OpenShift Logging           | `logging-version`       | `cluster-logging.v6.3.0`                           |
@@ -1045,7 +1045,7 @@ and optionally provisions its databases through CloudNativePG.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `quay`                            | bool              |                           | If not set Quay will not be managed |
-| `quay-channel`                    | string            | `stable-3.18`             |       |
+| `quay-channel`                    | string            | `stable-5.0`              |       |
 | `quay-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `quay-source`                     | string            | `redhat-operators`        |       |
 | `quay-source-namespace`           | string            | `openshift-marketplace`   |       |
@@ -1147,7 +1147,7 @@ team deploys into.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `loki`                            | bool              |                           | If not set Loki will not be managed. Dependent on OpenShift Data Foundation Multi Object Gateway |
-| `loki-channel`                    | string            | `stable-6.2`              |       |
+| `loki-channel`                    | string            | `stable-6.7`              |       |
 | `loki-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `loki-source`                     | string            | `redhat-operators`        |       |
 | `loki-source-namespace`           | string            | `openshift-marketplace`   |       |
@@ -1160,7 +1160,7 @@ team deploys into.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `logging`                         | bool              |                           | If not set OpenShift Logging will not be managed, Dependent on Loki and Cluster Observability Operator |
-| `logging-channel`                 | string            | `stable-6.2`              |       |
+| `logging-channel`                 | string            | `stable-6.7`              |       |
 | `logging-version`                 | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `logging-source`                  | string            | `redhat-operators`        |       |
 | `logging-source-namespace`        | string            | `openshift-marketplace`   |       |
@@ -1230,7 +1230,7 @@ Labels install the operator and select modes. Instance settings live in `config.
 | Variable                         | Type      | Default Value              | Notes |
 |----------------------------------|-----------|----------------------------|-------|
 | `aap`                            | bool      | `true` or `false`          |  |
-| `aap-channel`                    | string    | `stable-2.6`               |  |
+| `aap-channel`                    | string    | `stable-2.7`               |  |
 | `aap-install-plan-approval`      | string    | `Automatic`                |  |
 | `aap-source`                     | string    | `redhat-operators`         |  |
 | `aap-version`                    | string    | (optional)                 | Specific CSV version for controlled upgrades |

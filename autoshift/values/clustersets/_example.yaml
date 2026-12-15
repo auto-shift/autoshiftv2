@@ -1545,8 +1545,8 @@ hubClusterSets:
       aap:
         # Pin operator versions, as for every operator below.
         # versions:
-        #   - 'ansible-automation-platform-operator.vX.Y.Z'
-        # startingCSV: 'ansible-automation-platform-operator.vX.Y.Z'
+        #   - 'aap-operator.vX.Y.Z-0.<build>'   # stable-X.Y is namespace-scoped; never switch to stable-X.Y-cluster-scoped
+        # startingCSV: 'aap-operator.vX.Y.Z-0.<build>'
         # AnsibleAutomationPlatform spec. Any spec field is accepted. Merged over a base of
         # controller on, Hub on, EDA and Lightspeed off, redis_mode standalone, and over what
         # the aap-noobaa-s3-storage and aap-custom-cabundle modes add. Maps merge key by key
@@ -1574,8 +1574,8 @@ hubClusterSets:
       # <package>.vX.Y.Z — confirm with `oc get packagemanifest <name> -o jsonpath='{.status.channels}'`.
       # cert-manager:
       #   versions:
-      #     - 'openshift-cert-manager-operator.vX.Y.Z'
-      #   startingCSV: 'openshift-cert-manager-operator.vX.Y.Z'
+      #     - 'cert-manager-operator.vX.Y.Z'
+      #   startingCSV: 'cert-manager-operator.vX.Y.Z'
       # cloudnative-pg:
       #   versions:
       #     - 'cloudnative-pg.vX.Y.Z'
@@ -1592,8 +1592,8 @@ hubClusterSets:
       # Any CheCluster field is accepted; maps merge, lists replace.
       dev-spaces:
         # versions:
-        #   - 'devspaces.vX.Y.Z'
-        # startingCSV: 'devspaces.vX.Y.Z'
+        #   - 'devspacesoperator.vX.Y.Z'
+        # startingCSV: 'devspacesoperator.vX.Y.Z'
         checluster:
           devEnvironments:
             secondsOfInactivityBeforeIdling: 1800

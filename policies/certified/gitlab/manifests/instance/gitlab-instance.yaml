@@ -95,8 +95,9 @@ object-templates-raw: |
           {{- /* The chart version: config.gitlab.chartVersion when set, else the one the installed
                Operator's CSV names in alm-examples. GitLab Operator 3.6.4 and later leave that one
                empty, and the Operator's webhook rejects a GitLab with no chart version, so a new
-               GitLab with neither fails here with a message rather than at the webhook. An
-               existing GitLab keeps its version: musthave never removes the field. */}}
+               GitLab with neither fails here with a message rather than at the webhook. A version
+               found here is applied to an existing GitLab too; with neither, an existing GitLab
+               keeps the version it has. */}}
           {{- $chartVersion := "{{hub (index (index (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) "gitlab" | default dict) "chartVersion" | default "") hub}}" }}
           {{- $csvList := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "gitlab-system" "") | default dict }}
           {{- range $_, $c := ($csvList.items | default list) }}
