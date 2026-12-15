@@ -1,0 +1,52 @@
+{{- include "cluster.init" . }}
+{{- range .Values.nodes }}
+{{- if .bmcAddress }}
+---
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Values.namespace }}
+{{- if $.Values.commonLabels }}
+  labels:
+    {{- include "cluster.commonLabels" $ | nindent 4 }}
+{{- end }}
+  annotations:
+    argocd.argoproj.io/ignore-differences: |
+      jsonPointers:
+        - /spec/image
+      jqPathExpressions:
+        - .metadata.annotations["baremetalhost.metal3.io/paused"]
+{{- if ne ($.Values.baremetalHostInspectionEnabled | default "false") "true" }}
+    inspect.metal3.io: disabled
+{{- end }}
+    bmac.agent-install.openshift.io/infraenv-name: {{ $.Values.clusterName | quote }}
+    bmac.agent-install.openshift.io/hostname: {{ .hostname | quote }}
+    bmac.agent-install.openshift.io/role: {{ .role | quote }}
+{{- if or (and (eq ($.Values.deployCertsToBMCs | default "false") "true") (not $.Values.clusterCurator)) (ne ($.Values.baremetalHostPaused | default "true") "false") }}
+    baremetalhost.metal3.io/paused: ""
+{{- end }}
+{{- if eq ($.Values.baremetalHostResourcePolicy | default "keep") "keep" }}
+    "helm.sh/resource-policy": keep
+    "argocd.argoproj.io/sync-options": "Prune=false"
+{{- end }}
+    "argocd.argoproj.io/sync-wave": "0"
+spec:
+  bootMACAddress: {{ .bootMACAddress }}
+  bmc:
+    address: {{ .bmcAddress }}
+    credentialsName: {{ .bmcSecretName | default (printf "%s-bmc" .name) }}
+    disableCertificateVerification: {{ $.Values.baremetalHostDisableCertificateVerification | default true }}
+  automatedCleaningMode: {{ $.Values.baremetalHostAutomatedCleaningMode | default "disabled" }}
+  bootMode: {{ .bootMode | default $.Values.baremetalHostBootMode | default "UEFI" }}
+  online: {{ $.Values.baremetalHostOnline | default true }}
+  rootDeviceHints:
+{{- if .rootDeviceHints }}
+{{ toYaml .rootDeviceHints | indent 4 }}
+{{- else if .rootDeviceWWN }}
+    wwn: {{ .rootDeviceWWN }}
+{{- else if .rootDeviceByPath }}
+    deviceName: {{ .rootDeviceByPath }}
+{{- end }}
+{{- end }}
+{{- end }}

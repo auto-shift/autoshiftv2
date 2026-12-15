@@ -1,0 +1,78 @@
+# ==============================================================================
+# Cluster Install Example - Two-Node Fencing (TNF)
+# ==============================================================================
+# Two control-plane nodes, no arbiter; Pacemaker fences a failed node through its Redfish BMC.
+# OCP 4.22+ (GA). 4.20-4.21 install as TechPreviewNoUpgrade and can't be upgraded.
+#
+# Shown with clusterInstall.method: argocd (tested live). siteconfig renders it too (BMAC builds the
+# fencing credentials) but was not installed live.
+#
+# MCE 2.17.x forces featureSet DevPreviewNoUpgrade on TNF installs (never upgradable; fixed upstream).
+# If you restrict capabilities (baselineCapabilitySet: None), add CloudCredential or the install
+# hangs in finalizing. Evaluation only on MCE 2.17.
+#
+# Hub prerequisite: assisted-service ships with TNF_CLUSTERS_SUPPORT off. Turn it on in the hub
+# clusterset config (an unsupported assisted-service override):
+#   config.acm.provisioning.assistedServiceConfig.TNF_CLUSTERS_SUPPORT: 'true'
+#
+# clusterInstall.fencing: true gives each control-plane Agent fencing credentials built from the
+# host's BMC address and BMC secret (argocd method: the chart's fencing-credentials Job; siteconfig
+# method: BMAC, via the create-fencing-credentials-secret BMH annotation).
+# See docs/cluster-install.md ("Two-node topologies").
+# ==============================================================================
+
+clusters:
+  my-tnf-cluster:
+    config:
+      clusterSet: managed
+      networking:
+        clusterNetwork: { cidr: 10.128.0.0/14, hostPrefix: 23 }
+        machineNetwork: { cidr: '10.0.0.0/24' }
+        serviceNetwork: [172.30.0.0/16]
+        interfaces:
+          eno1: { type: ethernet, name: eno1, ipv4: static }
+        routes:
+          default: { destination: 0.0.0.0/0, gateway: '10.0.0.1', interface: eno1 }
+        dns:
+          servers: [10.0.0.53]
+      hosts:
+        cp-0:
+          role: master
+          bmcIP: '192.168.1.30'
+          bmcPrefix: 'redfish-virtualmedia+https'   # fencing needs Redfish (no IPMI)
+          bootMACAddress: 'aa:bb:cc:dd:ee:20'
+          rootDeviceHints: { deviceName: /dev/sda }
+          interfaces: [{ name: eno1, macAddress: 'aa:bb:cc:dd:ee:20' }]
+          networking:
+            interfaces:
+              eno1: { ipv4: { addresses: [{ ip: 10.0.0.30, prefixLength: 24 }] } }
+        cp-1:
+          role: master
+          bmcIP: '192.168.1.31'
+          bmcPrefix: 'redfish-virtualmedia+https'
+          bootMACAddress: 'aa:bb:cc:dd:ee:21'
+          rootDeviceHints: { deviceName: /dev/sda }
+          interfaces: [{ name: eno1, macAddress: 'aa:bb:cc:dd:ee:21' }]
+          networking:
+            interfaces:
+              eno1: { ipv4: { addresses: [{ ip: 10.0.0.31, prefixLength: 24 }] } }
+      clusterInstall:
+        createCluster: 'true'
+        method: argocd
+        platform: baremetal
+        baseDomain: example.com
+        openshiftVersion: '4.22.6'
+        openshiftChannel: stable
+        cpuArch: x86_64
+        controlPlaneAgents: 2
+        fencing: true
+        apiVip: '10.0.0.100'
+        ingressVip: '10.0.0.101'
+        mastersSchedulable: true
+        sshPublicKey: 'ssh-ed25519 AAAA...'
+        pullSecretRef: 'default-pull-secret'
+        bmcCredentialRef: 'default-bmc-cred'
+        secretSourceNamespace: 'cluster-install-secrets'
+        argocd:
+          registrationMode: pull
+          autoApproveHosts: true

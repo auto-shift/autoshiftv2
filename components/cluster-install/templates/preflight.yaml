@@ -1,0 +1,116 @@
+{{- include "cluster.init" . }}
+{{- /* Preflight hook Job, runs before reset-bmcs (which reads the BMC Secrets):
+     rejectSiteConfigClusterInstance: "true" => fail the sync if a SiteConfig ClusterInstance with this
+       cluster's name exists in the namespace. Both would own the same ClusterDeployment,
+       AgentClusterInstall and BareMetalHosts. Fail loudly instead of fighting over them.
+     waitForSecrets: "true" (with createSecrets: "false") => block until every Secret the chart consumes
+       exists in the cluster namespace (pull secret + per-node BMC Secrets). Covers Secrets staged
+       asynchronously, e.g. by an ACM policy or External Secrets Operator. */}}
+{{- $createSecrets := ne (toString .Values.createSecrets) "false" }}
+{{- $waitForSecrets := and (not $createSecrets) (eq (toString .Values.waitForSecrets) "true") }}
+{{- $rejectCI := eq (toString .Values.rejectSiteConfigClusterInstance) "true" }}
+{{- if or $waitForSecrets $rejectCI }}
+{{- $argocd := eq (.Values.deployMethod | default "helm" | toString) "argocd" }}
+{{- $hookNs := ternary .Values.namespace .Release.Namespace $argocd }}
+{{- $secrets := list }}
+{{- if $waitForSecrets }}
+{{- $secrets = include "cluster.consumedSecretNames" . | fromJsonArray }}
+{{- end }}
+{{- $timeout := .Values.waitForSecretsTimeoutSeconds | default 1800 | int }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.clusterName }}-preflight
+  namespace: {{ $hookNs }}
+  annotations:
+    {{- include "cluster.hookAnnotations" (dict "root" $ "weight" "-9") | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Values.clusterName }}-preflight
+  namespace: {{ .Values.namespace }}
+  annotations:
+    {{- include "cluster.hookAnnotations" (dict "root" $ "weight" "-9") | nindent 4 }}
+rules:
+{{- if $secrets }}
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+    resourceNames:
+{{- range $secrets }}
+      - {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- if $rejectCI }}
+  - apiGroups: ["siteconfig.open-cluster-management.io"]
+    resources: ["clusterinstances"]
+    verbs: ["get"]
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Values.clusterName }}-preflight
+  namespace: {{ .Values.namespace }}
+  annotations:
+    {{- include "cluster.hookAnnotations" (dict "root" $ "weight" "-9") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Values.clusterName }}-preflight
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.clusterName }}-preflight
+    namespace: {{ $hookNs }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Values.clusterName }}-preflight
+  namespace: {{ $hookNs }}
+  annotations:
+    {{- include "cluster.hookAnnotations" (dict "root" $ "weight" "-8") | nindent 4 }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ $timeout }}
+  template:
+    spec:
+      serviceAccountName: {{ .Values.clusterName }}-preflight
+      restartPolicy: Never
+      containers:
+        - name: preflight
+          image: {{ .Values.cliImage | default "registry.redhat.io/openshift4/ose-cli:latest" }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NAMESPACE
+              value: {{ .Values.namespace | quote }}
+            - name: CLUSTER_NAME
+              value: {{ .Values.clusterName | quote }}
+            - name: REJECT_CLUSTERINSTANCE
+              value: {{ $rejectCI | toString | quote }}
+            - name: SECRETS
+              value: {{ join " " $secrets | quote }}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -u
+              if [ "$REJECT_CLUSTERINSTANCE" = "true" ]; then
+                # Empty output when absent; the CRD missing (no SiteConfig operator) is also "absent".
+                ci="$(oc get clusterinstances.siteconfig.open-cluster-management.io "$CLUSTER_NAME" -n "$NAMESPACE" --ignore-not-found -o name 2>/dev/null || true)"
+                if [ -n "$ci" ]; then
+                  echo "ERROR: $NAMESPACE/$ci exists. This cluster is already being installed by SiteConfig."
+                  echo "Refusing to sync: both would own the same ClusterDeployment, AgentClusterInstall and BareMetalHosts."
+                  echo "Delete the ClusterInstance (or set clusterInstall.method back to siteconfig) and sync again."
+                  exit 1
+                fi
+              fi
+              for s in $SECRETS; do
+                until oc get secret "$s" -n "$NAMESPACE" -o name >/dev/null 2>&1; do
+                  echo "waiting for Secret $NAMESPACE/$s"
+                  sleep 10
+                done
+                echo "found Secret $NAMESPACE/$s"
+              done
+{{- end }}

@@ -45,6 +45,11 @@ NC := \033[0m
 BOOTSTRAP_CHARTS := $(shell find . -maxdepth 2 -name Chart.yaml -not -path "./policies/*" -not -path "./autoshift/*" -exec dirname {} \;)
 POLICY_CHARTS := $(shell find policies -maxdepth 3 -name Chart.yaml -exec dirname {} \;)
 POLICY_NAMES := $(notdir $(POLICY_CHARTS))
+# Component charts that are run by Applications the autoshift chart renders itself (e.g.
+# cluster-install's argocd method). Pushed next to the policies (same autoshiftOciRepo) under their
+# Chart.yaml name, but never listed in policy-list.txt. (components/operator-install is a local
+# kustomize helmCharts input, not published.)
+COMPONENT_CHARTS := components/cluster-install
 # Charts deployed as dedicated Applications (full label/config data), NOT via the ApplicationSet list.
 # Still packaged/pushed to OCI, but must be kept out of policy-list.txt to avoid a duplicate Application.
 DEDICATED_APP_NAMES := cluster-labels cluster-config-maps
@@ -146,8 +151,8 @@ update-versions: validate-version ## Update all chart versions
 		yq eval -i '.version = "$(VERSION)" | .appVersion = "$(VERSION)"' $(chart)/Chart.yaml;)
 	@# Update autoshift chart
 	@yq eval -i '.version = "$(VERSION)" | .appVersion = "$(VERSION)"' autoshift/Chart.yaml
-	@# Update policy charts
-	@$(foreach chart,$(POLICY_CHARTS), \
+	@# Update policy and component charts
+	@$(foreach chart,$(POLICY_CHARTS) $(COMPONENT_CHARTS), \
 		yq eval -i '.version = "$(VERSION)" | .appVersion = "$(VERSION)"' $(chart)/Chart.yaml;)
 	@printf "$(GREEN)✓$(NC) All chart versions updated to $(VERSION)\n"
 
@@ -181,6 +186,9 @@ package-charts: ## Package all Helm charts
 	@printf "$(BLUE)[INFO]$(NC) Packaging policy charts to $(CHARTS_DIR)/policies/...\n"
 	@$(foreach chart,$(POLICY_CHARTS), \
 		echo "  - Packaging $(notdir $(chart))..."; \
+		helm package $(chart) -d $(CHARTS_DIR)/policies >/dev/null;)
+	@$(foreach chart,$(COMPONENT_CHARTS), \
+		echo "  - Packaging component $(notdir $(chart))..."; \
 		helm package $(chart) -d $(CHARTS_DIR)/policies >/dev/null;)
 	@# Package autoshift chart (last, after template generation)
 	@printf "$(BLUE)[INFO]$(NC) Packaging autoshift chart...\n"

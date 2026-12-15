@@ -1,0 +1,26 @@
+{{- include "cluster.init" . }}
+{{- if or (eq .Values.registrationMode "pull") (eq (toString .Values.createManagedCluster) "true") }}
+---
+apiVersion: cluster.open-cluster-management.io/v1
+kind: ManagedCluster
+metadata:
+  name: {{ .Values.clusterName }}
+  annotations:
+    argocd.argoproj.io/ignore-differences: |
+      jsonPointers:
+        - /metadata/labels
+        - /metadata/annotations
+  labels:
+    cloud: auto-detect
+    vendor: OpenShift
+    name: {{ .Values.clusterName }}
+{{- if .Values.clusterSet }}
+    cluster.open-cluster-management.io/clusterset: {{ .Values.clusterSet }}
+{{- end }}
+{{- range $key, $value := .Values.managedClusterLabels }}
+    {{ $key }}: {{ $value | quote }}
+{{- end }}
+    {{- include "cluster.commonLabels" . | nindent 4 }}
+spec:
+  hubAcceptsClient: true
+{{- end }}

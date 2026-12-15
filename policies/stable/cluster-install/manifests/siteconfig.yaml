@@ -7,7 +7,8 @@ object-templates-raw: |
     {{- $config := ($cm.data.config | fromYaml) }}
     {{- $ci := (index $config "clusterInstall" | default dict) }}
     {{- $platform := (index $ci "platform" | default "baremetal") }}
-    {{- if and (eq (index $ci "createCluster" | default "") "true") (eq $platform "baremetal") (or (empty $mc) (eq $mcOwningNs $cm.metadata.namespace)) }}
+    {{- $method := (index $ci "method" | default "siteconfig") }}
+    {{- if and (eq (index $ci "createCluster" | default "") "true") (eq $platform "baremetal") (ne $method "argocd") (or (empty $mc) (eq $mcOwningNs $cm.metadata.namespace)) }}
       {{- $networking := (index $config "networking") }}
       {{- $hosts := (index $config "hosts") }}
       {{- $openshiftVersion := (index $ci "openshiftVersion") }}
@@ -15,9 +16,17 @@ object-templates-raw: |
       {{- $imageSet := (index $ci "clusterImageSet" | default (printf "openshift-image-set-%s" $openshiftVersion)) }}
       {{- $controlPlaneCount := (index $ci "controlPlaneAgents" | default 3 | toInt) }}
       {{- $workerAgents := (index $ci "workerAgents" | default 0 | toInt) }}
+      {{- /* Two-node arbiter (TNA): hosts with role arbiter; two-node fencing (TNF): clusterInstall.fencing */}}
+      {{- $arbiterCount := 0 }}
+      {{- range $_, $h := $hosts }}
+        {{- if eq (index $h "role" | default "master") "arbiter" }}
+          {{- $arbiterCount = add $arbiterCount 1 }}
+        {{- end }}
+      {{- end }}
+      {{- $fencing := (eq (printf "%v" (index $ci "fencing" | default false)) "true") }}
       {{- $workerCount := $workerAgents }}
       {{- if (eq $workerCount 0) }}
-        {{- $workerCount = (sub (len (keys $hosts)) $controlPlaneCount) }}
+        {{- $workerCount = (sub (sub (len (keys $hosts)) $controlPlaneCount) $arbiterCount) }}
       {{- end }}
       {{- $baseDomain := (index $ci "baseDomain" | default "") }}
       {{- if not $baseDomain }}
@@ -236,6 +245,9 @@ object-templates-raw: |
             provisionRequirements:
               controlPlaneAgents: {{ $controlPlaneCount }}
               workerAgents: {{ $workerCount }}
+          {{- if (gt $arbiterCount 0) }}
+              arbiterAgents: {{ $arbiterCount }}
+          {{- end }}
           {{- else }}
             provisionRequirements:
               controlPlaneAgents: 1
@@ -386,6 +398,10 @@ object-templates-raw: |
             annotations:
               inspect.metal3.io: disabled
               bmac.agent-install.openshift.io/hostname: {{ $hostFQDN }}
+          {{- if $fencing }}
+              # TNF: BMAC builds the Agent's fencing credentials from this BMH's BMC address and secret
+              bmac.agent-install.openshift.io/create-fencing-credentials-secret: "true"
+          {{- end }}
             labels:
               infraenvs.agent-install.openshift.io: {{ $clusterName }}
           spec:
@@ -511,9 +527,17 @@ object-templates-raw: |
           {{- end }}
                   link-aggregation:
                     mode: {{ $bondMode }}
-          {{- if $bondMiimon }}
+          {{- $bondOpts := (index $topoIface "options" | default dict) }}
+          {{- if or $bondMiimon $bondOpts }}
                     options:
+          {{- if $bondMiimon }}
                       miimon: {{ $bondMiimon }}
+          {{- end }}
+          {{- range $optKey, $optVal := $bondOpts }}
+          {{- if not (and $bondMiimon (eq $optKey "miimon")) }}
+                      {{ $optKey }}: {{ $optVal | quote }}
+          {{- end }}
+          {{- end }}
           {{- end }}
           {{- if (gt (len $ports) 0) }}
                     port:
@@ -574,6 +598,9 @@ object-templates-raw: |
         baseDomain: {{ $baseDomain }}
         clusterImageSetNameRef: {{ $imageSet }}
         clusterName: {{ $clusterName }}
+      {{- if (gt $arbiterCount 0) }}
+        clusterType: HighlyAvailableArbiter
+      {{- end }}
       {{- if (eq (index $ci "cpuPartitioning" | default "None") "AllNodes") }}
         cpuPartitioningMode: AllNodes
       {{- end }}

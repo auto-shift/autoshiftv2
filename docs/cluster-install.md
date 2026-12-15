@@ -805,8 +805,8 @@ SNO clusters automatically get `userManagedNetworking: true` and do not require 
 The policy dependency chain prevents partial deployments:
 
 ```
-                                                 /--> siteconfig (baremetal)
-prereqs (Compliant) --> secrets (Compliant) --<
+                                                 /--> siteconfig (baremetal, method: siteconfig)
+prereqs (Compliant) --> secrets (Compliant) --<---> argocd Application (method: argocd, see below)
                                                  \--> cluster-install-aws (aws)
 ```
 
@@ -866,6 +866,170 @@ oc describe configurationpolicy policy-cluster-install-siteconfig -n local-clust
 The BMC is unreachable. Verify BMC IP, credentials, and network connectivity from the hub cluster.
 
 ---
+
+## Method: argocd (edge clusters)
+
+`clusterInstall.method: argocd` uses the same `networking` / `hosts` / `disconnected` /
+`clusterInstall` schema. Instead of a SiteConfig `ClusterInstance`, the cluster is installed by
+the `components/cluster-install` Helm chart, run as one ArgoCD Application per cluster
+(`<release>-install-<cluster>` in the GitOps namespace). SiteConfig remains the default; use the
+argocd method when you need what SiteConfig does not do:
+
+- **BMC lifecycle**: reset BMCs, eject stale virtual media, and delete stale Ironic nodes before
+  install; push the hub CA into the BMC trust stores; set boot-from-disk afterwards
+- **Pull-mode registration**: the spoke registers itself, so the hub never needs to reach the spoke
+- **Ordered, observable steps**: each step is an ArgoCD sync wave, visible in the Application
+
+See `autoshift/values/clusters/_example-cluster-install-edge.yaml` for every option.
+
+### What owns what
+
+| Concern | Owner |
+|---------|-------|
+| Namespace, KlusterletAddonConfig, ClusterImageSet | `policy-cluster-install-prereqs` (same as SiteConfig) |
+| Pull secret / BMC Secrets, `secrets.source: policy` | `policy-cluster-install-secrets` copies from `secretSourceNamespace` |
+| Pull secret / BMC Secrets, `secrets.source: eso` | the chart's ExternalSecrets (the policy copy is skipped) |
+| ClusterDeployment, AgentClusterInstall, InfraEnv, BMH, NMStateConfig, ManagedCluster | the chart |
+| `ClusterInstance` | none: `policy-cluster-install-siteconfig` skips argocd clusters |
+| Day-2 (nmstate, disconnected mirrors, ...) | the usual policies, which read the same rendered config |
+
+The ManagedCluster is created with the cluster's `autoshift.io/*` labels plus the owning
+labels, so policies bind as soon as the cluster imports. `cluster-labels` then takes over the
+labels as usual.
+
+### Sync waves
+
+| Phase / wave | Resources |
+|------|-----------|
+| PreSync −10 | ExternalSecrets (`secrets.source: eso` only) |
+| PreSync −8 | `<cluster>-preflight` Job. Fails if a SiteConfig `ClusterInstance` with the same name exists, then waits (default 30 min) for the pull and BMC Secrets |
+| PreSync 0 | `<cluster>-reset-bmcs` Job (`resetBMCs`). It is skipped once the AgentClusterInstall exists, so later syncs never reset BMCs on an installed cluster |
+| −5 … −1 | Namespace, install manifests ConfigMap, mirror registry ConfigMap, ClusterCurator, node-configs |
+| 0 | ClusterDeployment, AgentClusterInstall, InfraEnv, BareMetalHosts (created paused), NMStateConfig, ManagedCluster |
+| 1 | configure-bmcs: hub ingress CA and Ironic cert into the BMC trust stores (`deployCertsToBMCs`), then unpause the BMHs |
+| 2 | patch-bmh: set the BMH image URL from the InfraEnv ISO |
+| 4 | configure-bmc-boot: waits for every agent to register (the discovery ISO is running), then ejects virtual media and sets a continuous boot-from-disk override |
+| 5 | auto-approve agents once every host has registered (`autoApproveHosts`; pins the install disk from `rootDeviceHints`); pull mode: update-agents / update-manifests; two-node fencing credentials (`fencing`). Standalone chart use only: argocd-agent registration (`argocdAgent`) |
+| 6 | scrub-install-credentials (pull mode): waits for the install to complete, then removes the credential entries from the install manifests ConfigMaps (see below) |
+
+Install manifests can only come from ConfigMaps (`manifestsConfigMapRefs`). Pull mode therefore
+puts the klusterlet bootstrap credentials in one (`import-configmap.yaml`). In standalone use, the
+chart's `argocdAgent` also puts the agent's client certificate and private key in another
+(`argocd-agent-client-tls.yaml`).
+assisted-service only reads them to build the install. Once the AgentClusterInstall reports
+`Completed`, the wave-6 Job deletes those entries, so the hub keeps the key only in the
+cert-manager Secret. On the spoke, the pull-mode import Job deletes its `spoke-config` ConfigMap
+and its cluster-admin ClusterRoleBinding after the import manifests are applied.
+
+The Application syncs automatically (`selfHeal: true`, `prune: false`) and retries with backoff.
+Install-step Jobs run once. After a chart upgrade, their pod template differences are ignored (Job
+templates are immutable). To re-run a step with the new template, delete its Job and Argo recreates
+it.
+Status fields that the Jobs and controllers patch are in `ignoreDifferences`.
+
+### Rollout order
+
+Upgrade AutoShift, which updates the policies, **before** switching an existing cluster to
+`method: argocd`. If the rendered config reaches the hub while the old siteconfig policy is
+still active, that policy can create a `ClusterInstance` for the cluster. The chart's preflight
+Job rejects this case and the Application stays in a failed sync. Delete the `ClusterInstance`
+(and its generated resources), then let the Application retry.
+
+### Secrets
+
+- `secrets.source: policy` (default): create `pullSecretRef` and `bmcCredentialRef` in
+  `secretSourceNamespace`, exactly as for SiteConfig.
+- `secrets.source: eso`: set `argocd.secrets.eso.secretStoreRef` and the remote keys. The
+  ExternalSecrets use `creationPolicy: Orphan`, so the Secrets survive Application deletion.
+  `pullSecretRef` is not required.
+
+Secrets are never taken from values files.
+
+### Teardown
+
+- **Default** (`allowCascadeDelete: false`, `baremetalHostResourcePolicy: keep`): deleting the
+  cluster from values deletes the Application only. The installed resources stay in place.
+  Remove them deliberately: delete the ManagedCluster, then the cluster namespace (BMHs
+  deprovision and power off).
+- **`allowCascadeDelete: true`**: adds the ArgoCD resources finalizer. Deleting the
+  Application deletes the BMHs, ClusterDeployment and the other chart resources.
+- **Reusing hosts for a different cluster** (for example three SNOs becoming one compact
+  cluster): remove the old clusters in one change and add the new one in a later change, after the
+  old BMHs are gone. Otherwise the new Application's `reset-bmcs` and BMHs race the old BMHs,
+  which target the same BMCs.
+- **Before reinstalling** the same hosts, make sure the old Agents and the assisted-service
+  host records are gone (delete the namespace and wait). `resetBMCs` with `cleanIronicNodes`
+  handles stale Ironic nodes and virtual media.
+
+### Migrating from flat chart values
+
+Standalone builds of the chart used flat values (`clusterName`, `nodes`, `pullSecret`, ...). Those
+are deprecated. Convert them with:
+
+```bash
+tools/cluster-install/convert-flat-values.py old-values.yaml -o autoshift/values/clusters/my-cluster.yaml
+```
+
+The converter never copies the pull secret or BMC passwords. It writes `pullSecretRef` /
+`bmcCredentialRef` names and prints the Secrets to create. The host keys come from the node
+hostnames, so BMH names can change (for example `node0` becomes `cp-0`). Review the output, then
+render it with `helm template autoshift/ ...` to run validation.
+
+### Argo CD agent
+
+The chart can enroll a cluster in an Argo CD agent principal at install time (`argocdAgent` in
+standalone chart values), but AutoShift does not use that. AutoShift enrolls clusters with its own
+agent policies after import. In pull mode the import happens during the install, so the agent comes
+up as soon as policies reach the new cluster. Set the mode label on the cluster, for example
+`gitops-infra: 'agent-autonomous'`; see [Argo CD agent](gitops-agent.md).
+`clusterInstall.argocd.argocdAgent` is rejected with a pointer there.
+
+## Two-node topologies
+
+| Topology | How to configure | SiteConfig method | ArgoCD method |
+|---|---|---|---|
+| **Two-node arbiter (TNA)**, OCP 4.19+ | `controlPlaneAgents: 2`, two `role: master` hosts, one `role: arbiter` host | Rendered: the ClusterInstance gets `clusterType: HighlyAvailableArbiter` (live install blocked by hardware boot handling on the test hardware) | Supported and tested: the AgentClusterInstall gets `provisionRequirements.arbiterAgents` |
+| **Two-node fencing (TNF)**, OCP 4.22+ (4.20–4.21: TechPreviewNoUpgrade) | `controlPlaneAgents: 2`, two `role: master` hosts, `clusterInstall.fencing: true`, Redfish BMCs | Rendered: BMAC builds fencing credentials from the BMH annotation (not tested live) | Supported and tested: the chart's `fencing-credentials` Job sets them |
+
+TNA details:
+
+- The arbiter is an etcd member that runs no workloads, so it can be a much smaller machine.
+- Set `mastersSchedulable: true`: there are no workers.
+- Arbiter hosts are not counted in `controlPlaneAgents` or as workers.
+- Validation allows only the supported 2+1 layout.
+
+TNF details:
+
+- Pacemaker on the two control-plane nodes fences a failed peer through its BMC. Each control-plane
+  Agent needs `spec.fencingCredentialsSecretRef`, a Secret holding the BMC `address`, `username`,
+  `password` and `certificateVerification`. With `clusterInstall.fencing: true`:
+  - **SiteConfig method:** the BareMetalHosts are BMAC-managed, so they get
+    `bmac.agent-install.openshift.io/create-fencing-credentials-secret` and BMAC builds the Secret
+    from the BMH's BMC address and credentials Secret.
+  - **ArgoCD method:** the chart does not hand BareMetalHosts to BMAC, so that annotation would do
+    nothing. A wave-5 Job (`<cluster>-fencing-credentials`) does the same work: it matches each
+    control-plane Agent by boot MAC, writes `<agent>-fencing-credentials`, and sets the ref. The BMC
+    username and password are copied as base64 and never decoded or logged.
+  - `certificateVerification` follows the BMH's `disableCertificateVerification` (default `Disabled`).
+- The BMC address is used as-is (for example `redfish-virtualmedia+https://10.0.0.20/redfish/v1/Systems/1`).
+  cluster-etcd-operator takes the host, port (443/80 from the scheme if omitted) and systems path from it.
+- Fencing needs Redfish (`bmcPrefix` containing `redfish`). IPMI is rejected.
+- **MCE 2.17.x:** assisted-service forces `featureSet: DevPreviewNoUpgrade` on TNF installs, so the
+  cluster can never be upgraded (fixed upstream for 4.22 GA). With `baselineCapabilitySet: None`,
+  also enable `CloudCredential`, or the install hangs in `finalizing`. Use TNF on MCE 2.17 for
+  evaluation only.
+- **Hub prerequisite:** assisted-service defaults to `TNF_CLUSTERS_SUPPORT=false`. Turn it on in
+  the hub clusterset config, through the assisted-service override that Red Hat does not support:
+
+  ```yaml
+  config:
+    acm:
+      provisioning:
+        assistedServiceConfig:
+          TNF_CLUSTERS_SUPPORT: 'true'
+  ```
+
+Test results: `docs/test-results/cluster-install-argocd-method.md`.
 
 ## AWS cluster provisioning
 

@@ -1,0 +1,169 @@
+# ==============================================================================
+# Cluster Install Example - Edge Baremetal Cluster via the ArgoCD method
+# ==============================================================================
+# clusterInstall.method: argocd installs the cluster with the components/cluster-install chart,
+# run as one ArgoCD Application per cluster (<release>-install-<cluster>) instead of the
+# SiteConfig ClusterInstance. Use it when you need what SiteConfig doesn't do:
+#   - BMC lifecycle: reset BMCs / eject stale media / clean Ironic before install, inject the hub
+#     CA into BMC trust stores, set boot-from-disk afterwards
+#   - pull-mode registration: the spoke registers itself, no hub-to-spoke connectivity needed
+#   - argocd-agent enrollment with a hub principal
+#   - ordered, observable install steps (ArgoCD sync waves)
+#
+# The networking / hosts / disconnected blocks are the same schema as the SiteConfig method, and
+# the nmstate and disconnected-mirror policies keep reading them after install.
+#
+# Usage in ArgoCD Application (or helm upgrade -f):
+#   valueFiles:
+#     - values/global.yaml
+#     - values/clustersets/hub.yaml
+#     - values/clustersets/managed.yaml
+#     - values/clusters/my-edge-cluster.yaml    # <-- this file
+#
+# Prerequisites:
+#   - Hub clusterset must have: cluster-install: 'true', acm-enable-provisioning: 'true'
+#   - Secrets: either source Secrets in cluster-install-secrets (secrets.source: policy, default)
+#     or a (Cluster)SecretStore for External Secrets Operator (secrets.source: eso)
+#
+# Any key below can also be set once in a clusterset's config (e.g. an `edge` clusterset that sets
+# clusterInstall.method: argocd and the argocd defaults for every cluster in it).
+#
+# See docs/cluster-install.md ("Method: argocd") for the sync-wave flow and teardown.
+# ==============================================================================
+
+clusters:
+  my-edge-cluster:
+    labels:
+      # AutoShift labels are also stamped on the ManagedCluster at creation, so policies bind
+      # as soon as the cluster imports.
+      nmstate: 'true'
+      # Argo CD agent: AutoShift's agent policies enroll the cluster after import (pull mode imports
+      # during the install). See docs/gitops-agent.md.
+      # gitops-infra: 'agent-autonomous'
+    config:
+      clusterSet: managed
+
+      networking:
+        clusterNetwork:
+          cidr: 10.128.0.0/14
+          hostPrefix: 23
+        machineNetwork:
+          cidr: '10.0.0.0/24'
+        serviceNetwork:
+          - 172.30.0.0/16
+        interfaces:
+          eno1:
+            type: ethernet
+            name: eno1
+            ipv4: disabled
+          eno2:
+            type: ethernet
+            name: eno2
+            ipv4: disabled
+          mgmt:
+            type: bond
+            name: bond0
+            mode: 802.3ad
+            miimon: 100
+            options:                     # extra link-aggregation options (optional)
+              xmit_hash_policy: layer2+3
+            ports: [eno1, eno2]
+            mtu: 1500
+            ipv4: static                 # per-host addresses below
+        routes:
+          default:
+            destination: 0.0.0.0/0
+            gateway: '10.0.0.1'
+            interface: bond0
+        dns:
+          servers:
+            - 10.0.0.53
+
+      hosts:
+        edge-0:
+          role: master
+          bmcIP: '192.168.1.10'
+          bmcPrefix: 'redfish-virtualmedia+https'
+          bmcEndpoint: '/redfish/v1/Systems/system'
+          # bmcCredentialRef:            # policy secrets: source Secret name/namespace for this host
+          #   name: 'edge-0-bmc'         # eso secrets: the remote key for this host
+          # bootMode: UEFI               # UEFI (default), UEFISecureBoot, legacy
+          bootMACAddress: 'aa:bb:cc:dd:ee:01'
+          rootDeviceHints:               # required with autoApproveHosts
+            wwn: 'eui.0000000000000001'
+          interfaces:
+            - macAddress: 'aa:bb:cc:dd:ee:01'
+              name: 'eno1'
+            - macAddress: 'aa:bb:cc:dd:ee:02'
+              name: 'eno2'
+          networking:
+            interfaces:
+              mgmt:
+                ipv4:
+                  addresses:
+                    - ip: 10.0.0.10
+                      prefixLength: 24
+
+      clusterInstall:
+        createCluster: 'true'
+        method: argocd                   # 'siteconfig' (default) or 'argocd'
+        platform: baremetal
+        baseDomain: example.com          # required with method: argocd
+        openshiftVersion: '4.22.6'
+        openshiftChannel: stable         # ClusterImageSet channel label (default: stable)
+        controlPlaneAgents: 1            # 1 = SNO; 3 = compact (needs apiVip/ingressVip)
+        # cpuPartitioning: AllNodes
+        # fips: true
+        sshPublicKey: 'ssh-ed25519 AAAA...'   # inline only (sshPublicKeyRef is not supported)
+        ntpSources:
+          - 10.0.0.1
+
+        # --- Secrets (secrets.source: policy) ---
+        # policy-cluster-install-secrets copies these from secretSourceNamespace into the
+        # cluster namespace as <cluster>-pull-secret and <host>-bmc-cred.
+        pullSecretRef: 'default-pull-secret'
+        bmcCredentialRef: 'default-bmc-cred'
+        secretSourceNamespace: 'cluster-install-secrets'
+
+        argocd:
+          registrationMode: pull         # push (default) | pull (spoke-initiated registration)
+          resetBMCs: true                # PreSync: eject stale media, clear boot override (first sync only)
+          rebootBMCs: false              # with resetBMCs: Redfish manager reset first
+          cleanIronicNodes: true         # with resetBMCs: delete stale Ironic nodes for these BMCs
+          deployCertsToBMCs: true        # wave 1: hub ingress CA + Ironic cert into BMC trust stores
+          autoApproveHosts: true         # wave 3: approve agents once all registered (pins install disk)
+          # baremetalHostPaused: false   # true = manual: BMO won't power on / mount the ISO
+          # inspection: false            # Ironic hardware inspection
+          # automatedCleaningMode: disabled   # disabled | metadata | full
+          # bootMode: UEFI               # default for all hosts
+          # baremetalHostResourcePolicy: keep # keep: BMHs survive Application deletion
+          # clusterNetworkMTU: 1400
+          # kernelArguments:             # discovery ISO kernel args
+          #   - operation: append
+          #     value: 'console=ttyS0,115200n8'
+          # capabilities:                # install-config capabilities
+          #   baselineCapabilitySet: None
+          #   additionalEnabledCapabilities: [baremetal, Console, Ingress, NodeTuning, OperatorLifecycleManager, marketplace]
+          # proxy: { httpProxy: '', httpsProxy: '', noProxy: '' }
+          # clusterManifests:            # extra install-time manifests: filename -> YAML text
+          #   99-master-kargs.yaml: |
+          #     apiVersion: machineconfiguration.openshift.io/v1
+          #     ...
+          # addons:                      # governance addons come from KlusterletAddonConfig;
+          #   governanceStandaloneHubTemplating: true   # only the standalone hub-templating addon is here
+          #   hubTemplatingSecretAccess:
+          #     - namespace: stackrox
+          # secrets:                     # default: source: policy
+          #   source: eso
+          #   eso:
+          #     secretStoreRef: { name: vault, kind: ClusterSecretStore }
+          #     refreshInterval: 1h
+          #     pullSecret: { key: ocp/pull-secret, property: dockerconfigjson }
+          #     bmc: { key: bmc/default, usernameProperty: username, passwordProperty: password }
+          # clusterCurator:              # AAP prehooks via ClusterCurator
+          #   towerAuthSecret: aap-credentials-for-acm
+          #   prehook:
+          #     - name: Configure BMC Certificates
+          #       type: Job
+          # allowCascadeDelete: false    # true adds the ArgoCD resources-finalizer: deleting the
+          #                              # Application then deletes BMHs, ClusterDeployment, ...
