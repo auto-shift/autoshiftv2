@@ -191,7 +191,7 @@ namespaces. The teardown therefore runs as three policies, rendered from the sha
 **Why a separate inform policy.** An enforcing `mustnothave` reports Compliant as soon as the delete
 call returns, while the object is still Terminating. A dependency on it would release the operator
 removal too early. The inform copy issues no delete, so it stays NonCompliant until every instance
-is actually gone, and that is the policy the operator removal waits for.
+it covers, top level and child, is actually gone, and that is the policy the operator removal waits for.
 
 **How the operands are found.** Operator Lifecycle Manager labels every custom resource definition
 that an operator's cluster service version owns with `operators.coreos.com/<package>.<namespace>`,
@@ -201,10 +201,12 @@ list. Each instance falls into one of three classes:
 
 - **Top level**: no owner reference, and no `app.kubernetes.io/managed-by` label other than Helm.
   The enforce policy deletes it, and the inform policy waits for it.
-- **Child**: owned by an object of one of this operator's kinds. The parent's deletion removes it,
-  so only the inform policy waits for it.
+- **Child**: every owner is an object of one of this operator's kinds. The parent's deletion
+  removes it, so only the inform policy waits for it.
 - **Foreign**: owned or managed by something else, such as a dashboard object another operator
-  creates from these kinds. Neither policy touches it.
+  creates from these kinds. An object with one owner from this operator and another from elsewhere
+  is foreign too, because garbage collection keeps it while the other owner exists. Neither policy
+  touches it.
 
 **What stays.** The custom resource definitions stay. A `mustnothave` against a kind whose
 definition is gone reports NonCompliant forever, and other operators can depend on the definitions.
@@ -228,9 +230,11 @@ Three cautions:
   start, and the enforce policy deletes them again within seconds. If the operator restarts in the
   moment before it is removed, a recreated object with a finalizer can be left Terminating. Remove
   the finalizer by hand. An operator that recreates objects continuously holds the barrier
-  NonCompliant; leave those kinds out with the chart's `excludeKinds` value. An excluded kind is
-  neither deleted nor waited for, so its instances can remain after the operator is removed. Set
-  the same `excludeKinds` in both the `remove-operands` and `operands-gone` kustomizations.
+  NonCompliant; leave those kinds out with the chart's `excludeKinds` value. Write each entry as
+  `<plural>.<group>`, such as `scansettings.compliance.openshift.io`; a kind name such as
+  `ScanSetting` matches nothing and is ignored. An excluded kind is neither deleted nor waited for,
+  so its instances, and the objects they own, can remain after the operator is removed. Set the
+  same `excludeKinds` in both the `remove-operands` and `operands-gone` kustomizations.
 - **Not every operator can take this.** OpenShift GitOps owns the Argo CD Applications that deploy
   AutoShift itself, and Red Hat Advanced Cluster Management and its global hub run the policies
   and the hub that the teardown depends on. Their policies carry no teardown, and the generator

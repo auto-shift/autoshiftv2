@@ -27,8 +27,10 @@
 {{- end }}
 # Each instance is one of three things:
 #   top-level  no owner, and not stamped managed-by an operator other than Helm. Enforce deletes it.
-#   child      owned by a kind of this same operator. Never deleted directly, since that fights the
-#              controller recreating it; the barrier waits for its parent's controller to remove it.
+#   child      every owner is a kind of this same operator. Never deleted directly, since that fights
+#              the controller recreating it; the barrier waits for its parent's controller to remove it.
+#              An object with any other owner as well is foreign: garbage collection keeps it while
+#              that owner lives, so waiting on it would hold the barrier forever.
 #   foreign    anything else: another operator's object built on these kinds (OpenShift
 #              Virtualization ships PersesDashboards owned by its hco-operator Deployment), or an
 #              owner-less child stamped managed-by its operator (the HyperConverged children).
@@ -56,10 +58,10 @@
 {{- $owners := dig "metadata" "ownerReferences" list $obj }}
 {{- $managedBy := dig "metadata" "labels" "app.kubernetes.io/managed-by" "" $obj }}
 {{- $topLevel := and (empty $owners) (or (empty $managedBy) (eq $managedBy "Helm")) }}
-{{- $child := false }}
+{{- $child := not (empty $owners) }}
 {{- range $o := $owners }}
-{{- if has (printf "%s/%s" (regexReplaceAll "/[^/]*$" $o.apiVersion "") $o.kind) $ownKeys }}
-{{- $child = true }}
+{{- if not (has (printf "%s/%s" (regexReplaceAll "/[^/]*$" $o.apiVersion "") $o.kind) $ownKeys) }}
+{{- $child = false }}
 {{- end }}
 {{- end }}
 {{- if or $topLevel (and $verify $child) }}
