@@ -80,6 +80,8 @@ spec:
           evaluationInterval:
             compliant: {{ ((($.Values.autoshift).evaluationInterval).compliant) | default "10m" }}
             noncompliant: {{ ((($.Values.autoshift).evaluationInterval).noncompliant) | default "30s" }}
+          customMessage:
+            noncompliant: '{{ "{{" }} regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim {{ "}}" }}'
           object-templates-raw: |
             {{ "{{hub" }} $gitopsNamespace := index .ManagedClusterLabels "autoshift.io/gitops-namespace" | default "{{ .Values.gitopsNamespace | default .Values.gitops.argoNamespace }}" {{ "hub}}" }}
             {{/* Infra ArgoCD tuning (resources, autoscale, processors, rbac) comes from this cluster's
@@ -327,7 +329,9 @@ spec:
                         value: "true"
                       - name: KUSTOMIZE_PLUGIN_HOME
                         value: /etc/kustomize/plugin
-                    {{ "{{-" }} if not $pgImage {{ "}}" }}{{ "{{" }} fail "gitops: Deployment acm-cli-downloads was not found in open-cluster-management and gitops.policyGenerator.acmCliImage is not set, so the repo-server has no PolicyGenerator image. The ArgoCD instance was left as it is. Check that the MultiClusterHub console component is enabled, or set acmCliImage." {{ "}}" }}{{ "{{-" }} end {{ "}}" }}
+                    {{ "{{-" }} if not $pgImage {{ "}}" }}
+                    {{ "{{" }} fail "gitops: Deployment acm-cli-downloads was not found in open-cluster-management and gitops.policyGenerator.acmCliImage is not set, so the repo-server has no PolicyGenerator image. The ArgoCD instance was left as it is. Check that the MultiClusterHub console component is enabled, or set acmCliImage." {{ "}}" }}
+                    {{ "{{-" }} end {{ "}}" }}
                     initContainers:
                       # Stages the PolicyGenerator binary out of the ACM CLI downloads image.
                       - name: policy-generator-install

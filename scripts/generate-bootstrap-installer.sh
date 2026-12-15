@@ -475,8 +475,15 @@ oc wait --for=condition=Complete multiclusterhub multiclusterhub \
   -n open-cluster-management --timeout=900s
 
 # Required before installing GitOps in source mode. rollout status fails at once if the
-# Deployment does not exist yet, so wait for it to appear first.
-until oc get deploy/acm-cli-downloads -n open-cluster-management >/dev/null 2>&1; do sleep 10; done
+# Deployment does not exist yet, so wait up to 15 minutes for it to appear first.
+for _ in $(seq 1 90); do
+  oc get deploy/acm-cli-downloads -n open-cluster-management >/dev/null 2>&1 && break
+  sleep 10
+done
+oc get deploy/acm-cli-downloads -n open-cluster-management >/dev/null 2>&1 || {
+  echo "Error: acm-cli-downloads was not created in open-cluster-management within 15 minutes."
+  exit 1
+}
 oc rollout status deploy/acm-cli-downloads -n open-cluster-management --timeout=15m
 ```
 
