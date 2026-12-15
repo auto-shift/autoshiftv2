@@ -149,6 +149,48 @@ func TestNNCP_SkipsBrExUplink(t *testing.T) {
 			[]string{"nmstate-host-node-a", "ip: 10.0.200.10", "name: bond1.200"},
 			[]string{"nmstate-host-node-b", "ip: 10.0.0.10", "ip: 10.0.0.11", "name: bond0.100"})
 	})
+	t.Run("per-host: each host's own uplink, from its own default route", func(t *testing.T) {
+		// node-a's uplink is bond0.100, node-b's is bond1.200. Each host keeps the other chain's
+		// override; the cluster-wide NNCPs skip both chains (one NNCP cannot be both).
+		n := baseNetworking("bond0.100")
+		delete(n["routes"].(map[string]interface{}), "default")
+		addr := func(ip string, prefix int) map[string]interface{} {
+			return map[string]interface{}{"ipv4": map[string]interface{}{"addresses": []interface{}{map[string]interface{}{"ip": ip, "prefixLength": prefix}}}}
+		}
+		hosts := map[string]interface{}{
+			"node-a": map[string]interface{}{"networking": map[string]interface{}{
+				"interfaces": map[string]interface{}{"mgmt-vlan": addr("10.0.0.10", 25), "storage-vlan": addr("10.0.200.10", 24)},
+				"routes":     map[string]interface{}{"default": map[string]interface{}{"destination": "0.0.0.0/0", "gateway": "10.9.9.1", "interface": "bond0.100"}},
+			}},
+			"node-b": map[string]interface{}{"networking": map[string]interface{}{
+				"interfaces": map[string]interface{}{"mgmt-vlan": addr("10.0.0.11", 25), "storage-vlan": addr("10.0.200.11", 24)},
+				"routes":     map[string]interface{}{"default": map[string]interface{}{"destination": "0.0.0.0/0", "gateway": "10.8.8.1", "interface": "bond1.200"}},
+			}},
+		}
+		out := resolveNNCP(t, n, hosts)
+		assertNNCP(t, out,
+			[]string{"nmstate-host-node-a", "ip: 10.0.200.10", "nmstate-host-node-b", "ip: 10.0.0.11"},
+			[]string{"ip: 10.0.0.10", "ip: 10.0.200.11", "10.9.9.1", "10.8.8.1",
+				"nmstate-bond-mgmt", "nmstate-bond-storage", "nmstate-ethernet-eno1", "nmstate-ethernet-ens2f0"})
+	})
+	t.Run("per-host: a host's override ports join only that host's chain", func(t *testing.T) {
+		// node-b's bond0 uses ens2f0/ens2f1 instead of eno1/eno2. node-a's storage NICs
+		// (ens2f0/ens2f1, declared per host) must still render on node-a.
+		n := baseNetworking("bond0.100")
+		hosts := map[string]interface{}{
+			"node-a": map[string]interface{}{"networking": map[string]interface{}{"interfaces": map[string]interface{}{
+				"ens2f0": map[string]interface{}{"mac": "aa:bb:cc:00:00:01"},
+			}}},
+			"node-b": map[string]interface{}{"networking": map[string]interface{}{"interfaces": map[string]interface{}{
+				"mgmt":   map[string]interface{}{"ports": []interface{}{"ens2f0", "ens2f1"}},
+				"ens2f0": map[string]interface{}{"mac": "aa:bb:cc:00:00:02"},
+			}}},
+		}
+		out := resolveNNCP(t, n, hosts)
+		assertNNCP(t, out,
+			[]string{"nmstate-host-node-a", "aa:bb:cc:00:00:01"},
+			[]string{"nmstate-host-node-b", "aa:bb:cc:00:00:02"})
+	})
 }
 
 // TestAutoshiftChart_Day2KeyAccepted: the cluster-install validator whitelists interface and

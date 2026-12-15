@@ -177,6 +177,7 @@ clusters:
             mtu: 9000
             ipv4: static                 # per-host addresses in hosts below
             ipv6: disabled
+            day2: true                   # nmstate renders it after install (the default off the uplink)
 
         # Static routes — map keyed by user-chosen ID
         routes:
@@ -184,6 +185,7 @@ clusters:
             destination: 0.0.0.0/0
             gateway: '10.0.0.1'
             interface: bond0.100
+            day2: false                  # install-only (the default for a route via the uplink)
 
         # DNS
         dns:
@@ -191,6 +193,7 @@ clusters:
             - 10.0.0.53
           search:
             - example.com
+          day2: false                    # install-only (the default when there is an uplink)
 
       # =====================================================================
       # Hosts — per-host hardware config, shared with other policies

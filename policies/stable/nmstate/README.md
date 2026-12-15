@@ -47,14 +47,21 @@ the `br-ex` bridge, together with its IP and routes. If an NNCP then re-declares
 nmstate fights `br-ex`. The NNCP fails and rolls back, and a node was seen to come back from its
 next reboot with an empty bond and no network.
 
-The policy therefore works out the **uplink**: the `interface` of the first `0.0.0.0/0` or `::/0` route
-in `networking.routes` (or a host's `routes`). It then does **not** render:
+The policy therefore works out each host's **uplink**: the `interface` of the first `0.0.0.0/0` or
+`::/0` route in the host's own `routes`, or else in `networking.routes`. It then does **not**
+render:
 
-- the uplink interface, then down its underlay: a VLAN's `base`, and a bond's `ports` (topology
-  and per-host)
+- the uplink interface, then down its underlay: a VLAN's `base`, and a bond's `ports` (the host's
+  override `ports` when it sets them, else the topology's)
 - routes whose `interface` is in that chain
 - DNS (`networking.dns`, and per-host `dns`)
 - per-host NNCPs left with nothing to apply
+
+Per-host NNCPs are filtered by that host's own chain. Cluster-wide NNCPs, which apply to every
+node, skip an interface that is in any host's chain, because one NNCP cannot treat an interface as
+the uplink on one host and as a day-2 interface on another. When hosts use different uplinks,
+declare the interface under `hosts.<host>.networking.interfaces` on the hosts where it is not the
+uplink; those per-host entries are rendered.
 
 Everything else is rendered as before: other bonds, VLANs, ethernet NICs, OVS bridges, OVN
 mappings and their routes. Without a default route in `networking.routes`, nothing is skipped.
@@ -84,8 +91,11 @@ networking:
 ```
 
 NNCPs that an earlier version of this policy created for the uplink stay on clusters (the policy
-does not prune). Delete them by hand, for example
-`oc delete nncp nmstate-host-<host> nmstate-network-config nmstate-ethernet-<nic> nmstate-bond-<id>`.
+does not prune). Delete the obsolete ones by hand: the `nmstate-ethernet-<nic>`,
+`nmstate-bond-<id>` and `nmstate-vlan-<id>` NNCPs of the uplink chain. Only delete
+`nmstate-host-<host>` and `nmstate-network-config` when the policy no longer renders them, because
+they can still carry the storage configuration that is kept. For example
+`oc delete nncp nmstate-ethernet-eno1 nmstate-ethernet-eno2 nmstate-bond-mgmt nmstate-vlan-mgmt-vlan`.
 Deleting an NNCP does not change node networking.
 
 ## Config Structure
