@@ -61,8 +61,10 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["/bin/bash"]
           args:
-            - -exc
+            # No xtrace: the import Secret holds the klusterlet bootstrap credentials.
+            - -ec
             - |
+              set -o pipefail
               # Functions from update-manifests.sh
               get_secret() {
                 oc get secret -n {{ .Values.namespace }} -l managedcluster-import-controller.open-cluster-management.io/import-secret "${@}"
@@ -74,7 +76,8 @@ spec:
                 get_secret -ogo-template='{{`{{ (index .items 0).metadata.name }}`}}'
               }
               get_manifests() {
-                raw_manifests="$(get_secret -ogo-template='{{`{{ $data := (index .items 0).data }}{{ index $data "crds.yaml" | base64decode }}{{ "\n" }}{{ index $data "import.yaml" | base64decode }}`}}')"
+                raw_manifests="$(get_secret -ogo-template='{{`{{ $data := (index .items 0).data }}{{ index $data "crds.yaml" | base64decode }}{{ "\n" }}{{ index $data "import.yaml" | base64decode }}`}}')" || return 1
+                grep -q 'kind:' <<<"$raw_manifests" || return 1
 
                 echo "$raw_manifests" \
                 | sed -e '/kubeConfigSecrets: null/{
@@ -94,11 +97,19 @@ spec:
               # OpenShift tools image for spoke cluster jobs
               OPENSHIFT_TOOLS_IMAGE="registry.redhat.io/openshift4/ose-cli:latest"
 
-              cat <<EOF | oc apply -f-
+              # Read the import Secret before writing anything: a failed read must not produce an
+              # empty import.yaml that is then attached to the install.
+              import_configmap_name="$(get_name)"
+              import_manifests="$(get_manifests)" || { echo "ERROR: could not read the import manifests from the import Secret"; exit 1; }
+              [ -n "$import_configmap_name" ] || { echo "ERROR: import Secret has no name"; exit 1; }
+
+              # Server-side apply: client-side apply would keep a copy of the credentials in the
+              # last-applied-configuration annotation, which the scrub Job could not see.
+              cat <<EOF | oc apply --server-side --force-conflicts -f-
               apiVersion: v1
               kind: ConfigMap
               metadata:
-                name: $(get_name)
+                name: ${import_configmap_name}
                 namespace: {{ .Values.namespace }}
               data:
                 import-namespace.yaml: |
@@ -116,7 +127,7 @@ spec:
                     namespace: import-hub
                   data:
                     import.yaml: |
-              $(get_manifests)
+              ${import_manifests}
                 spoke-config-sa.yaml: |
                   ---
                   apiVersion: v1
@@ -166,9 +177,19 @@ spec:
                             imagePullPolicy: IfNotPresent
                             command: ["/bin/bash"]
                             args:
-                              - -xc
-                              # after import, drop the bootstrap credentials and this Job's cluster-admin binding
-                              - while ! oc apply --server-side=true -f /data/import.yaml; do sleep 5; done; oc delete configmap spoke-config -n import-hub --ignore-not-found; oc delete clusterrolebinding spoke-config --ignore-not-found
+                              - -ec
+                              # Import, then drop the bootstrap credentials, then this Job's cluster-admin
+                              # binding, each retried until it succeeds. The ConfigMap is only deleted after
+                              # a successful import, so a retry Pod that finds it gone (optional volume)
+                              # only finishes the cleanup.
+                              - |
+                                if [ -f /data/import.yaml ]; then
+                                  until oc apply --server-side=true -f /data/import.yaml; do sleep 5; done
+                                else
+                                  echo "spoke-config already removed: import done, finishing cleanup"
+                                fi
+                                until oc delete configmap spoke-config -n import-hub --ignore-not-found; do sleep 5; done
+                                until oc delete clusterrolebinding spoke-config --ignore-not-found; do sleep 5; done
                             volumeMounts:
                               - name: spoke-config
                                 mountPath: /data
@@ -177,6 +198,7 @@ spec:
                             configMap:
                               name: spoke-config
                               defaultMode: 420
+                              optional: true
               EOF
 
 {{- if and .Values.argocdAgent (eq (.Values.argocdAgent.enabled | default "false" | toString) "true") }}
@@ -191,10 +213,11 @@ spec:
 
               # Patch the AgentClusterInstall to reference the import manifests
               echo "Patching AgentClusterInstall to add import manifests..."
-              for aci in $(oc get agentclusterinstall -n {{ .Values.namespace }} -oname); do
+              acis="$(oc get agentclusterinstall -n {{ .Values.namespace }} -oname)"
+              [ -n "$acis" ] || { echo "ERROR: no AgentClusterInstall in {{ .Values.namespace }}"; exit 1; }
+              for aci in $acis; do
                 # Get existing manifestsConfigMapRefs
                 existing_refs="$(oc get "$aci" -n {{ .Values.namespace }} -ojsonpath='{.spec.manifestsConfigMapRefs[*].name}')"
-                import_configmap_name="$(get_name)"
 
                 # Check if import configmap is already referenced
                 if [[ " $existing_refs " =~ " $import_configmap_name " ]]; then
