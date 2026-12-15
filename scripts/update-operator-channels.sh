@@ -905,6 +905,15 @@ update_autoshift_version() {
             # Keep a commented pin commented: hub.yaml parks examples as `# quay-version: ...`.
             sed -i.bak -E "s|^([[:space:]]*#?[[:space:]]*${label}-version:)[[:space:]]*.*|\1 '${new_version}'|" "$file"
             rm -f "$file.bak"; updated=1
+            # A config.<key>.versions allow-list or startingCSV that named the old label value
+            # moves with it, or the allow-list pins the operator behind its own channel.
+            # TestConfigVersionPinsMatchLabels checks the result.
+            if [[ -n "$current" && "$current" != "$new_version" ]]; then
+                local old_re
+                old_re=$(printf '%s' "$current" | sed -e 's/[.+]/\\&/g')
+                sed -i.bak -E "s#^([[:space:]]*(- |startingCSV:[[:space:]]*))'${old_re}'#\1'${new_version}'#" "$file"
+                rm -f "$file.bak"
+            fi
         fi
     done < <(get_update_files)
     sync_version_pin "${label}-version" "$new_version"
