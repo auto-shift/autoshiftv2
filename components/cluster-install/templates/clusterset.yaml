@@ -1,6 +1,6 @@
 {{- include "cluster.init" . }}
 {{- if .Values.clusterSet }}
-{{- if ne (.Values.createClusterSet | default "true" | toString) "false" }}
+{{- if ne (toString .Values.createClusterSet) "false" }}
 ---
 apiVersion: cluster.open-cluster-management.io/v1beta2
 kind: ManagedClusterSet

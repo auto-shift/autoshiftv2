@@ -36,10 +36,10 @@ spec:
   bmc:
     address: {{ .bmcAddress }}
     credentialsName: {{ .bmcSecretName | default (printf "%s-bmc" .name) }}
-    disableCertificateVerification: {{ $.Values.baremetalHostDisableCertificateVerification | default true }}
+    disableCertificateVerification: {{ ne (toString $.Values.baremetalHostDisableCertificateVerification) "false" }}
   automatedCleaningMode: {{ $.Values.baremetalHostAutomatedCleaningMode | default "disabled" }}
   bootMode: {{ .bootMode | default $.Values.baremetalHostBootMode | default "UEFI" }}
-  online: {{ $.Values.baremetalHostOnline | default true }}
+  online: {{ ne (toString $.Values.baremetalHostOnline) "false" }}
   rootDeviceHints:
 {{- if .rootDeviceHints }}
 {{ toYaml .rootDeviceHints | indent 4 }}

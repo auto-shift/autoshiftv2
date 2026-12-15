@@ -51,10 +51,7 @@ spec:
         autoshift:
           clusterName: {{ $name }}
           clusterSetSuffix: {{ $suffix | quote }}
-          labelPrefix: {{ $.Values.autoshiftLabelPrefix | default "autoshift.io/" | quote }}
           owningNamespace: {{ printf "policies-%s" $.Release.Name }}
-          labels:
-            {{- $m.labels | toYaml | nindent 12 }}
           config:
             {{- $m.config | toYaml | nindent 12 }}
   syncPolicy:

@@ -61,11 +61,12 @@ spec:
             - -exc
             - |
               cluster_name="{{ .Values.clusterName }}"
+              ns="{{ .Values.namespace }}"
               expected={{ add ($.Values.agentClusterInstall.provisionRequirements.controlPlaneAgents | default 0) ($.Values.agentClusterInstall.provisionRequirements.workerAgents | default 0) ($.Values.agentClusterInstall.provisionRequirements.arbiterAgents | default 0) }}
 
               echo "Waiting for $expected agent(s) to register..."
               while true; do
-                count=$(oc get agents -n "$cluster_name" --no-headers 2>/dev/null | wc -l)
+                count=$(oc get agents -n "$ns" --no-headers 2>/dev/null | wc -l)
                 echo "  $count / $expected agents found"
                 [ "$count" -ge "$expected" ] && break
                 sleep 15
@@ -104,11 +105,20 @@ spec:
               mac_tmpl={{ `'{{ range .status.inventory.interfaces }}{{ .macAddress }} {{ end }}'` }}
               disk_tmpl={{ `'{{ range .status.inventory.disks }}{{ .id }}|{{ or .name "" }}|{{ or .path "" }}|{{ or .byPath "" }}|{{ or .byId "" }}|{{ or .hctl "" }}|{{ or .model "" }}|{{ or .vendor "" }}|{{ or .serial "" }}|{{ or .wwn "" }}|{{ or .sizeBytes 0 }}|{{ or .driveType "" }}|{{ or .isInstallationMedia false }}{{ "\n" }}{{ end }}'` }}
 
+              declare -A DONE=()
               if [ ${#HINTS[@]} -gt 0 ]; then
                 echo "Applying root device hints to agents..."
-                for agent in $(oc get agents -n "$cluster_name" -o name); do
+                for agent in $(oc get agents -n "$ns" -o name); do
+                  # An Agent can exist before its inventory: without interfaces it cannot be matched
+                  # to its node, so wait for them rather than treating it as an unhinted host.
+                  macs=""
+                  for _ in $(seq 40); do
+                    macs="$(oc get "$agent" -n "$ns" -o go-template="$mac_tmpl")"
+                    [ -n "$macs" ] && break
+                    echo "$agent: waiting for interface inventory..."; sleep 15
+                  done
                   node_mac=""
-                  for mac in $(oc get "$agent" -n "$cluster_name" -o go-template="$mac_tmpl" | tr '[:upper:]' '[:lower:]'); do
+                  for mac in $(echo "$macs" | tr '[:upper:]' '[:lower:]'); do
                     if [ -n "$(hint "$mac" _node)" ]; then node_mac="$mac"; break; fi
                   done
                   if [ -z "$node_mac" ]; then echo "$agent: no root device hints for this host"; continue; fi
@@ -116,7 +126,7 @@ spec:
 
                   # The disk inventory arrives shortly after the agent registers
                   for _ in $(seq 40); do
-                    disks="$(oc get "$agent" -n "$cluster_name" -o go-template="$disk_tmpl")"
+                    disks="$(oc get "$agent" -n "$ns" -o go-template="$disk_tmpl")"
                     [ -n "$disks" ] && break
                     echo "$node: waiting for disk inventory..."; sleep 15
                   done
@@ -147,25 +157,35 @@ spec:
                     echo "$disks"
                     exit 1
                   fi
-                  current=$(oc get "$agent" -n "$cluster_name" -o jsonpath='{.spec.installation_disk_id}')
+                  current=$(oc get "$agent" -n "$ns" -o jsonpath='{.spec.installation_disk_id}')
                   if [ "$current" = "${matches[0]}" ]; then
                     echo "$node: installation disk already ${matches[0]}"
                   else
                     echo "$node ($agent): setting installation disk ${matches[0]}"
-                    oc patch "$agent" -n "$cluster_name" --type=merge -p '{"spec":{"installation_disk_id":"'"${matches[0]}"'"}}'
+                    oc patch "$agent" -n "$ns" --type=merge -p '{"spec":{"installation_disk_id":"'"${matches[0]}"'"}}'
+                  fi
+                  DONE["$node"]=1
+                done
+                # Every node with hints must have had its disk set before anything is approved.
+                for k in "${!HINTS[@]}"; do
+                  [[ "$k" == *"|_node" ]] || continue
+                  n="${HINTS[$k]}"
+                  if [ -z "${DONE[$n]-}" ]; then
+                    echo "ERROR: no registered agent matched node $n (boot MAC ${k%|_node}), so its installation disk is not set. Refusing to approve."
+                    exit 1
                   fi
                 done
               fi
 
               echo "All agents registered. Approving..."
-              for agent in $(oc get agents -n "$cluster_name" -o name); do
-                approved=$(oc get "$agent" -n "$cluster_name" -o jsonpath='{.spec.approved}')
+              for agent in $(oc get agents -n "$ns" -o name); do
+                approved=$(oc get "$agent" -n "$ns" -o jsonpath='{.spec.approved}')
                 if [ "$approved" = "true" ]; then
                   echo "$agent already approved, skipping"
                   continue
                 fi
                 echo "Approving $agent..."
-                oc patch "$agent" -n "$cluster_name" --type=merge -p '{"spec":{"approved":true}}'
+                oc patch "$agent" -n "$ns" --type=merge -p '{"spec":{"approved":true}}'
               done
 
               echo "All agents approved — installation should begin automatically"

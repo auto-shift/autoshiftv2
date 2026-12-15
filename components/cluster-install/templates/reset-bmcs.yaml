@@ -14,7 +14,7 @@
 {{- $hosts := list }}
 {{- range .Values.nodes }}
 {{- if .bmcAddress }}
-{{- $h := dict "name" .name "address" (regexReplaceAll ".*https?://([^/]+)/.*" .bmcAddress "${1}") }}
+{{- $h := dict "name" .name "address" (regexReplaceAll "^[^:]*://([^/]+)/.*" .bmcAddress "${1}") }}
 {{- if $createSecrets }}
 {{- $_ := set $h "username" .bmcCredentials.username }}
 {{- $_ := set $h "password" .bmcCredentials.password }}

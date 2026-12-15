@@ -10,8 +10,6 @@ cluster with clusterInstall.method: argocd and passes:
     clusterName: sno-01              # required; also the namespace
     config: { ... }                # merged cluster > clusterset > default config (networking, hosts,
                                    # disconnected, clusterInstall, clusterSet, ...)
-    labels: { ... }                # merged AutoShift labels, unprefixed (metallb: 'true', ...)
-    labelPrefix: autoshift.io/
     clusterSetSuffix: ''           # versionedClusterSets suffix
     owningNamespace: policies-autoshift
 
@@ -59,6 +57,9 @@ Call with (dict "networking" $networking "host" $host). Returns YAML.
 {{- $ifaces := list }}
 {{- range $id, $t := ($networking.interfaces | default dict) }}
 {{- $type := $t.type | default "ethernet" }}
+{{- /* linux-bridge interfaces are day-2 VM networks (the nmstate policy creates them with their
+     bridge settings); install networking only needs host connectivity. Same as SiteConfig. */}}
+{{- if ne $type "linux-bridge" }}
 {{- $i := dict "name" $t.name "type" $type "state" ($t.state | default "up") }}
 {{- if $t.mac }}
 {{- $_ := set $i "identifier" "mac-address" }}
@@ -129,6 +130,7 @@ Call with (dict "networking" $networking "host" $host). Returns YAML.
 {{- end }}
 {{- $ifaces = append $ifaces $i }}
 {{- end }}
+{{- end }}
 {{- $_ := set $doc "interfaces" $ifaces }}
 {{- $routes := list }}
 {{- range $_, $r := ($networking.routes | default dict) }}
@@ -194,7 +196,6 @@ Error: {{ join "; " $errors | quote }}
 {{- if eq $workers 0 }}{{ $workers = sub (sub (len $hosts) $cp) $arbiters | int }}{{ end }}
 {{- $imageSet := $ci.clusterImageSet | default (printf "openshift-image-set-%s" (toString $ci.openshiftVersion)) }}
 {{- $bmcEndpoint := $ci.bmcEndpoint | default "/redfish/v1/Systems/1" }}
-{{- $prefix := $a.labelPrefix | default "autoshift.io/" }}
 
 {{- /* ---- nodes ---- */}}
 {{- $nodes := list }}
@@ -291,16 +292,22 @@ Error: {{ join "; " $errors | quote }}
 {{- $_ := set $ie "additionalTrustBundle" $mr.ca }}
 {{- end }}
 
-{{- /* ---- ManagedCluster labels: AutoShift labels (prefixed) + ownership, so policies bind at import ---- */}}
+{{- /* ---- ManagedCluster labels ----
+     autoshift.io/* labels are stamped by the cluster-labels policy, as for the other install methods.
+     Only the two ownership labels are set here, with the values cluster-labels writes: the
+     cluster-install policies stop managing a cluster whose ManagedCluster lacks them, so they must
+     be there from the moment the chart creates it. */}}
 {{- $mcLabels := dict }}
-{{- range $k, $v := ($a.labels | default dict) }}
-{{- if and (ne (toString $v) "") (ne (toString $v) "_") }}
-{{- $_ := set $mcLabels (printf "%s%s" $prefix $k) (toString $v) }}
-{{- end }}
-{{- end }}
 {{- if $a.owningNamespace }}
 {{- $_ := set $mcLabels "autoshift.io/owning-namespace" $a.owningNamespace }}
 {{- $_ := set $mcLabels "autoshift.io/owning-deployment" (trimPrefix "policies-" $a.owningNamespace) }}
+{{- end }}
+
+{{- $commonLabels := dict }}
+{{- range $k, $v := ($ac.commonLabels | default dict) }}
+{{- if not (hasPrefix "autoshift.io/" $k) }}
+{{- $_ := set $commonLabels $k $v }}
+{{- end }}
 {{- end }}
 
 {{- /* ---- Secrets: policy copy (default) or External Secrets Operator ---- */}}
@@ -341,7 +348,7 @@ Error: {{ join "; " $errors | quote }}
   "clusterSet" (printf "%s%s" ($cfg.clusterSet | default "default") ($a.clusterSetSuffix | default ""))
   "createClusterSet" "false"
   "managedClusterLabels" $mcLabels
-  "commonLabels" ($ac.commonLabels | default dict)
+  "commonLabels" $commonLabels
   "addons" $addons
   "resetBMCs" ($ac.resetBMCs | default false | toString)
   "rebootBMCs" ($ac.rebootBMCs | default false | toString)

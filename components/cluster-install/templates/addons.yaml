@@ -11,7 +11,7 @@ apiVersion: addon.open-cluster-management.io/v1alpha1
 kind: ManagedClusterAddOn
 metadata:
   name: governance-policy-framework
-  namespace: {{ .Values.namespace }}
+  namespace: {{ .Values.clusterName }}   # the ManagedCluster namespace
 spec:
   installNamespace: open-cluster-management-agent-addon
 {{- end }}
@@ -27,7 +27,7 @@ apiVersion: addon.open-cluster-management.io/v1alpha1
 kind: ManagedClusterAddOn
 metadata:
   name: config-policy-controller
-  namespace: {{ .Values.namespace }}
+  namespace: {{ .Values.clusterName }}   # the ManagedCluster namespace
 spec:
   installNamespace: open-cluster-management-agent-addon
 {{- end }}
@@ -43,7 +43,7 @@ apiVersion: addon.open-cluster-management.io/v1alpha1
 kind: ManagedClusterAddOn
 metadata:
   name: governance-standalone-hub-templating
-  namespace: {{ .Values.namespace }}
+  namespace: {{ .Values.clusterName }}   # the ManagedCluster namespace
 spec:
   installNamespace: open-cluster-management-agent-addon
 {{- if .Values.addons.hubTemplatingSecretAccess }}

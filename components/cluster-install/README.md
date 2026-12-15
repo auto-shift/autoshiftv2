@@ -6,8 +6,8 @@ This Helm chart deploys an OpenShift cluster using the AgentClusterInstall metho
 
 In AutoShift this chart is not installed by hand. Set `clusterInstall.method: argocd` on a
 cluster in the AutoShift values. AutoShift then renders one ArgoCD Application per cluster that
-runs this chart with a single `autoshift:` value block: `{clusterName, config, labels,
-labelPrefix, clusterSetSuffix, owningNamespace}`. `templates/_autoshift.tpl` translates
+runs this chart with a single `autoshift:` value block: `{clusterName, config,
+clusterSetSuffix, owningNamespace}`. `templates/_autoshift.tpl` translates
 AutoShift's `networking` / `hosts` / `disconnected` / `clusterInstall` schema into the chart's
 internal values. See `docs/cluster-install.md` ("Method: argocd") and
 `autoshift/values/clusters/_example-cluster-install-edge.yaml`.

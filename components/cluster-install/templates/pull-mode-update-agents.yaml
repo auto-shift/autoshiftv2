@@ -66,9 +66,10 @@ spec:
             - |
               # Extract cluster name from serviceaccount
               cluster_name="{{ .Values.clusterName }}"
+              ns="{{ .Values.namespace }}"
 
               # Get all hosts from node-configs ConfigMap
-              mapfile -t hosts < <(oc get configmap -n "$cluster_name" node-configs -ogo-template='{{`{{ range $k, $v := .data }}{{ $k }}{{ "\n" }}{{ end }}`}}')
+              mapfile -t hosts < <(oc get configmap -n "$ns" node-configs -ogo-template='{{`{{ range $k, $v := .data }}{{ $k }}{{ "\n" }}{{ end }}`}}')
 
               # Track patched agents
               patched_agents=()
@@ -81,7 +82,7 @@ spec:
                 # Iterate through the hosts
                 for host in "${hosts[@]}"; do
                   # Pull the config for this host to get the MAC address
-                  host_config="$(oc get configmap -n "$cluster_name" node-configs -ogo-template='{{`{{ index .data "`}}'"$host"'{{`" }}`}}')"
+                  host_config="$(oc get configmap -n "$ns" node-configs -ogo-template='{{`{{ index .data "`}}'"$host"'{{`" }}`}}')"
                   boot_mac="$(echo "$host_config" | grep -o '"bootMACAddress":\s*"[^"]*"' | cut -d'"' -f4 | tr '[:upper:]' '[:lower:]')"
 
                   # Identify if an agent has been created for this host
@@ -103,7 +104,7 @@ spec:
                     oc patch agent "$agent" --type=merge -p "$config"
 
                     # Also patch the agent for the cluster
-                    oc patch agent "$agent" --type=merge -p '{"metadata":{"labels":{"agent-install.openshift.io/clusterdeployment-namespace":"'"$cluster_name"'"}},"spec":{"clusterDeploymentName":{"name":"'"$cluster_name"'","namespace":"'"$cluster_name"'"}}}'
+                    oc patch agent "$agent" --type=merge -p '{"metadata":{"labels":{"agent-install.openshift.io/clusterdeployment-namespace":"'"$ns"'"}},"spec":{"clusterDeploymentName":{"name":"'"$cluster_name"'","namespace":"'"$ns"'"}}}'
 
                     echo "Successfully patched agent $agent"
 

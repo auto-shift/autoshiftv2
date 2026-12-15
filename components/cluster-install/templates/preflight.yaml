@@ -5,7 +5,10 @@
        AgentClusterInstall and BareMetalHosts. Fail loudly instead of fighting over them.
      waitForSecrets: "true" (with createSecrets: "false") => block until every Secret the chart consumes
        exists in the cluster namespace (pull secret + per-node BMC Secrets). Covers Secrets staged
-       asynchronously, e.g. by an ACM policy or External Secrets Operator. */}}
+       asynchronously, e.g. by an ACM policy or External Secrets Operator.
+     The Role and RoleBinding live in the cluster namespace. Argo CD (CreateNamespace=true, as AutoShift
+     uses) creates it before PreSync hooks; with plain helm install, pre-install hooks run before the
+     chart's Namespace, so the cluster namespace must already exist. */}}
 {{- $createSecrets := ne (toString .Values.createSecrets) "false" }}
 {{- $waitForSecrets := and (not $createSecrets) (eq (toString .Values.waitForSecrets) "true") }}
 {{- $rejectCI := eq (toString .Values.rejectSiteConfigClusterInstance) "true" }}

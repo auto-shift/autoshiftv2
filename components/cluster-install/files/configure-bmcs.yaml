@@ -30,7 +30,7 @@
       vars:
         _host:
           name: "{{ item.item.metadata.name }}"
-          address: "{{ item.item.spec.bmc.address | regex_search('https?://([^/]+)/', '\\1') | first }}"
+          address: "{{ item.item.spec.bmc.address | regex_search('://([^/]+)/', '\\1') | first }}"
           username: "{{ item.resources[0].data.username | b64decode | trim }}"
           password: "{{ item.resources[0].data.password | b64decode | trim }}"
       loop: "{{ _bmc_credentials.results }}"

@@ -71,11 +71,14 @@ ISO Download URL
 ISO is ready! Download URL:
   {{ $infraenv.status.isoDownloadURL }}
 
+The ISO is served by a hub route. Save the hub ingress CA to verify the download:
+  oc get configmap default-ingress-cert -n openshift-config-managed -o jsonpath='{.data.ca-bundle\.crt}' > hub-ingress-ca.crt
+
 Download with wget:
-  wget --no-check-certificate -O {{ .Values.clusterName }}-discovery.iso {{ $infraenv.status.isoDownloadURL }}
+  wget --ca-certificate=hub-ingress-ca.crt -O {{ .Values.clusterName }}-discovery.iso {{ $infraenv.status.isoDownloadURL }}
 
 Download with curl:
-  curl -k -L -o {{ .Values.clusterName }}-discovery.iso {{ $infraenv.status.isoDownloadURL }}
+  curl --cacert hub-ingress-ca.crt -L -o {{ .Values.clusterName }}-discovery.iso {{ $infraenv.status.isoDownloadURL }}
 
 {{- else }}
 
@@ -88,13 +91,16 @@ Or watch for it:
 
   watch oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}{"\n"}'
 
+The ISO is served by a hub route. Save the hub ingress CA to verify the download:
+  oc get configmap default-ingress-cert -n openshift-config-managed -o jsonpath='{.data.ca-bundle\.crt}' > hub-ingress-ca.crt
+
 Once available, download with:
 
-  wget --no-check-certificate -O {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
+  wget --ca-certificate=hub-ingress-ca.crt -O {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
 
 Or with curl:
 
-  curl -k -L -o {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
+  curl --cacert hub-ingress-ca.crt -L -o {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
 
 {{- end }}
 {{- else }}
@@ -104,13 +110,16 @@ Run this command to get the ISO URL once it's ready:
 
   oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}{"\n"}'
 
+The ISO is served by a hub route. Save the hub ingress CA to verify the download:
+  oc get configmap default-ingress-cert -n openshift-config-managed -o jsonpath='{.data.ca-bundle\.crt}' > hub-ingress-ca.crt
+
 Once available, download with:
 
-  wget --no-check-certificate -O {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
+  wget --ca-certificate=hub-ingress-ca.crt -O {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
 
 Or with curl:
 
-  curl -k -L -o {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
+  curl --cacert hub-ingress-ca.crt -L -o {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
 
 {{- end }}
 {{- else }}
@@ -120,13 +129,16 @@ Run this command to get the ISO URL once it's ready:
 
   oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}{"\n"}'
 
+The ISO is served by a hub route. Save the hub ingress CA to verify the download:
+  oc get configmap default-ingress-cert -n openshift-config-managed -o jsonpath='{.data.ca-bundle\.crt}' > hub-ingress-ca.crt
+
 Once available, download with:
 
-  wget --no-check-certificate -O {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
+  wget --ca-certificate=hub-ingress-ca.crt -O {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
 
 Or with curl:
 
-  curl -k -L -o {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
+  curl --cacert hub-ingress-ca.crt -L -o {{ .Values.clusterName }}-discovery.iso $(oc get infraenv {{ .Values.clusterName }} -n {{ .Values.namespace }} -o jsonpath='{.status.isoDownloadURL}')
 
 {{- end }}
 
@@ -143,10 +155,6 @@ Check if installation is complete:
 Download kubeconfig once ready:
 
   oc extract secret/{{ .Values.clusterName }}-admin-kubeconfig -n {{ .Values.namespace }} --to=- > {{ .Values.clusterName }}-kubeconfig
-
-Or save to a specific file:
-
-  oc extract secret/{{ .Values.clusterName }}-admin-kubeconfig -n {{ .Values.namespace }} --to=. --confirm
 
 Use the kubeconfig:
 

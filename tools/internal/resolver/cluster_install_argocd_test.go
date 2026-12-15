@@ -94,6 +94,7 @@ func TestAutoshiftChart_TwoNodeRejects(t *testing.T) {
 		{"fencing on 4.19", "      clusterInstall:\n        openshiftVersion: '4.19.10'\n", "two-node fencing needs openshiftVersion 4.20 or later"},
 		{"fencing with ipmi", "      hosts:\n        cp-1:\n          bmcPrefix: ipmi\n", "two-node fencing needs a Redfish BMC"},
 		{"arbiter with 3 control plane", "      hosts:\n" + arbiter + "      clusterInstall:\n        fencing: false\n        controlPlaneAgents: 3\n", "arbiter hosts (two-node arbiter) need controlPlaneAgents: 2"},
+		{"two arbiters", "      hosts:\n" + arbiter + strings.NewReplacer("arb-0", "arb-1", "192.168.1.32", "192.168.1.33", "ee:22", "ee:23").Replace(arbiter) + "      clusterInstall:\n        fencing: false\n", "two-node arbiter needs exactly 2 master hosts and 1 arbiter host (got: 2 master, 2 arbiter)"},
 		{"arbiter on 4.18", "      hosts:\n" + arbiter + "      clusterInstall:\n        fencing: false\n        openshiftVersion: '4.18.20'\n", "two-node arbiter needs openshiftVersion 4.19 or later"},
 		{"bad role", "      hosts:\n        cp-1:\n          role: witness\n", "role must be 'master', 'worker' or 'arbiter'"},
 	}

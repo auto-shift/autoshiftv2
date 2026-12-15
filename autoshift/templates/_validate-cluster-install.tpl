@@ -815,6 +815,9 @@ Prints one error per line.
         {{- if ne $cpCount 2 }}
           {{- $errors = append $errors (printf "%s: arbiter hosts (two-node arbiter) need controlPlaneAgents: 2 (got: %d); other layouts are not supported" $path $cpCount) }}
         {{- end }}
+        {{- if or (ne $arbiterHosts 1) (ne $masterHosts 2) }}
+          {{- $errors = append $errors (printf "%s: two-node arbiter needs exactly 2 master hosts and 1 arbiter host (got: %d master, %d arbiter)" $path $masterHosts $arbiterHosts) }}
+        {{- end }}
         {{- if and $ocpVer (not (semverCompare ">=4.19.0-0" $ocpVer)) }}
           {{- $errors = append $errors (printf "%s: two-node arbiter needs openshiftVersion 4.19 or later (got: %s)" $path $ocpVer) }}
         {{- end }}
