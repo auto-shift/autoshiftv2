@@ -190,7 +190,8 @@ jobs:
           LABEL_REPORT_OUTPUT: ${{ github.workspace }}/label-contract-report.md
 
       # The imageset generator tests take minutes and read only the generator and their own fixtures,
-      # so a pull request runs them only when one of those changes. Every other event runs them.
+      # so a pull request runs them only when one of those, the Makefile or this workflow changes.
+      # Every other event runs them.
       - name: Check for imageset generator changes
         id: imageset
         env:
@@ -202,7 +203,7 @@ jobs:
             exit 0
           fi
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          if git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(scripts/generate-imageset-config\.sh|tools/internal/imageset/|tools/go\.(mod|sum)$)'; then
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(scripts/generate-imageset-config\.sh|tools/internal/imageset/|tools/go\.(mod|sum)$|Makefile$|\.github/workflows/ci\.yaml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"

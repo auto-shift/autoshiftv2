@@ -976,7 +976,8 @@ make test-imageset   # the imageset generator tests, after changing scripts/gene
 `make test` matches the CI job by construction, so there is nothing to remember about extra checks
 CI might add. The imageset generator tests take minutes and read only the generator and their own
 fixtures, so they are left out of `make test`. CI runs them when a pull request changes the
-generator or its tests, and on every push to main and every scheduled run. To render one policy the way the config management plugin does:
+generator, its tests, the Makefile or the CI workflow, and on every push to main and every
+scheduled run. To render one policy the way the config management plugin does:
 
 ```bash
 KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
