@@ -44,10 +44,12 @@ clusters:
       # Blank means resolve at runtime from the cluster's openshift/cli ImageStream.
       images:
         cli: ''
-      # Master kubelet overrides come from the clusterset (config.masterNodes). Do not set
-      # autoSizingReserved here while the clusterset carries systemReserved/kubeReserved:
-      # deep-merge would combine them and the Machine Config Operator rejects that pair.
-      # Suite coverage for autoSizingReserved is tools/testdata/scenarios/master-nodes-auto-sizing/.
+      # Master and worker kubelet overrides come from the clusterset (config.masterNodes
+      # and config.workerNodes). Do not set autoSizingReserved here while the clusterset
+      # carries systemReserved/kubeReserved: deep-merge would combine them and the Machine
+      # Config Operator rejects that pair. Suite coverage is
+      # tools/testdata/scenarios/master-nodes-auto-sizing/ and
+      # tools/testdata/scenarios/worker-nodes-auto-sizing/.
       # =====================================================================
       # Disconnected mirror (required with disconnected-mirror 'true' below,
       # unless the clusterset or global config already defines catalogs)

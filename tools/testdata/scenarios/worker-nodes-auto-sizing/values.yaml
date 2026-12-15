@@ -1,0 +1,23 @@
+# autoSizingReserved on the worker KubeletConfig, without systemReserved/kubeReserved.
+# Clears the clusterset reserved values and the deprecated reserved labels that deep-merge
+# and label fallback would otherwise combine (the Machine Config Operator rejects that pair).
+clusters:
+  worker-auto-sizing:
+    labels:
+      worker-nodes: 'true'
+      worker-system-reserved-memory: ''
+      worker-system-reserved-cpu: ''
+      worker-kube-reserved-memory: ''
+      worker-kube-reserved-cpu: ''
+    config:
+      workerNodes:
+        maxPods: 500
+        autoSizingReserved: true
+        systemReserved:
+          memory: ''
+          cpu: ''
+        kubeReserved:
+          memory: ''
+          cpu: ''
+        evictionHard:
+          memoryAvailable: ''

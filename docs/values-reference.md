@@ -783,6 +783,26 @@ change. Complete the transfer by hand after GitOps has applied the new config:
    `pools.operator.machineconfiguration.openshift.io/master`. Changing a `KubeletConfig` rolls the
    master pool.
 
+### Worker node kubelet
+
+Same settings as [Master Nodes](#master-nodes), written to `KubeletConfig/worker-node-config` for the worker pool. `podsPerCore` uses the CPU capacity of the first worker that is not also a master or infra node.
+
+**Label:** `worker-nodes: 'true'`. A numeric `worker-nodes` value is the MachineSet replica count and does not enable this policy. `'true'` does not create MachineSets. See [Worker nodes](#worker-nodes).
+
+**Config block** (`config.workerNodes`):
+
+Every field is optional. Set only the settings you want the policy to enforce. When `worker-nodes` is `'true'`, at least one field is required. Clusterset and cluster config deep-merge, so unused keys at the clusterset layer still land on every cluster. The fields match `config.masterNodes`: `maxPods`, `autoSizingReserved`, `systemReserved.memory`, `systemReserved.cpu`, `kubeReserved.memory`, `kubeReserved.cpu`, and `evictionHard.memoryAvailable`.
+
+`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. The policy fails when it is set together with any `systemReserved` or `kubeReserved` value, including values inherited from a clusterset deep-merge.
+
+#### Migrating from the old `worker-*` labels
+
+Settings used to live only on labels (`worker-max-pods`, `worker-system-reserved-memory`, `worker-system-reserved-cpu`, `worker-kube-reserved-memory`, `worker-kube-reserved-cpu`), and a missing label fell back to a built-in default (`250`, `1Gi`, `250m`, `512Mi`, `250m`). Move them into `config.workerNodes` and remove the labels. Until you do, the policy still reads each label when the matching config field is empty. There is no built-in default when both config and label are unset: set at least one field, or the policy fails with that message.
+
+`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the worker pool while `worker-nodes` is `'true'` and this field is set. It does not delete a leftover `autoshift-eviction-worker`. Leave the field unset to keep that policy, including `overrides.worker`, as the writer.
+
+The hand-off matches [Ownership transfer for master evictionHard](#ownership-transfer-for-master-evictionhard). Use `worker-nodes` set to `'true'`, `config.workerNodes.evictionHard.memoryAvailable`, `KubeletConfig/worker-node-config`, and `autoshift-eviction-worker`. Expect only `worker-node-config` to carry `pools.operator.machineconfiguration.openshift.io/worker`.
+
 ### Workload partitioning
 
 CPU isolation through PerformanceProfile. Dedicates CPUs to the control plane (reserved) and makes the rest available for user workloads (isolated). See [workload-partitioning.md](workload-partitioning.md) for sizing guidelines, Non-Uniform Memory Access topology, and examples.
@@ -840,7 +860,7 @@ Automated node health monitoring and remediation.
 
 | Variable                            | Type              | Default Value             | Notes |
 |-------------------------------------|-------------------|---------------------------|-------|
-| `worker-nodes`                      | int               |                           | Number of worker nodes min if autoscale. If not set worker nodes are not managed, if blank worker nodes will be deleted |
+| `worker-nodes`                      | string            |                           | `'true'` enables the worker kubelet policy and does not create MachineSets. A number is the MachineSet replica count and does not enable the kubelet policy. Blank means workers are not managed |
 | `worker-nodes-numcpu`               | int               |                           | Number of cpu per worker node |
 | `worker-nodes-memory-mib`           | int               |                           | Memory mib per worker node |
 | `worker-nodes-numcores-per-socket`  | int               |                           | Number of CPU Cores per socket |

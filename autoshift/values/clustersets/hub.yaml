@@ -13,6 +13,17 @@ hubClusterSets:
         kubeReserved:
           memory: '1536Mi'
           cpu: '500m'
+      # Worker kubelet overrides (label worker-nodes: 'true' enables the policy).
+      # Carry the full reserved block: mustonlyhave drops live reserved values that
+      # are omitted here, which shrinks the reservation and rolls every worker.
+      workerNodes:
+        maxPods: 250
+        systemReserved:
+          memory: '1Gi'
+          cpu: '250m'
+        kubeReserved:
+          memory: '512Mi'
+          cpu: '250m'
       # Shared PostgreSQL datastore for SPIRE instead of the per-replica SQLite file. Requires
       # cloudnative-pg: 'true' below. This is the prerequisite for running more than one SPIRE
       # server: replicas share one datastore, and the bundle held there is the union of each
@@ -377,12 +388,11 @@ hubClusterSets:
       infra-kube-reserved-memory: '1Gi'
       infra-kube-reserved-cpu: '500m'
       ### Worker Nodes
-      worker-nodes: ''
+      worker-nodes: 'true'
       worker-nodes-numcpu: ''
       worker-nodes-memory-mib: ''
       worker-nodes-numcores-per-socket: ''
       worker-nodes-zone-1: ''
-      worker-node-config: 'true'
       worker-max-pods: '250'
       worker-system-reserved-memory: '1Gi'
       worker-system-reserved-cpu: '250m'

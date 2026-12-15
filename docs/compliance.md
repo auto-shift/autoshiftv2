@@ -352,6 +352,12 @@ delete a leftover `autoshift-eviction-master`; remove that object after the hand
 [values-reference.md](values-reference.md#ownership-transfer-for-master-evictionhard). Leave
 `memoryAvailable` unset to keep master on this policy, including any `overrides.master` entry.
 
+`policy-worker-node-config` does the same for the worker pool when
+`config.workerNodes.evictionHard.memoryAvailable` is set and `worker-nodes` is `'true'`. The
+leftover object is `autoshift-eviction-worker`. The hand-off uses the same steps, with the worker
+names in [values-reference.md](values-reference.md#worker-node-kubelet). Leave `memoryAvailable`
+unset to keep worker on this policy, including any `overrides.worker` entry.
+
 Read these before turning them on:
 
 - `auditdConfig` sets `disk_error_action` and `disk_full_action` to `single`, which drops a node to
