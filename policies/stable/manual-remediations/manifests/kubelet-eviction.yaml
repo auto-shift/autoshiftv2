@@ -25,9 +25,17 @@
 # matches the worker role.
 #
 # Changing a KubeletConfig rolls the nodes in the pools it selects.
+#
+# The rendered config is read with fromConfigMap. A missing ConfigMap or config key fails the
+# policy. Treating that as {} would apply the default thresholds and keep asserting worker, including
+# when worker-nodes owns evictionHard. A present config of {} is empty configuration: nothing is
+# handed off, and the defaults below apply.
 object-templates-raw: |
-  {{hub- $cm := ((lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict) hub}}
-  {{hub- $cfg := ((dig "data" "config" "" $cm) | fromYaml | default dict) hub}}
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "kubelet-eviction: ConfigMap %s/%s.rendered-config has no config key, so worker and master eviction ownership cannot be decided" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $cfg := ($raw | fromYaml | default dict) hub}}
   {{hub- $ke := (dig "manualRemediations" "kubeletEviction" dict $cfg) hub}}
   {{hub- $hard := (dig "evictionHard" (dict "imagefs.available" "15%" "imagefs.inodesFree" "5%" "memory.available" "100Mi" "nodefs.available" "10%" "nodefs.inodesFree" "5%") $ke) hub}}
   {{hub- $masterEvict := dig "masterNodes" "evictionHard" "memoryAvailable" "" $cfg hub}}
