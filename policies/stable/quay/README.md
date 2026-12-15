@@ -306,9 +306,22 @@ config:
     clair:
       indexer:
         airgap: true
+        scanner:
+          repo:
+            rhel-repository-scanner:
+              repo2cpe_mapping_file: /data/repository-to-cpe.json
+          package:
+            rhel_containerscanner:
+              name2repos_mapping_file: /data/container-name-repos-map.json
       matcher:
         disable_updaters: true
 ```
+
+The two mapping files tell Clair which Red Hat repositories and products a package or container
+image belongs to. Online, Clair downloads them from Red Hat; in air-gap mode it cannot, and every
+scan of a RHEL-based image fails with `rhel: unable to create a mappingFile object`, which Quay
+reports as a failed scan with no packages. The Clair image ships copies of both files under `/data`,
+refreshed with each Red Hat Quay release, so point Clair at them as shown.
 
 Other settings you might change:
 
@@ -326,6 +339,10 @@ Large images can fill Clair's 20 GiB scratch volume and fail the Clair pods. Rai
 Then export the vulnerability data from a connected Clair instance and import it, as described in
 [Clair in disconnected environments](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/vulnerability_reporting_with_clair_on_red_hat_quay/clair-disconnected-environments).
 Repeat the import regularly, or vulnerability reports go stale.
+
+The first import into an empty Clair database can be very slow (tens of records per second), because
+PostgreSQL has no table statistics yet. Import a small bundle first, run `ANALYZE` on the Clair
+database, then import the full bundle.
 
 ## External PostgreSQL
 

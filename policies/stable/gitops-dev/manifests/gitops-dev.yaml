@@ -58,6 +58,10 @@ object-templates-raw: |
   {{hub- range (dig "gitops_rbac_policies" list $spec) hub}}
   {{hub- $rbac = printf "%s%s\n" $rbac . hub}}
   {{hub- end hub}}
+  # repo.cluster_ca_bundle: trust the cluster's CA bundle in the repo server through
+  # spec.repo.systemCATrust. The operator rebuilds the truststore in an init container and rolls
+  # the repo server out when the ConfigMap changes.
+  {{hub- $caBundle := eq (printf "%v" (dig "repo" "cluster_ca_bundle" false $spec)) "true" hub}}
   {{hub- $agentCfg := (dig "agent" dict $spec) hub}}
   {{hub- $agentOn := ternary $infraAgentOn (dig "enabled" false $agentCfg) $isInfra hub}}
   {{hub- $agentNs := (dig "agentNamespace" (printf "openshift-gitops-%s-agent" $team) $spec) hub}}
@@ -83,6 +87,18 @@ object-templates-raw: |
         name: {{hub $teamNs hub}}
         labels:
           openshift.io/cluster-monitoring: "true"
+  {{hub- if $caBundle hub}}
+  # The Cluster Network Operator fills ca-bundle.crt with the cluster's trusted CA bundle.
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: user-ca-bundle
+        namespace: {{hub $teamNs hub}}
+        labels:
+          config.openshift.io/inject-trusted-cabundle: "true"
+  {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: argoproj.io/v1beta1
@@ -126,6 +142,11 @@ object-templates-raw: |
             requests:
               cpu: {{hub dig "repo" "requests" "cpu" "250m" $spec hub}}
               memory: {{hub dig "repo" "requests" "memory" "256Mi" $spec hub}}
+          {{hub- if $caBundle hub}}
+          systemCATrust:
+            configMaps:
+              - name: user-ca-bundle
+          {{hub- end hub}}
         ha:
           resources:
             limits:

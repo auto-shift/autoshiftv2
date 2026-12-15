@@ -1,54 +1,70 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Scoped so Renovate does not overlap Dependabot (which handles gomod in /tools, github-actions, and pip in /docs). custom.regex keeps the versions that live outside a package manifest current: the curl-pinned tools in the devcontainer Containerfile, GitLab CI, and GitHub Actions, plus the Go module versions the Makefile installs, each driven by the `# renovate:` annotation above it. dockerfile tracks the devcontainer base image digest. github-actions is enabled ONLY for runner labels (`runs-on: ubuntu-24.04`), which Dependabot does not update; its action references stay with Dependabot. Go and Zensical are deliberately absent: they are derived from tools/go.mod and docs/requirements.txt, which Dependabot already manages."
+  ],
   "extends": [
     "config:recommended"
   ],
-  "_comment": "Scoped to ONLY the custom regex manager so Renovate does not overlap Dependabot (which handles gomod in /tools, github-actions, and pip in /docs). Renovate keeps the versions that live outside a package manifest current: the curl-pinned tools in the devcontainer Containerfile, GitLab CI, and GitHub Actions, plus the Go module versions the Makefile installs. Every one is driven by the `# renovate:` annotation above it. Go and Zensical are deliberately absent: they are derived from tools/go.mod and docs/requirements.txt, which Dependabot already manages.",
   "enabledManagers": [
-    "custom.regex"
+    "custom.regex",
+    "dockerfile",
+    "github-actions"
   ],
   "customManagers": [
     {
       "customType": "regex",
       "description": "Tool versions pinned in the devcontainer Containerfile, GitLab CI, GitHub Actions, and the shared CI shell scripts",
-      "fileMatch": [
-        "^\\.devcontainer/Containerfile$",
-        "^\\.gitlab-ci\\.yml$",
-        "^\\.github/workflows/[^/]+\\.ya?ml$",
-        "^scripts/[^/]+\\.sh$"
-      ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+ARG \\w+=(?<currentValue>\\S+)",
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+\\w+: \"(?<currentValue>[^\"]+)\"",
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s*\\n\\s*\\w+=(?<currentValue>\\S+)",
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s*\\n(?:\\s*#[^\\n]*\\n)*\\s*\\w+: (?<currentValue>[^\"\\s][^\\s]*)"
+      ],
+      "managerFilePatterns": [
+        "/^\\.devcontainer/Containerfile$/",
+        "/^\\.gitlab-ci\\.yml$/",
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^scripts/[^/]+\\.sh$/",
+        "/^versions\\.yaml$/"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Runner labels in the devcontainer build matrix. The github-actions manager reads only a literal runs-on, and this job's runs-on is ${{ matrix.runner }}.",
+      "matchStrings": [
+        "runner: (?<depName>ubuntu)-(?<currentValue>\\d+\\.\\d+(?:-arm)?)"
+      ],
+      "datasourceTemplate": "github-runners",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/devcontainer\\.yaml$/"
       ]
     },
     {
       "customType": "regex",
       "description": "Go module versions that the Makefile installs into .tools/",
-      "fileMatch": [
-        "^Makefile$"
-      ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+\\w+ \\?= (?<currentValue>\\S+)"
+      ],
+      "managerFilePatterns": [
+        "/^Makefile$/"
       ]
     },
     {
       "customType": "regex",
       "description": "Go toolchain: the tools/go.mod go directive, its versions.yaml pin and the README table must agree (TestVersionPins), so all three move in one PR",
-      "fileMatch": [
-        "^tools/go\\.mod$",
-        "^versions\\.yaml$",
-        "^README\\.md$"
-      ],
       "matchStrings": [
         "\\ngo (?<currentValue>\\d+\\.\\d+\\.\\d+)\\n",
         "- name: go\\n\\s+value: '(?<currentValue>\\d+\\.\\d+\\.\\d+)'",
         "\\| Go \\| (?<currentValue>\\d+\\.\\d+\\.\\d+) \\|"
       ],
       "datasourceTemplate": "golang-version",
-      "depNameTemplate": "go"
+      "depNameTemplate": "go",
+      "managerFilePatterns": [
+        "/^tools/go\\.mod$/",
+        "/^versions\\.yaml$/",
+        "/^README\\.md$/"
+      ]
     }
   ],
   "packageRules": [
@@ -64,6 +80,23 @@
         "sigs.k8s.io/kustomize/kustomize/v5"
       ],
       "allowedVersions": ">=5.8.0 <5.9.0"
+    },
+    {
+      "description": "Dependabot owns action references. Renovate's github-actions manager is enabled only for runner labels, re-enabled by the next rule.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Runner labels such as ubuntu-24.04 and ubuntu-24.04-arm are pinned to a version, because the arm64 runner has no -latest label and the devcontainer job uses the runner's Podman. Renovate proposes the next Ubuntu image.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDatasources": [
+        "github-runners"
+      ],
+      "enabled": true
     }
   ]
 }

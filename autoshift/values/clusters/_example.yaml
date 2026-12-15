@@ -44,6 +44,10 @@ clusters:
       # Blank means resolve at runtime from the cluster's openshift/cli ImageStream.
       images:
         cli: ''
+      # Master kubelet overrides come from the clusterset (config.masterNodes). Do not set
+      # autoSizingReserved here while the clusterset carries systemReserved/kubeReserved:
+      # deep-merge would combine them and the Machine Config Operator rejects that pair.
+      # Suite coverage for autoSizingReserved is tools/testdata/scenarios/master-nodes-auto-sizing/.
       # =====================================================================
       # Disconnected mirror (required with disconnected-mirror 'true' below,
       # unless the clusterset or global config already defines catalogs)
@@ -120,7 +124,6 @@ clusters:
       # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
       olm-disable-copied-csvs: 'true'
       master-nodes: 'true'
-      master-max-pods: '500'
 
       # =======================================================================
       # Core Configuration
@@ -279,6 +282,16 @@ clusters:
       opentelemetry-source-namespace: openshift-marketplace
 
       # =======================================================================
+      # Connectivity Link
+      # =======================================================================
+      connectivity-link: 'false'
+      connectivity-link-subscription-name: rhcl-operator
+      connectivity-link-channel: stable
+      connectivity-link-source: redhat-operators
+      connectivity-link-source-namespace: openshift-marketplace
+      connectivity-link-version: ''
+
+      # =======================================================================
       # Leader Worker Set
       # =======================================================================
       leader-worker-set: 'false'
@@ -314,3 +327,13 @@ clusters:
       vertical-pod-autoscaler-channel: stable
       vertical-pod-autoscaler-source: redhat-operators
       vertical-pod-autoscaler-source-namespace: openshift-marketplace
+
+      # =======================================================================
+      # Ptp
+      # =======================================================================
+      ptp: 'false'
+      ptp-subscription-name: ptp-operator
+      ptp-channel: stable
+      ptp-source: redhat-operators
+      ptp-source-namespace: openshift-marketplace
+      ptp-version: ''

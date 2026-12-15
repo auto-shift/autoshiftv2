@@ -1,0 +1,11 @@
+# Ambient mesh with mTLS PERMISSIVE: exercises the config override path for
+# config.servicemesh3-ambient.mtls.mode. The default is STRICT; this scenario
+# confirms the PeerAuthentication renders PERMISSIVE when overridden.
+hubClusterSets:
+  hub:
+    labels:
+      servicemesh3-ambient: 'true'
+    config:
+      servicemesh3-ambient:
+        mtls:
+          mode: PERMISSIVE
