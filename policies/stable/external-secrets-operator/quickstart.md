@@ -296,8 +296,10 @@ hubClusterSets:
 
 ### Optional first run for any mode: dry-run the bootstrap
 
-With two per-cluster diagnostics flags, you can validate everything **without mutating any
-cluster** — no CA mint, no apiserver rollout, no store writes:
+`readinessOnly` and `debugRender` limit live changes from the five cert boot policies.
+Non-cert policies still apply live. `debugRender` writes an `eso-boot-<name>-debug-render`
+ConfigMap to each cluster's policy namespace and applies no other objects from those five
+policies:
 
 ```yaml
         hubBootstrap:
@@ -308,9 +310,10 @@ cluster** — no CA mint, no apiserver rollout, no store writes:
             debugRender: true             # ...but each emits a preview CM of what it WOULD apply
 ```
 
-Readiness gates still run for real (prove the preconditions green), and each boot policy
-writes a `<name>-debug-render` ConfigMap holding its fully-resolved would-be object stream
-(Secret data replaced by descriptors). Inspect, then remove the two flags to go live:
+Readiness gates still run (prove the preconditions are green). Each cert boot policy writes
+an `eso-boot-<name>-debug-render` ConfigMap holding its fully resolved object stream (Secret
+data replaced by descriptors). Inspect, then remove the two flags to go live. Leave them
+unset on the live cluster. A per-cluster `false` does not override a clusterset `true`.
 
 ```bash
 oc get cm -n open-cluster-policies -l autoshift.io/eso-debug-render=true
@@ -401,7 +404,8 @@ How the two halves of a store entry join up:
   method can have several independent refs, each needing its own source: `vaultToken` has just
   one (`tokenSecretRef`), but `kubernetesCert` has `clientCert` + `clientKey`, `vaultIam` has
   `accessKeyID` + `secretAccessKey`. Each entry supplies only the SOURCE side:
-  `hubSecretName` (+ `key`) in the hub policy namespace.
+  `hubSecretName` (+ `key`) in `eso-shared` on the hub (`sharedNamespace`, the bootstrap
+  store's `remoteNamespace`). Children that use the default store can list every Secret there.
 - From each source→ref pair the policy emits one spoke `ExternalSecret` against the bootstrap
   store, and spoke ESO performs the copy:
   `<hubSecretName>.data.<sources key>` → `<ref name>.data.<ref key>` in the ref's namespace.
@@ -412,8 +416,8 @@ managedClusterSets:
     config:
       eso:
         secretStores:
-          # Root store: hub-reachable Vault, auth = one manually seeded Secret in the hub
-          # policy namespace (native source — no `external`, nothing to pull it from).
+          # Root store: hub-reachable Vault. Auth is one Secret seeded by hand in eso-shared
+          # (native source, no external block). Children with the default store can list it.
           - clusterSecretStore:
               name: hub-vault
               authSecretConfig:
@@ -423,10 +427,10 @@ managedClusterSets:
                 sources:
                   tokenSecretRef:                     # <- component name from the vaultToken method
                                                       #    (its only one; cert methods have two)
-                    hubSecretName: hub-vault-seed     # SOURCE: Secret in the hub policy namespace.
+                    hubSecretName: hub-vault-seed     # SOURCE: Secret in eso-shared.
                     key: token                        # SOURCE property within it.
-                                                      # Seed it once by hand: the deadlock guard —
-                                                      # a store can't transport its own credential.
+                                                      # Seed it once by hand. A store cannot
+                                                      # transport its own credential.
               spec:
                 provider:
                   vault:
@@ -439,7 +443,7 @@ managedClusterSets:
                         key: token                    # Net effect, performed by spoke ESO through the
                         namespace: 'external-secrets-operator'
                                                       # bootstrap store:
-                                                      #   hub-vault-seed.data.token (hub policy ns)
+                                                      #   hub-vault-seed.data.token (eso-shared)
                                                       #     -> hub-vault-token.data.token (this ns)
           # Team store: its token is materialized on the hub FROM the root store (hop 1),
           # then delivered to the spoke through the bootstrap store (hop 2).
@@ -450,8 +454,8 @@ managedClusterSets:
                 fromRef: vaultToken
                 sources:
                   tokenSecretRef:
-                    hubSecretName: team-a-vault-token  # SOURCE on the hub — but this one doesn't exist
-                    key: token                         # until hop 1 creates it:
+                    hubSecretName: team-a-vault-token  # SOURCE on the hub, in eso-shared.
+                    key: token                         # It does not exist until hop 1 creates it:
                     external:                          # hop 1: policy-eso-hub-secrets pulls it onto the
                       storeRef: { name: hub-vault, kind: ClusterSecretStore }   # hub VIA the root store
                       remoteRef: { key: 'secret/data/eso/team-a-token', property: token }
@@ -468,10 +472,13 @@ managedClusterSets:
                                                        #     -> vault-token.data.token (team-a)
 ```
 
-Seed the root credential once, on the hub:
+Seed the root credential once, on the hub, in `eso-shared`. Children that use the default
+bootstrap store can `get`, `list`, and `watch` every Secret in that namespace, including
+this seed and Secrets other deployments placed there. Place it there only when every such
+child may read it.
 
 ```bash
-oc create secret generic hub-vault-seed -n open-cluster-policies --from-literal=token=<vault-token>
+oc create secret generic hub-vault-seed -n eso-shared --from-literal=token=<vault-token>
 ```
 
 **Convergence is automatic.** A store whose credential comes from *another* store's flow
@@ -687,11 +694,12 @@ so a namespace listed here can also write to `eso-writeback`.
 
 ## Responsibilities — who does what
 
-Everything you just deployed is 13 Policies in 6 PolicySets; placement lives entirely in
-`templates/policysets.yaml`. Each policy pairs an *enforce* ConfigurationPolicy (does the
-work) with an *inform gate* (reports why something did not happen — the gates are what you
-saw in the verify steps above). The ownership map is
-[responsibilities.md](responsibilities.md): the [PolicySet table](responsibilities.md#policysets-templatespolicysetsyaml) for what
+Placement for what you just deployed lives in `policy-generator-config.yaml`: each
+PolicySet lists its policies and a `placementPath` to a Placement file at the directory
+root. Each policy pairs an enforce ConfigurationPolicy (does the work) with an inform gate
+(reports why something did not happen; the gates are what you saw in the verify steps
+above). The ownership map is
+[responsibilities.md](responsibilities.md): the [PolicySet table](responsibilities.md#policysets) for what
 deploys where, the [per-file breakdown](responsibilities.md#per-file-breakdown) for which policy owns which object.
 
 ## Where to go next

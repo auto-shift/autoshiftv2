@@ -344,9 +344,9 @@ from the ref **in `spec`** — never repeated here.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `hubSecretName` | string | — (required) | Secret in the hub policy namespace the spoke pulls (the bootstrap store's `remoteRef.key`). Components may share one hub Secret (entries merge) or use different ones. |
+| `hubSecretName` | string | — (required) | Secret in `sharedNamespace` on the hub (`eso-shared` by default, the bootstrap store's `remoteRef.key`). Children that use the default store can list every Secret in that namespace. Components may share one hub Secret (entries merge) or use different ones. |
 | `key` | string | unset | Property within the hub Secret → the ref's key. **Omit for a whole-Secret pull** (`dataFrom.extract`) — then all refs the `fromRef` covers must point at the same target Secret. |
-| `external` | map | unset | Have `policy-eso-hub-secrets` (hubs only) materialize the hub Secret from an external store first. Omit when the Secret is already in the hub policy namespace (native/seeded) — natively-declared seeds are **verified** (existence + declared `key`; names only, never values) and a missing one is reported as **`pending`** (not an error) in `eso-hub-secrets-status`: chained stores whose seed is produced by another store's flow converge over subsequent evaluations, blocking nothing meanwhile. |
+| `external` | map | unset | Have `policy-eso-hub-secrets` (hubs only) materialize the hub Secret from an external store first. Omit when the Secret is already in `sharedNamespace` (native/seeded) — natively-declared seeds are **verified** (existence + declared `key`; names only, never values) and a missing one is reported as **`pending`** (not an error) in `eso-hub-secrets-status`: chained stores whose seed is produced by another store's flow converge over subsequent evaluations, blocking nothing meanwhile. |
 
 ### `sources.<component>.external`
 

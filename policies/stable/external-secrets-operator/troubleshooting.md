@@ -272,10 +272,12 @@ CONFIRM `[spoke]`: Ready condition reason + message:
    `spec.secretStoreRef` points at the store you think it does (`storeName` default
    `$PREFIX`, `kind: ClusterSecretStore`).
 2. **remoteRef does not resolve.** For bootstrap-store consumers, `remoteRef.key` is a Secret
-   **name in `$POLICY_NS` on the hub**, `property` a key within it. CHECK `[hub]`:
-   `oc get secret <remoteRef.key> -n $POLICY_NS`.
-3. **RBAC** — the store's identity cannot read the Secret (bootstrap: only `$POLICY_NS` is
-   readable — a cross-namespace remoteRef will 403 by design).
+   **name in `sharedNamespace` on the hub** (`eso-shared` by default), `property` a key within
+   it. CHECK `[hub]`: `oc get secret <remoteRef.key> -n eso-shared`.
+3. **RBAC.** The default bootstrap identity can `get`, `list`, and `watch` Secrets in
+   `eso-shared`, including Secrets other deployments placed there. It does not read the
+   policy namespace. A `remoteRef` aimed at another namespace 403s unless an
+   `additionalReadStores` entry covers that namespace.
 4. **Refresh lag** — a just-fixed upstream needs one `refreshInterval` (default 1h); force:
    annotate the ES with `force-sync: "<timestamp>"` or wait.
 

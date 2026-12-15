@@ -29,9 +29,11 @@ detail — is [responsibilities.md](responsibilities.md#per-file-breakdown).*
 | `policy-eso-cluster-secrets` | `policyset-eso-secret-stores` | all placed clusters | `config.eso.secrets` on the landing cluster. |
 | `policy-eso-cluster-push-secrets` | `policyset-eso-secret-stores` | all placed clusters | `config.eso.pushSecrets` on the landing cluster. Children and site hubs target `hub-bootstrap-writeback`; the global hub targets Vault. |
 
-Placement is defined once per PolicySet in `templates/policysets.yaml` — policies are grouped
-by shared intent + placement, each group bound to a single Placement (hub-only groups render
-only when `hubClusterSets` exist). Individual policy files carry no Placement/PlacementBinding.
+Placement is defined once per PolicySet in `policy-generator-config.yaml`. Each `policySets`
+entry lists its policies and a `placement.placementPath` that names a Placement file at the
+directory root. Policies that share intent and placement belong to the same entry. Hub-only
+groups use a Placement that requires `autoshift.io/cluster-type: hub`. Manifests under
+`manifests/` carry no Placement or PlacementBinding.
 Every Policy also carries a `policy.open-cluster-management.io/description` annotation, and
 each PolicySet a `spec.description`, so both surfaces are self-describing in the ACM console.
 

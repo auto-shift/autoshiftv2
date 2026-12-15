@@ -125,13 +125,14 @@ flowchart LR
 
 ## Responsibilities — which policy owns what
 
-The chart renders 14 Policies grouped into 6 PolicySets; **all placement lives in
-`templates/policysets.yaml`** — the policy files carry none. Most policies pair an *enforce*
+Policies are grouped into PolicySets. **All placement lives in
+`policy-generator-config.yaml`** (`policySets`, each with a `placementPath` to a Placement
+file at the directory root). Policy manifests carry none. Most policies pair an *enforce*
 ConfigurationPolicy (does the work, records per-item failures into a status ConfigMap) with an
 *inform gate* (surfaces those failures as NonCompliant detail). The full ownership map lives in
 [responsibilities.md](responsibilities.md):
 
-- [PolicySet table](responsibilities.md#policysets-templatespolicysetsyaml) — what deploys where (hubs-only versus all clusters) and why the six groups exist.
+- [PolicySet table](responsibilities.md#policysets) — what deploys where (hubs-only versus all clusters) and why the groups exist.
 - [Per-file breakdown](responsibilities.md#per-file-breakdown) — every template file, its Policy, and each ConfigurationPolicy's concrete job; use it to answer "which policy owns that object?".
 
 ## Quick Deploy
@@ -295,7 +296,7 @@ rendered-config ConfigMap (read via hub-template `lookup`, the same mechanism th
 [`config.eso.secretStores[]`](config-reference.md#configesosecretstores-list-item-wrapper)
 in config-reference.md.
 
-Four policies are driven from the per-cluster ESO config:
+These policies are driven from the per-cluster ESO config:
 
 | Policy | Creates |
 |---|---|
@@ -304,7 +305,7 @@ Four policies are driven from the per-cluster ESO config:
 | `policy-eso-cert-auth-rbac` | the RBAC backing the kubernetes-provider `cert` auth method (`certAuthRBAC`) — see [Kubernetes cert auth RBAC](#kubernetes-cert-auth-rbac-certauthrbac) |
 | `policy-eso-secret-reader` | the `secret-reader` ServiceAccount + RBAC for consuming provisioned Secrets — see [Reading provisioned Secrets](#reading-provisioned-secrets-secret-reader) |
 
-The first three read `config.eso.secretStores`, below.
+`policy-eso-secret-stores`, `policy-eso-hub-secrets`, and `policy-eso-cert-auth-rbac` read `config.eso.secretStores`, below.
 
 `config.eso.secretStores` is a **list of single-key items**. The key selects the
 object kind; the rendered manifest differs by kind:
@@ -402,12 +403,14 @@ spoke's ESO materializes each auth Secret by pulling the value from the **hub** 
 **hub-bootstrap `ClusterSecretStore`** (see [hub bootstrap](#clustercluster-hub-bootstrap-configesohubbootstrap)).
 For each store credential there are two ExternalSecrets:
 
-1. **hub side** (`policy-eso-hub-secrets`, placed on hubs) — *only when the source has an
-   `external` block*. Pulls the value from your own external secret manager into a Secret
-   named `hubSecretName` in your deployment's policy namespace on the hub (its clusters'
-   owning namespace = the bootstrap store's `remoteNamespace`). One hub-resident copy does
-   this for every owned cluster across all deployments. Omit `external` and the Secret is
-   assumed already present there (native).
+1. **hub side** (`policy-eso-hub-secrets`, placed on hubs), only when the source has an
+   `external` block. Pulls the value from your external secret manager into a Secret
+   named `hubSecretName` in `sharedNamespace` on the hub (`eso-shared` by default). That
+   namespace is the bootstrap store's `remoteNamespace`. One hub-resident copy serves every
+   owned cluster that reads the same namespace. Children that use the default store can
+   `get`, `list`, and `watch` every Secret in `eso-shared`, including Secrets other
+   deployments placed there. Omit `external` and the Secret is assumed already present in
+   that namespace (native). Place a native seed there only when every such child may read it.
 2. **spoke side** (`policy-eso-secret-stores`) — an ExternalSecret against the hub-bootstrap
    store pulls `hubSecretName` from the hub into the local auth Secret your `spec` references.
 
@@ -528,12 +531,13 @@ Other notes:
 - Omit `authSecretConfig` for methods that need no static Secret (Vault `kubernetes` auth
   via `serviceAccountRef`, or the Kubernetes provider's `serviceAccount` auth — ESO mints
   the token).
-- A native `hubSecretName` (no `external`) must already exist in the hub policy namespace.
+- A native `hubSecretName` (no `external`) must already exist in `sharedNamespace` on the hub
+  (`eso-shared` by default). Every child that reads that namespace can list it.
   With `external`, `policy-eso-hub-secrets` materializes it — that store must be reachable
   on the hub or its hub ExternalSecret sits NotReady (and the spoke pull waits).
 - Native seeds are **verified, and a missing one is PENDING, not an error**:
-  `policy-eso-hub-secrets` checks each natively-declared Secret exists in the owning
-  namespace (and carries the declared `key`) and reports gaps by name under a separate
+  `policy-eso-hub-secrets` checks each natively-declared Secret exists in `sharedNamespace`
+  (and carries the declared `key`) and reports gaps by name under a separate
   `pending` key in its status ConfigMap (`eso-hub-secrets-status`) — so a forgotten seed
   surfaces there, not as a NotReady spoke ExternalSecret an hour later. Pending is
   deliberately soft: it never skips other credentials, never blocks store creation, and never
@@ -861,8 +865,14 @@ on `secrets`:
           remoteNamespace: 'shared-secrets'
           auth:
             cert:
-              clientCert: { name: eso-remote-cert, key: tls.crt }
-              clientKey:  { name: eso-remote-cert, key: tls.key }
+              clientCert:
+                name: eso-remote-cert
+                key: tls.crt
+                namespace: external-secrets-operator
+              clientKey:
+                name: eso-remote-cert
+                key: tls.key
+                namespace: external-secrets-operator
 ```
 
 Scope of the generated RBAC, by store kind:
@@ -936,10 +946,12 @@ config:
 ```
 
 > The remote apiserver's bearer token (a long-lived SA token, or a kubeconfig token)
-> must exist as the `remote-reader-token` Secret in the **hub** policy namespace (place it
-> there natively, or add an `external` block so `policy-eso-hub-secrets` materializes it),
-> and the identity it represents needs `get`/`list` on Secrets in `remoteNamespace` on the
-> **remote** cluster. The `remote-ca` ConfigMap is an out-of-band prerequisite.
+> must exist as the `remote-reader-token` Secret in `eso-shared` on the **hub** (the
+> bootstrap store's `remoteNamespace`; place it there natively, or add an `external` block
+> so `policy-eso-hub-secrets` materializes it). Children that use the default store can
+> list every Secret in that namespace. The identity the token represents needs `get` and
+> `list` on Secrets in `remoteNamespace` on the **remote** cluster. The `remote-ca`
+> ConfigMap is an out-of-band prerequisite.
 > `KubernetesAuth` accepts exactly one of `serviceAccount`/`cert`/`token`, so do not combine
 > this with another method.
 
@@ -984,7 +996,9 @@ config:
 ```
 
 > The JWT must already exist as the `vault-oidc-jwt` Secret on the **hub** in
-> `eso-auth-secrets`, and the Vault `oidc` role must accept that JWT's issuer/claims.
+> `eso-shared` (the bootstrap store's `remoteNamespace`), and the Vault `oidc` role must
+> accept that JWT's issuer/claims. Children that use the default store can `get`, `list`,
+> and `watch` every Secret in that namespace, including this JWT.
 > For a workload-minted token instead of a static JWT, drop `authSecretConfig` and set
 > `jwt.kubernetesServiceAccountToken.serviceAccountRef` in `spec` directly (ESO mints
 > the SA token via the TokenRequest API — no static Secret needed).
@@ -992,13 +1006,23 @@ config:
 #### 3. Kubernetes provider + cert auth (generates RBAC)
 
 Authenticate to the remote apiserver with a client certificate. Set
-`certAuthRBAC.username` to the cert's CN; the companion
-`policy-eso-cert-auth-rbac` policy then creates the RBAC: this is
-a `ClusterSecretStore` scoped to two namespaces, so a `ClusterRole` plus a `RoleBinding`
-in each of `team-a`/`team-b` are generated (bound to `User: eso-remote-cert-cn`). The
-cert/key Secret can be provisioned with `authSecretConfig` (`fromRef: kubernetesCert`,
-a `sources` entry per component — see [Auth secrets](#auth-secrets-authsecretconfig)) or
-supplied out of band — shown out of band here.
+`certAuthRBAC.username` to the cert's CN. `policy-eso-cert-auth-rbac` then creates RBAC
+on the cluster where this policy runs (the cluster that holds the store), not on
+`remote-apiserver.example.com`. This example is a `ClusterSecretStore` whose `conditions`
+name `team-a` and `team-b`, so the policy creates a `ClusterRole` and a `RoleBinding` in
+each of those namespaces, bound to `User: eso-remote-cert-cn`. Those bindings grant that
+user access only to Secrets in `team-a` and `team-b` on the local cluster. The default
+verbs are `create`, `update`, `list`, and `delete`. They omit `get`. `remoteNamespace`
+does not change these bindings: for a `ClusterSecretStore` the namespaces come from
+`certAuthRBAC.namespaces` or `spec.conditions[].namespaces`. With no namespaces the policy
+creates a `ClusterRoleBinding` instead of the per-namespace `RoleBinding`s.
+
+The certificate CN still needs a separate grant on `remote-apiserver.example.com` to read
+Secrets in `shared-secrets`. This policy does not create that remote grant.
+
+The cert/key Secret can be provisioned with `authSecretConfig` (`fromRef: kubernetesCert`,
+a `sources` entry per component, see [Auth secrets](#auth-secrets-authsecretconfig)) or
+supplied out of band. This example supplies it out of band.
 
 ```yaml
 config:
@@ -1026,15 +1050,24 @@ config:
                     namespace: external-secrets-operator
                 remoteNamespace: shared-secrets
                 auth:
-                  cert:                            # client cert/key Secret (provision out of band)
-                    clientCert: { name: eso-remote-cert, key: tls.crt }
-                    clientKey:  { name: eso-remote-cert, key: tls.key }
+                  cert:                            # client cert/key Secret, created out of band
+                    clientCert:
+                      name: eso-remote-cert
+                      key: tls.crt
+                      namespace: external-secrets-operator   # same namespace as clientKey
+                    clientKey:
+                      name: eso-remote-cert
+                      key: tls.key
+                      namespace: external-secrets-operator
 ```
 
-> The `eso-remote-cert` Secret (with `tls.crt`/`tls.key`) and the `remote-ca` ConfigMap
-> are out-of-band prerequisites. Drop the `conditions` block to make the generated RBAC
+> Create the `eso-remote-cert` Secret (`tls.crt` and `tls.key`) in the
+> `external-secrets-operator` namespace on the cluster where the store runs. `clientCert`
+> and `clientKey` both name that namespace. The `remote-ca` ConfigMap in the same namespace
+> is also an out-of-band prerequisite. Drop the `conditions` block to make the generated RBAC
 > cluster-wide (`ClusterRole` + `ClusterRoleBinding`); use a `secretStore` instead for a
-> namespaced `Role` + `RoleBinding`.
+> namespaced `Role` + `RoleBinding`. The local bindings still do not grant the CN access on
+> `remote-apiserver.example.com`.
 
 #### 4. End-to-end two-hop — root store on the hub + `external`-sourced spoke stores
 
@@ -1045,8 +1078,11 @@ spoke store's credential on the hub, and the mTLS bootstrap store fans them out 
 Nothing about the root store is special — it is an ordinary store entry whose auth source has
 **no `external`** block (native), so its credential is the one thing you provide by hand.
 
-**(a) The one manual seed** — a plain Secret in the **policy namespace** on the hub. This is
-the *only* credential you create by hand; everything else derives from it. The identity it
+**(a) The one manual seed.** A plain Secret in `eso-shared` on the hub (`sharedNamespace`,
+the bootstrap store's `remoteNamespace`). This is the only credential you create by hand;
+everything else derives from it. Children that use the default store can `get`, `list`, and
+`watch` every Secret in `eso-shared`, including this seed and any Secret another deployment
+placed there. Place it there only when every such child may read it. The identity it
 represents needs read access in Vault to every path the root store will fetch below.
 
 ```yaml
@@ -1054,7 +1090,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: hub-vault-seed              # == the native hubSecretName referenced in (b)
-  namespace: open-cluster-policies  # the policy namespace (the bootstrap store's remoteNamespace)
+  namespace: eso-shared             # sharedNamespace (the bootstrap store's remoteNamespace)
 type: Opaque
 stringData:
   token: FAKETOKEN  # or an AppRole secret-id, etc.
@@ -1094,7 +1130,7 @@ config:
 **(c) The spoke stores — `external`-sourced.** Put this in the spokes' clusterset/cluster
 config. Each store's credential is declared with an `external` block pointing at the root
 `hub-vault` store; `policy-eso-hub-secrets` (on the hub) fetches it from Vault into
-`hubSecretName` in the policy namespace, and each spoke pulls it via its bootstrap store.
+`hubSecretName` in `eso-shared`, and each spoke pulls it via its bootstrap store.
 
 ```yaml
 config:
@@ -1126,26 +1162,26 @@ config:
 
 What happens, in order (each step self-heals until its input exists):
 
-1. You place `hub-vault-seed` in the policy namespace (a).
+1. You place `hub-vault-seed` in `eso-shared` (a).
 2. On the hub, `policy-eso-secret-stores` pulls the seed through the hub's bootstrap store
    into `hub-vault-token` (hub ESO ns); the `hub-vault` `ClusterSecretStore` (b) goes Ready.
 3. `policy-eso-hub-secrets` (hub) uses `hub-vault` to fetch each spoke credential from Vault
-   into `app-vault-token` in the policy namespace.
+   into `app-vault-token` in `eso-shared`.
 4. On each spoke, `policy-eso-secret-stores` pulls `app-vault-token` through *its* bootstrap
    store into the local `app-vault-token` Secret; the spoke's `app-vault` store goes Ready.
 
 > `hub-vault` must land on the hub (its config lives in the hub's clusterset/cluster config,
 > and the hub carries `autoshift.io/external-secrets-operator: 'true'`). The seed is the root
-> of trust — scope its Vault policy tightly and rotate it. Same `server` is shown for brevity;
+> of trust: scope its Vault policy tightly and rotate it. Same `server` is shown for brevity;
 > the root and per-app stores can point at different Vaults or different token scopes.
 >
 > **Nothing special-cases `hub-vault`.** It is an ordinary store whose auth source has no
-> `external` — that is the only thing that makes it a "root." Because it is a *cluster-scoped*
+> `external`. That is the only thing that makes it a root. Because it is a cluster-scoped
 > `ClusterSecretStore`, every deployment's configs on that hub can name it in `external.storeRef`,
-> and the single hub-resident `policy-eso-hub-secrets` (which serves *all* owned clusters, emitting
-> into each cluster's owning namespace) will pull through it. So one such store + one seed can
-> bootstrap **every deployment on the hub**. If you'd rather isolate a tenant, give it its own
-> root store + seed — the policy treats that identically, no code path differs. The tradeoff is
+> and the single hub-resident `policy-eso-hub-secrets` (which serves all owned clusters, emitting
+> into `sharedNamespace`, `eso-shared` by default) will pull through it. One such store and one
+> seed can bootstrap **every deployment on the hub**. To isolate a tenant, give it its own
+> root store and seed. The policy treats that identically, and no code path differs. The tradeoff is
 > the usual one: a shared root store means its Vault identity spans every tenant that pulls from it.
 
 ### Per-store server-CA delivery (`caSource`)
@@ -1319,25 +1355,34 @@ config:
 works. `target` defaults to the entry's own name with `creationPolicy: Owner`. If both `data` and
 `dataFrom` are omitted, a whole-secret extract of `name` is used.
 
-Validation reports rather than fails. A missing `name`, `namespace` or `storeRef.name`, neither or
-both of `data`/`dataFrom`, or a duplicate namespace and name is collected into the
-`eso-cluster-secrets-status` ConfigMap and that entry is skipped, so one malformed entry never stops
-the others being created. The `eso-cluster-secrets-gate` inform policy turns that report into a
-NonCompliant signal.
+Validation reports rather than fails. A missing `name`, `namespace`, or `storeRef.name`, both
+`data` and `dataFrom` set together, or a duplicate namespace and name is collected into the
+`eso-cluster-secrets-status` ConfigMap (`data.problems`) and that entry is skipped, so one
+malformed entry never stops the others being created. Omitting both `data` and `dataFrom` is
+not an error: the policy extracts the whole Secret named by `name`. The
+`eso-cluster-secrets-gate` inform policy turns that report into a NonCompliant signal.
 
 Removing an entry deletes its ExternalSecret when the baked `autoshift.io/eso-prune` label says so,
 the same mechanism `secretStores` uses.
 
 ### Reading through the bootstrap store
 
-Keys named here are folded into the hub's per-cluster grant automatically, so a declared secret is
-never denied by its own RBAC. Two things follow from how that grant works:
+The default `hub-bootstrap` store reads `sharedNamespace` (`eso-shared` unless you set another
+value). A `config.eso.secrets` entry with `storeRef.name: hub-bootstrap` pulls a Secret of that
+name from `eso-shared`. Children have `get`, `list`, and `watch` on that namespace, so a declared
+name does not restrict the read. `dataFrom.find` works there because `list` is granted.
 
-- `dataFrom.find` needs `list`, which a name-scoped grant denies. Name keys explicitly when reading
-  from the policy namespace.
-- What a cluster may read depends on which namespace the secret is in. See `sharedNamespace` below:
-  material meant for every child belongs in the curated fan-out namespace, and anything that must
-  reach exactly one cluster stays in the policy namespace.
+The per-cluster Role in the policy namespace is a different grant: `get` on the names collected
+from that cluster's `config.eso.secrets` remote keys and `authSecretConfig` hub Secret names, with
+no `list`. `hub-bootstrap` does not read the policy namespace, so that Role does not authorize a
+`hub-bootstrap` pull. `dataFrom.find` needs `list` and fails against that Role. Name each key
+(`data` or `dataFrom.extract`) only on a store whose `remoteNamespace` is the policy namespace.
+
+To read a parent namespace other than `eso-shared`, add an `additionalReadStores` entry and point
+`storeRef` at that store's `name`. The grant is `get`, `list`, and `watch` on the whole
+`remoteNamespace`, not a name-scoped list of Secrets. Do not set that `remoteNamespace` to the
+policy namespace: the client certificates and their keys live there, and this grant would let the
+child list them. See [What a child may read](#what-a-child-may-read-sharednamespace).
 
 ## Create a source Secret and push it (`config.eso.pushSecrets`)
 
@@ -1552,7 +1597,10 @@ Override `refreshInterval` per entry when that is too slow.
 
 `deletionPolicy` is `None`. Removing a `pushSecrets` entry deletes the `PushSecret` when
 `autoshift.io/eso-prune` is true. It does **not** delete the Secret on the parent or the
-Vault path. Remove those by hand, or with a follow-up process.
+Vault path. When `stripServiceAccountTokenType` is true, the `<name>-opaque` staging Secret
+also remains in the source namespace after the entry is removed. Delete that staging Secret,
+the parent Secret, and the Vault path by hand, or with a follow-up process. The staging
+Secret carries `autoshift.io/eso-cluster-push-secret-staging: "true"`.
 
 A missing `name` or `storeRef.name` is reported in `eso-cluster-push-secrets-status` and that
 entry is skipped. The `eso-cluster-push-secrets-gate` inform policy turns the report into
@@ -1563,8 +1611,10 @@ NonCompliant.
 `hub-bootstrap-writeback` is defined in
 [What `hub-bootstrap-writeback` is](#what-hub-bootstrap-writeback-is) above, and the parent
 Role details are in [What a child may write](#what-a-child-may-write-writebacknamespace).
-`create` cannot use `resourceNames`. Names in git are the ACL. Use unique `remoteKey`
-values.
+The parent Role grants `create` on Secrets with no `resourceNames`, so a name declared in
+git does not limit which Secret the child can create. Declared names constrain only `get`,
+`update`, and `patch`. Use unique `remoteKey` values so siblings do not write the same
+destination and so each child's update grant stays on its own names.
 
 ## Cluster→cluster hub bootstrap (`config.eso.hubBootstrap`)
 
@@ -1586,9 +1636,12 @@ keeps each consumer's Secrets owned by the consumer, not funnelled through the b
 This is **separate** from `config.eso.secretStores` above: that feature configures arbitrary
 user-defined stores; this one is an opinionated, fixed-shape bootstrap store.
 
-**Tenancy:** an AutoShift deployment is a tenancy boundary. The hub issues **one client cert
-per deployment** (= per policy namespace), and that identity can read Secrets **only in its own
-namespace** — deployments cannot read across each other.
+**Tenancy:** an AutoShift deployment is a tenancy boundary for the client certificate (one
+cert per deployment, minted into that deployment's policy namespace) and for the name-scoped
+`get` Role in that namespace. With the default `sharedNamespace`, the same identity can `get`,
+`list`, and `watch` Secrets in `eso-shared`, including Secrets other deployments placed there.
+`eso-shared` is not isolated per deployment. `eso-writeback` is: children do not get `list`
+there, and `get`, `update`, and `patch` are limited to that child's declared names.
 
 Three policies cooperate — two run on the hub, one copies to the spokes:
 
@@ -1606,8 +1659,9 @@ Three policies cooperate — two run on the hub, one copies to the spokes:
   `<certCNPrefix>.<managedClusterName>.<baseDomain>` — the segment is the hub's **OCM name** for
   the cluster (the hub owns the signer, so its own name for each cluster is the identity; unique
   per hub, so two clusters that happen to share a DNS name stay distinct), truncated so the whole
-  CN fits 63 chars with the full name carried as a SAN — plus a per-cluster `RoleBinding` to a shared reader `Role`,
-  granting that CN **read** on Secrets in the policy namespace only. Depends on cert-manager being
+  CN fits 63 chars with the full name carried as a SAN, plus a per-cluster Role in the policy
+  namespace (`get` on that cluster's declared Secret names) and `get`, `list`, and `watch` on
+  `sharedNamespace` (`eso-shared` by default). Depends on cert-manager being
   installed on the hub (`autoshift.io/cert-manager: 'true'`).
   - **Hub versus runtime split:** hub templates do **only** rendered-config derivation — they load this
     cluster's `<cluster>.rendered-config` and read the `config.eso.hubBootstrap` cert settings
@@ -1638,8 +1692,9 @@ Three policies cooperate — two run on the hub, one copies to the spokes:
   spokes. Both inputs already sit in the policy namespace (the client cert from the trust policy, the
   serving CA from the serving-ca policy), so its hub templates copy **only policy-namespace
   resources** into the ESO namespace — never `openshift-config` or the `APIServer` object. It then
-  builds the `ClusterSecretStore` (cert auth) against `hubServer` with `remoteNamespace` = the policy
-  namespace. It stops there — **no `ExternalSecret`s**; consumers create their own against the store.
+  builds the `ClusterSecretStore` (cert auth) against `hubServer` with `remoteNamespace` set to
+  `sharedNamespace` (`eso-shared` by default). It stops there. It creates no `ExternalSecret`s;
+  consumers create their own against the store.
   cert-manager rotates the client cert and the serving-ca policy refreshes the serving CA; this
   policy re-copies both each evaluation.
 
@@ -1742,12 +1797,12 @@ on/off in any mode; explicitly-set fields always win.
 - **Opt-in / all-or-nothing:** the copy policy is a no-op unless `hubBootstrap` is set (needs
   at least a `hubServer`); the trust policy is a no-op unless at least one owned `ManagedCluster`
   (carrying `autoshift.io/owning-namespace` == this policy namespace) exists.
-- **Per-cluster identity, per-deployment authorization:** each spoke authenticates as its own unique
-  CN `<certCNPrefix>.<managedClusterName>.<baseDomain>`, but every cluster in a deployment is bound
-  (via a per-cluster `RoleBinding`) to the **same** reader `Role` in the policy namespace — so they
-  all read the same Secrets (the deployment's namespace) and cannot read across deployments. Distinct
-  CNs mean hub audit logs **can** attribute a read to a specific cluster. A cert lifted from one spoke
-  can still read everything that namespace holds, but only that deployment's namespace.
+- **Per-cluster identity:** each spoke authenticates as its own unique
+  CN `<certCNPrefix>.<managedClusterName>.<baseDomain>`. In the policy namespace that CN can `get`
+  only the Secret names that cluster declares, so one cluster's cert cannot read another
+  cluster's client key there. The same CN can `get`, `list`, and `watch` every Secret in
+  `eso-shared`, including Secrets other deployments placed there. Distinct CNs mean hub audit
+  logs can attribute a read to a specific cluster.
 - **Cross-cluster ordering** is not expressible via ACM `dependencies` (same-cluster only).
   The spoke policy simply stays noncompliant and retries until the hub has minted the cert
   and granted RBAC — no manual sequencing needed.
@@ -1769,7 +1824,7 @@ on/off in any mode; explicitly-set fields always win.
 - **Serving CA is resolved on the hub** by the serving-ca policy (custom named cert for the external
   apiserver host → operator-managed serving-CA bundle), stashed in the policy namespace, then copied
   to spokes. The fallback bundle is `values.yaml` `hubCASource{Namespace,Name,Key}`. **Named-cert
-  caveat:** that path pins the serving leaf chain (not a CA), so on serving-cert rotation there's a
+  caveat:** that path pins the serving leaf chain (not a CA), so on serving-cert rotation there is a
   one-`evalInterval` window where the spoke trusts the stale leaf and reads fail closed; the
   operator-managed fallback is rotation-clean. Point `hubCASource*` at a stable custom CA to avoid it.
 
@@ -1779,23 +1834,34 @@ The bootstrap store reads one namespace on the propagating hub. The chart defaul
 `policy-eso-boot-prereqs` creates that namespace. Children get `get`/`list`/`watch` on it, so bulk
 pull needs no declarations. Publish into it only what is meant for children.
 
-The policy namespace stays off the store. Per-cluster `resourceNames` + `get` grants there are the
-opt-in for material that must reach exactly one cluster (`crs-<cluster>`, for example), collected
-from `authSecretConfig[].hubSecretName` and remote keys in `config.eso.secrets`. A cluster that declares nothing gets `rules: []` in the policy namespace.
+The policy namespace stays off `hub-bootstrap`. Each child still has a Role there: `get` only,
+on the Secret names that child's config declares (`authSecretConfig` hub Secret names and
+`config.eso.secrets` remote keys). A cluster that declares nothing gets `rules: []` in the
+policy namespace. That Role is not what `hub-bootstrap` uses, and it does not grant `list`.
+
+To retrieve a Secret with the default store, create it in `eso-shared` and reference it from
+`config.eso.secrets` with `storeRef.name: hub-bootstrap`. Every child that uses the default
+store can `get`, `list`, and `watch` every Secret in `eso-shared`, including Secrets other
+deployments placed there.
+
+To read some other parent namespace, declare `additionalReadStores` (the following section)
+and point the consumer at that store. The grant on that namespace is `get`, `list`, and
+`watch` for each child that declares the store. It is not limited to declared Secret names.
+Do not point `additionalReadStores` at the policy namespace.
 
 ```yaml
 config:
   eso:
     hubBootstrap:
-      sharedNamespace: eso-shared   # chart default; set '' to roll back to the policy namespace
+      sharedNamespace: eso-shared   # chart default; an empty value stays eso-shared
 ```
 
 The store also carries `spec.conditions`. By default only the operand namespace, `eso-shared`, and
 `config.defaultSecretsNamespace` may create ExternalSecrets against hub-bootstrap. Add more with
 `consumerNamespaces` or `consumerNamespaceSelector`.
 
-Empty `sharedNamespace` rolls back to the historical model: the store reads the policy namespace
-and children have broad access there.
+An empty `sharedNamespace` does not select the policy namespace. The store applies `default`
+before that empty check, and `default` treats `""` as missing, so the value stays `eso-shared`.
 
 ### Additional parent-read stores (`additionalReadStores`)
 
@@ -1873,9 +1939,12 @@ trusts*; the serving-CA / server-trust half is identical across modes. Pick **on
 | `externalCA` | **spoke** mints its own cert via a user-provided issuer (key never leaves the spoke) | a shared **external** CA bundle | same CN shape, segment = apiserver host minus the leading `api.` label (`api.ocp.zone-a.example.com` → `ocp.zone-a.example.com`; both sides derive it from the `apiserverurl.openshift.io` ClusterClaim — the full remainder, so same-named clusters in different DNS zones stay distinct; a trailing `.<baseDomain>` is stripped from the segment so the base domain never appears twice) | `…-boot-clientca-ext` |
 | `externalCAReuseServingCert` | **spoke reuses its apiserver serving cert** (no cert minted) | the same external CA bundle | the cluster's registered apiserver **host** (discovered from `ManagedCluster.spec.managedClusterClientConfigs[].url`) | `…-boot-clientca-ext` |
 
-Owned ManagedClusters that are not registered yet (no `managedClusterClientConfigs[].url`, or
-in `externalCA` mode no `apiserverurl.openshift.io` ClusterClaim) are **skipped** for that
-evaluation and listed in ConfigMap `eso-boot-clientca-ext-pending`. They do not fail
+Owned ManagedClusters that are not registered yet are **skipped** for that evaluation and
+listed in ConfigMap `eso-boot-clientca-ext-pending`. In `externalCA` mode a cluster is pending
+when it has no `apiserverurl.openshift.io` ClusterClaim, whether or not
+`managedClusterClientConfigs` is set. In `externalCAReuseServingCert` mode a cluster is pending
+when its first `managedClusterClientConfigs` entry has no URL. A URL that is present but not
+usable is pending as well. They do not fail
 `policy-eso-boot-clientca-ext` or block reader RBAC for clusters that already have an identity.
 Hard config errors (missing external CA bundle, identity collision, exhausted CN budget) still
 fail the policy via `eso-boot-clientca-ext-status`.
@@ -1996,8 +2065,16 @@ mode's cert-manager objects rather than leaving them to renew (and fight the new
 All cert-manager sweeps are guarded by a CRD-existence lookup, so a cluster that never had
 cert-manager installed (e.g. a `selfSigned`-mode spoke) renders cleanly. One consequence: if
 cert-manager is **uninstalled before** a mode switch, the orphaned cert `Secret`s can no longer be
-discovered through their `Certificate`s — delete them manually by label:
-`oc delete secret,certificate -A -l autoshift.io/hub-bootstrap-client-cert`. Sweeps are also
+discovered through their `Certificate`s. Delete the labeled Secrets with their own command
+so cleanup still runs when the Certificate CRD is gone, and delete labeled Certificates only
+when that CRD exists:
+
+```bash
+oc delete secret -A -l autoshift.io/hub-bootstrap-client-cert
+oc get crd certificates.cert-manager.io && oc delete certificate -A -l autoshift.io/hub-bootstrap-client-cert
+```
+
+Sweeps are also
 skipped while the policy's status ConfigMap reports precondition errors, so a transient derivation
 failure can never revoke a live cluster's cert.
 
@@ -2006,7 +2083,11 @@ failure can never revoke a live cluster's cert.
 Simply **removing** `config.eso.hubBootstrap` (or unlabeling the last cluster) is deliberately a
 no-op: unsetting `APIServer.spec.clientCA` is a disruptive apiserver rollout, and a transient
 rendered-config read miss must never dismantle a working fleet. To actually decommission, set the
-explicit flag:
+explicit flag below. That flag clears the shared `APIServer.spec.clientCA` (one field for the
+whole hub) and sweeps every labeled reader Role and RoleBinding in every namespace. Other
+deployments on the same hub use that field and those labels. Migrate every deployment that
+shares the hub off the bootstrap before you run the procedure. Running it while another
+deployment still depends on the bootstrap disrupts that deployment.
 
 ```yaml
 config:
@@ -2104,8 +2185,10 @@ oc get rolebinding -A -l autoshift.io/secret-reader-rolebinding
 # change a removed store's baked prune decision (the sweep honors the new value next evaluation)
 oc label clustersecretstore <name> autoshift.io/eso-prune=true --overwrite
 
-# manual fallback when cert-manager was uninstalled before a mode switch (sweep can't discover these)
-oc delete secret,certificate -A -l autoshift.io/hub-bootstrap-client-cert
+# manual fallback when cert-manager was uninstalled before a mode switch
+# (the sweep cannot discover these Secrets once the Certificate CRD is gone)
+oc delete secret -A -l autoshift.io/hub-bootstrap-client-cert
+oc get crd certificates.cert-manager.io && oc delete certificate -A -l autoshift.io/hub-bootstrap-client-cert
 ```
 
 ### Values-file examples — what to put in the AutoShift application (all three modes)
@@ -2235,11 +2318,14 @@ readiness gates and the non-cert policies (`install`, `secret-stores`, `cert-aut
 
 #### 4. Debug / test deployment — readiness-only + dry-render
 
-A non-production deployment that validates readiness preconditions and previews exactly what the
-bootstrap *would* apply, **without mutating any cluster** (no CA mint, no `APIServer.spec.clientCA`
-rollout, no store/secret writes). Set both flags at clusterset scope so every cluster in the test
-deployment behaves the same; `hubBootstrap` still needs its normal keys (`hubServer`, `mode`, …) so
-the previews resolve against real config.
+`readinessOnly` and `debugRender` limit live changes from the five cert boot policies only
+(`clientca-self`, `clientca-self-wire`, `clientca-ext`, `serving-ca`, `boot-store`). Non-cert
+policies still apply live. `debugRender` writes an `eso-boot-<name>-debug-render` ConfigMap
+to each cluster's policy namespace and applies no other objects from those five policies.
+`readinessOnly` makes those five policies render an empty object stream (Compliant). The
+readiness gates still run. Set both flags at clusterset scope only when every cluster in
+that set should stay dry. `hubBootstrap` still needs its normal keys (`hubServer`, `mode`,
+and the rest) so the previews resolve against real config.
 
 ```yaml
 # autoshift/values/clustersets/test-eso.yaml  (or hubClusterSets.* / managedClusterSets.*)
@@ -2250,10 +2336,10 @@ managedClusterSets:
         hubBootstrap:
           hubServer: https://api.hub.example.com:6443   # still required — previews resolve against it
           mode: selfSigned                              # the mode whose object stream you want to preview
-          # ---- diagnostics: nothing is applied live on these clusters ----
+          # ---- diagnostics: cert boot policies only; non-cert policies still apply ----
           diagnostics:
-            readinessOnly: true                         # the 5 cert boot policies render an empty no-op...
-            debugRender: true                           # ...but each still emits its -debug-render preview CM
+            readinessOnly: true                         # those policies render an empty object stream
+            debugRender: true                           # each writes eso-boot-<name>-debug-render in the policy namespace
 ```
 
 Inspect a preview on a target cluster:
@@ -2266,8 +2352,11 @@ oc get cm -n open-cluster-policies -l autoshift.io/eso-debug-render=true
 oc get cm -n open-cluster-policies eso-boot-store-debug-render -o jsonpath='{.data.rendered\.yaml}'
 ```
 
-To go live on one cluster while the rest of the test set stays dry, override just that cluster:
-`clusters.<name>.config.eso.hubBootstrap.diagnostics.{readinessOnly: false, debugRender: false}`.
+To apply live on one cluster while others stay dry, do not set `readinessOnly` or `debugRender`
+on the clusterset. A per-cluster `false` does not override a clusterset `true`: sprig `merge`
+treats `false` as empty and keeps the clusterset value. Set both to `true` only in the
+per-cluster config of clusters that should stay dry, and leave them unset on the cluster that
+should apply live.
 
 ## Boot prerequisites — hub-side RBAC (`bootPrereqs`)
 
@@ -2288,7 +2377,8 @@ it (see below). Nothing validates the grants: a grant missing `name` or `service
 naming an unknown `scope`, is skipped, and the gap surfaces as the readiness-hub gate's lookups
 failing closed. A namespaced grant is skipped in any namespace that does not exist on the hub.
 
-The shipped list holds two grants. An override replaces the whole list, so repeat both:
+The shipped list holds one grant, `eso-boot-policy-reader`. An override replaces the whole
+list, so include that grant when the override should keep it. The example is that grant:
 
 ```yaml
 # values file, under config.eso:
@@ -2533,79 +2623,47 @@ oc explain <CustomResourceName>
 ```
 
 ### 2. Create Configuration Policies
-Add operator-specific configuration policies to `templates/` directory.
-
-#### Common Patterns:
-- `policy-eso-config.yaml` - Main configuration
-- `policy-eso-<feature>.yaml` - Feature-specific configs
-
-#### Template Structure:
-
-Policy files carry **no Placement/PlacementBinding** — all placement lives in
-`templates/policysets.yaml`, where policies are grouped by shared intent + placement into
-PolicySets and each PolicySet is bound to one Placement. A new policy therefore needs two
-things: the Policy itself (with a `description` annotation), and a membership line in an
-existing PolicySet — or a new PolicySet + Placement + PlacementBinding block in
-`policysets.yaml` if it does not share intent + placement with any existing group.
+Add a bare manifest under `manifests/`. PolicyGenerator wraps it into a ConfigurationPolicy.
+Register the manifest on a `policies` entry in `policy-generator-config.yaml`, and add that
+policy name to the matching `policySets` entry. Manifests carry no Placement. Placement for
+an existing group stays on that PolicySet's `placementPath`.
 
 ```yaml
-{{- $policyName := "policy-eso-config" }}
-
-apiVersion: policy.open-cluster-management.io/v1
-kind: Policy
+# manifests/eso-config.yaml
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
 metadata:
-  name: {{ $policyName }}
-  namespace: {{ .Values.policy_namespace }}
-  annotations:
-    policy.open-cluster-management.io/description: 'One line - what this policy provisions and where.'
-    policy.open-cluster-management.io/standards: NIST SP 800-53
-    policy.open-cluster-management.io/categories: CM Configuration Management
-    policy.open-cluster-management.io/controls: CM-2 Baseline Configuration
-spec:
-  disabled: false
-  dependencies:
-    - name: policy-eso-install
-      namespace: {{ .Values.policy_namespace }}
-      apiVersion: policy.open-cluster-management.io/v1
-      compliance: Compliant
-      kind: Policy
-  policy-templates:
-    - objectDefinition:
-        apiVersion: policy.open-cluster-management.io/v1
-        kind: ConfigurationPolicy
-        metadata:
-          name: eso-config
-        spec:
-          remediationAction: enforce
-          severity: high
-          evaluationInterval:
-            compliant: {{ ((($.Values.autoshift).evaluationInterval).compliant) | default "10m" }}
-            noncompliant: {{ ((($.Values.autoshift).evaluationInterval).noncompliant) | default "30s" }}
-          object-templates:
-            - complianceType: musthave
-              objectDefinition:
-                apiVersion: # Your operator's API version
-                kind: # Your operator's Custom Resource
-                metadata:
-                  name: eso-config
-                  namespace: {{ .Values.externalSecretsOperator.namespace }}
-                spec:
-                  # Your operator-specific configuration
-                  # Use dynamic labels when needed:
-                  # setting: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/external-secrets-operator-setting" | default "default-value" {{ "hub}}" }}'
-          pruneObjectBehavior: None
+  name: eso-config
+spec: {}
 ```
-
-Then add the policy to the matching group in `templates/policysets.yaml` (see that file's
-header comment for each group's intent + placement):
 
 ```yaml
-spec:
-  policies:
-    - policy-eso-secret-stores
-    - policy-eso-cert-auth-rbac
-    - policy-eso-config          # <- new member
+# policy-generator-config.yaml
+policies:
+  - name: policy-eso-config
+    description: One line. What this policy provisions and where.
+    manifests:
+      - path: manifests/eso-config.yaml
+    remediationAction: ${REMEDIATION}
+    dependencies:
+      - name: policy-eso-install
+        namespace: ${POLICY_NAMESPACE}
+        apiVersion: policy.open-cluster-management.io/v1
+        compliance: Compliant
+        kind: Policy
+policySets:
+  - name: policyset-eso-secret-stores
+    policies:
+      - policy-eso-secret-stores
+      - policy-eso-cert-auth-rbac
+      - policy-eso-config
+    placement:
+      placementPath: placement-eso-secret-stores.yaml
 ```
+
+For a new group, add a `policySets` entry whose `placementPath` names a new Placement file
+at the directory root (`placement-eso-config.yaml`), next to the existing `placement-eso-*.yaml`
+files.
 
 ### 3. Reference Examples
 **Study similar complexity policies:**
@@ -2687,10 +2745,14 @@ ConfigMap**, not in the policy controller logs (the boot policies no longer use 
 ```bash
 oc get cm -n open-cluster-management-agent-addon -l autoshift.io/eso-boot-status=true
 oc get cm <policy>-status -n open-cluster-management-agent-addon -o jsonpath='{.data.errors}'
+oc get cm eso-cluster-secrets-status -n open-cluster-management-agent-addon -o jsonpath='{.data.problems}'
 ```
-Most policies write a flat `errors` list; the per-store store policies (`policy-eso-secret-stores`) key it
-`errors.<storename>.[hub|spoke]` and go NonCompliant when *any* store is broken while still provisioning
-the healthy ones. See [Precondition failures — where to look](#precondition-failures-where-to-look-status-configmap-gate).
+Most policies write a flat `errors` list in `data.errors`. `policy-eso-secret-stores` keys that
+list as `errors.<storename>.[hub|spoke]` and goes NonCompliant when any store is broken while
+still provisioning the healthy ones. Invalid `config.eso.secrets` entries are different:
+`eso-cluster-secrets-status` reports them in `data.problems`. `policy-eso-cluster-push-secrets`
+uses `data.problems` for its own entries. Keep using `data.errors` for the policies that write
+it. See [Precondition failures — where to look](#precondition-failures-where-to-look-status-configmap-gate).
 
 ## Resources
 - [Operator Documentation](https://operatorhub.io/operator/external-secrets-operator) - Find your operator details
