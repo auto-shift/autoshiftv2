@@ -968,12 +968,15 @@ gitops-channel: gitops-1.22
 ### Local Validation
 
 ```bash
-make test     # the whole validation suite, exactly what CI runs
-make verify   # make test plus helm lint, prose lint and the docs build
+make test            # the validation suite, exactly what CI runs
+make verify          # make test plus helm lint, prose lint and the docs build
+make test-imageset   # the imageset generator tests, after changing scripts/generate-imageset-config.sh
 ```
 
 `make test` matches the CI job by construction, so there is nothing to remember about extra checks
-CI might add. To render one policy the way the config management plugin does:
+CI might add. The imageset generator tests take minutes and read only the generator and their own
+fixtures, so they are left out of `make test`. CI runs them when a pull request changes the
+generator or its tests, and on every push to main and every scheduled run. To render one policy the way the config management plugin does:
 
 ```bash
 KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \

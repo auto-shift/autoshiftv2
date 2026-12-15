@@ -5,7 +5,7 @@
 #   3. Policy validation (go test) — when policies/values/tools change:
 #        helm render + hub template resolution + spoke template resolution + label contract
 #      The imageset generator tests run only when the generator or its tests change: they take
-#      minutes, and CI runs every package on every push.
+#      minutes. CI follows the same rule on pull requests (make test-imageset).
 set -euo pipefail
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
