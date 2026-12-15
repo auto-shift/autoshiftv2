@@ -83,6 +83,16 @@ Create that Secret on every hub that runs observability, including each intermed
 Standard: `config.acm.versions` (and optional `config.acm.startingCSV`) pins the permitted CSV(s), else
 the `autoshift.io/acm-version` label is used — the dual-mode block lives in the operator-install caller.
 
+A pin makes the Red Hat Advanced Cluster Management Subscription Manual. From 5.0 the
+MultiClusterHub copies that approval onto the multicluster engine Subscription, and nothing approves
+the engine's InstallPlans, so its upgrades would stop. `policy-acm-mch-install` sets the
+`installer.open-cluster-management.io/mce-subscription-spec` annotation to keep the engine on
+Automatic approval, as it was on 2.17. The engine still moves only within the channel the
+MultiClusterHub sets for it, so it follows the pinned Red Hat Advanced Cluster Management version.
+
+Upgrading across a major version needs every release in between: a hub on 2.16 reaches 5.0 through
+2.17, so move `acm-channel` to `release-2.17` first, then to `release-5.0`.
+
 ## Custom metrics
 
 Full guidance, including cardinality cost and storage sizing, is in
