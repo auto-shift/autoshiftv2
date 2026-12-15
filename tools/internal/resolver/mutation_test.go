@@ -188,15 +188,24 @@ func TestPipeline_MutationSweep(t *testing.T) {
 		{
 			name: "wrong route key (dest instead of destination) → empty destination",
 			mutateConfigs: func(cfg *ExampleConfigs) {
-				net := hubNetworking(cfg)
-				routes, _ := net["routes"].(map[string]interface{})
-				for id, rv := range routes {
-					route, _ := rv.(map[string]interface{})
-					if dest, ok := route["destination"]; ok {
-						route["dest"] = dest
-						delete(route, "destination")
-						routes[id] = route
+				// Rename the key everywhere a route is declared. The cluster-install examples
+				// merge over the clusterset config, and the nmstate policy skips routes through
+				// the install uplink, so a mutation confined to the clusterset routes can be
+				// skipped rather than rendered with an empty destination.
+				renameDest := func(net map[string]interface{}) {
+					routes, _ := net["routes"].(map[string]interface{})
+					for id, rv := range routes {
+						route, _ := rv.(map[string]interface{})
+						if dest, ok := route["destination"]; ok {
+							route["dest"] = dest
+							delete(route, "destination")
+							routes[id] = route
+						}
 					}
+				}
+				renameDest(hubNetworking(cfg))
+				if net, ok := cfg.ClusterInstallConfig["networking"].(map[string]interface{}); ok {
+					renameDest(net)
 				}
 			},
 			expectAbsentInPolicy:   "stable/nmstate",

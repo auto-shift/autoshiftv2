@@ -136,6 +136,11 @@ networking:
 
 See `policies/stable/nmstate/README.md` for the full interface config reference.
 
+After install, the nmstate policy keeps managing these interfaces except the **uplink chain**: the
+interface carrying the default route (OVN turns it into `br-ex`), its VLAN base and bond ports,
+routes through it, and DNS. Re-declaring those day-2 conflicts with `br-ex`. See "The install
+uplink is skipped" in the nmstate README for the rule and the `day2: true|false` override.
+
 ### hosts
 
 Per-host hardware and networking configuration. Each key is the short hostname (siteconfig constructs the FQDN as `{key}.{clusterName}.{baseDomain}`).

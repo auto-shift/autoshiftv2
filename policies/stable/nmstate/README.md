@@ -39,6 +39,55 @@ These labels control the NMState operator installation:
 3. The `cluster-config-maps` policy merges clusterset + cluster config into rendered-config ConfigMaps
 4. The nmstate NNCP policy reads the rendered-config via hub templates and generates NNCPs
 
+### The install uplink is skipped (br-ex)
+
+The same `config.networking` also drives install-time networking (NMStateConfig / ClusterInstance).
+At install, OVN-Kubernetes (configure-ovs) moves the interface that carries the default route into
+the `br-ex` bridge, together with its IP and routes. If an NNCP then re-declares that interface,
+nmstate fights `br-ex`. The NNCP fails and rolls back, and a node was seen to come back from its
+next reboot with an empty bond and no network.
+
+The policy therefore works out the **uplink**: the `interface` of the first `0.0.0.0/0` or `::/0` route
+in `networking.routes` (or a host's `routes`). It then does **not** render:
+
+- the uplink interface, then down its underlay: a VLAN's `base`, and a bond's `ports` (topology
+  and per-host)
+- routes whose `interface` is in that chain
+- DNS (`networking.dns`, and per-host `dns`)
+- per-host NNCPs left with nothing to apply
+
+Everything else is rendered as before: other bonds, VLANs, ethernet NICs, OVS bridges, OVN
+mappings and their routes. Without a default route in `networking.routes`, nothing is skipped.
+
+Override per item with `day2`:
+
+```yaml
+networking:
+  interfaces:
+    mgmt:
+      type: bond
+      name: bond0
+      day2: true        # render even though it is in the uplink chain
+    spare:
+      type: ethernet
+      name: eno3
+      day2: false       # never render
+  routes:
+    default:
+      destination: 0.0.0.0/0
+      gateway: 10.0.0.1
+      interface: bond0.100
+      day2: true        # render this route anyway
+  dns:
+    servers: [10.0.0.53]
+    day2: true          # render DNS anyway
+```
+
+NNCPs that an earlier version of this policy created for the uplink stay on clusters (the policy
+does not prune). Delete them by hand, for example
+`oc delete nncp nmstate-host-<host> nmstate-network-config nmstate-ethernet-<nic> nmstate-bond-<id>`.
+Deleting an NNCP does not change node networking.
+
 ## Config Structure
 
 All networking configuration lives under `config.networking` in your values files.

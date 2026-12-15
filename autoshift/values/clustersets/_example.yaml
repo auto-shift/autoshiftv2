@@ -2100,6 +2100,9 @@ hubClusterSets:
           #   state: up
           #   ethtool:
           #     ring: {rx: 4096, tx: 4096}
+          # The nmstate policy skips the interface carrying the default route (the uplink OVN turns
+          # into br-ex at install), its VLAN base and bond ports, routes through it, and DNS: the
+          # install configured them. Force either way per item with day2: true / day2: false.
         routes:
           datacenter:
             destination: '10.0.0.0/8'
