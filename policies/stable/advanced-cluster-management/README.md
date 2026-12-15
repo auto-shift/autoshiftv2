@@ -41,7 +41,7 @@ ACM is a **bootstrap operator**: the root-level `advanced-cluster-management/` H
 
 ## Capabilities
 
-`policy-acm-observability` writes `spec.capabilities` on the `MultiClusterObservability` object from `config.acm.observability.capabilities`. Each toggle defaults to `"true"`. Set one to `"false"` to leave that capability off. `scrapeInterval`, `logLevel`, and `additionalRemoteWrites` live under `config.globalObservability` and are read by the global-observability rollup.
+`policy-acm-observability` writes `spec.capabilities` on the `MultiClusterObservability` object from `config.acm.observability.capabilities`. Each capability is turned on by its own `enabled: true`; an empty block is present but off. `platformMetrics`, `userWorkloadMetrics` and `platformAnalytics` (right-sizing) default to `"true"`. `platformLogs`, `userWorkloadLogs`, `userWorkloadTraces`, `platformMetricsUI` (Perses dashboards) and `incidentDetection` default to `"false"`, because each starts a pipeline with prerequisites of its own. Set a toggle to change it. `scrapeInterval`, `logLevel`, and `additionalRemoteWrites` live under `config.globalObservability` and are read by the global-observability rollup.
 
 ## Object storage
 

@@ -241,7 +241,7 @@ For `external-s3`, set `config.acm.observability.thanosStorage` on each hub clus
 
 `bucket`, `endpoint`, `source.namespace`, and `source.secretName` are required when `acm-observability-storage` is `external-s3`. A missing one fails the policy instead of writing an empty Secret.
 
-The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` (each defaults to `"true"`) from `config.acm.observability.capabilities`.
+The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` from `config.acm.observability.capabilities`: metrics and right-sizing default to on, while log collection, traces, the metrics UI (`platformMetricsUI`) and `incidentDetection` default to off.
 
 **Config block** (`config.acm.provisioning`):
 

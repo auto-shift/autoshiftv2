@@ -92,8 +92,13 @@ object-templates-raw: |
         namespace: gitlab-system
       spec:
         chart:
+          {{- /* The chart version: config.gitlab.chartVersion when set, else the one the installed
+               Operator's CSV names in alm-examples. GitLab Operator 3.6.4 and later leave that one
+               empty, and the Operator's webhook rejects a GitLab with no chart version, so a new
+               GitLab with neither fails here with a message rather than at the webhook. An
+               existing GitLab keeps its version: musthave never removes the field. */}}
+          {{- $chartVersion := "{{hub (index (index (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) "gitlab" | default dict) "chartVersion" | default "") hub}}" }}
           {{- $csvList := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "gitlab-system" "") | default dict }}
-          {{- $chartVersion := "" }}
           {{- range $_, $c := ($csvList.items | default list) }}
           {{- if and (not $chartVersion) (hasPrefix "gitlab-operator-kubernetes" $c.metadata.name) }}
           {{- $ex := (index $c.metadata.annotations "alm-examples" | default "[]" | fromJson) }}
@@ -102,8 +107,11 @@ object-templates-raw: |
           {{- end }}
           {{- end }}
           {{- end }}
+          {{- $existingGitLab := (lookup "apps.gitlab.com/v1beta1" "GitLab" "gitlab-system" "gitlab") | default dict }}
           {{- if $chartVersion }}
           version: '{{ $chartVersion }}'
+          {{- else if not (dig "spec" "chart" "version" "" $existingGitLab) }}
+          {{- fail "no GitLab chart version: the installed GitLab Operator names none in alm-examples (3.6.4 and later leave it empty); set config.gitlab.chartVersion to one the Operator supports" }}
           {{- end }}
           values:
             global:

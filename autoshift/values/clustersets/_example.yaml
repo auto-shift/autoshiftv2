@@ -482,16 +482,20 @@ hubClusterSets:
               namespace: secrets-namespace
               secretName: thanos-s3-credentials
           # MCOA capabilities on the MultiClusterObservability object
-          # (policy-acm-observability). Each defaults to "true" when unset.
+          # (policy-acm-observability). Metrics and right-sizing default to on; log
+          # collection, traces, the metrics UI and incident detection default to off,
+          # because each starts a pipeline with prerequisites of its own.
           # musthave does not remove a capability already on the object: set a
           # toggle to 'false' and delete the stale block from the live CR.
           capabilities:
-            platformAnalytics: 'true'         # incident detection + right-sizing
-            platformLogs: 'true'
+            platformAnalytics: 'true'         # right-sizing recommendations
+            incidentDetection: 'false'        # needs platformAnalytics
+            platformLogs: 'false'
             platformMetrics: 'true'
-            userWorkloadLogs: 'true'
+            platformMetricsUI: 'false'        # Perses dashboards; needs platformMetrics
+            userWorkloadLogs: 'false'
             userWorkloadMetrics: 'true'
-            userWorkloadTraces: 'true'
+            userWorkloadTraces: 'false'
           customMetrics:
             platform:
               # not in the default allowlist, so turning it on is observable
@@ -1379,10 +1383,15 @@ hubClusterSets:
         # startingCSV: 'gitlab-operator-kubernetes.vX.Y.Z'
         dbBackupSchedule: '0 2 * * *'
         dbBackupRetention: '30d'
-        dbImage: ''                            # PostgreSQL image for gitlab-db; '' = Operator default
+        # CloudNativePG 1.31 creates PostgreSQL 19 by default; GitLab supports 17 and 18, so a new
+        # gitlab-db requires this. On an existing database, change it only in a maintenance window.
+        dbImage: 'ghcr.io/cloudnative-pg/postgresql:18-system-trixie'
         dbPoolerImage: ''                      # PgBouncer image for both Poolers; '' = Operator default
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
         imageTagSuffix: '-fips'                # appended to GitLab image tags; '-fips' = GitLab's FIPS images, '' = standard images
+        # GitLab chart version for a new GitLab, one the installed Operator supports. '' = the one the
+        # Operator's CSV names, which GitLab Operator 3.6.4 and later leave empty: set it there.
+        chartVersion: ''
       # =======================================================================
       # JFrog Artifactory
       # =======================================================================
@@ -1393,7 +1402,8 @@ hubClusterSets:
         # startingCSV: 'openshiftartifactoryha-operator.vX.Y.Z'
         dbBackupSchedule: '0 3 * * *'
         dbBackupRetention: '30d'
-        dbImage: ''                            # PostgreSQL image for artifactory-db; '' = Operator default
+        # PostgreSQL image for artifactory-db; '' = the Operator default (PostgreSQL 19 from CloudNativePG 1.31)
+        dbImage: 'ghcr.io/cloudnative-pg/postgresql:18-system-trixie'
         dbPoolerImage: ''                      # PgBouncer image for both Poolers; '' = Operator default
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
       # =======================================================================
@@ -1408,7 +1418,9 @@ hubClusterSets:
         versions:                              # allowed CSV versions (compliance constraint)
           - 'quay-operator.v3.18.2'
         startingCSV: 'quay-operator.v3.18.2'   # explicit initial install pin (optional; '' = let OLM pick)
-        dbImage: ''                            # quay-db-mode managed: PostgreSQL image for both databases; '' = Operator default
+        # quay-db-mode managed: PostgreSQL image for both databases; '' = the Operator default
+        # (PostgreSQL 19 from CloudNativePG 1.31). AutoShift has run Quay 3.18 and Clair on 18.6.
+        dbImage: 'ghcr.io/cloudnative-pg/postgresql:18-system-trixie'
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
         # --- Registry production settings (everything below is optional) ----------------
         # Superusers. With OIDC these are the OIDC usernames and they get admin on FIRST LOGIN
