@@ -10,13 +10,13 @@ All notable changes to this Helm chart are documented in this file.
 - Added `infraEnv.additionalNTPSources` to configure NTP servers on cluster nodes via chrony
 - Rendered as `spec.additionalNTPSources` on the InfraEnv CR
 - Merged with DHCP-provided NTP servers (option 42) by the Assisted Service
-- MachineConfig resources for chrony are generated automatically — no post-install configuration needed
+- MachineConfig resources for chrony are generated automatically; no post-install configuration needed
 - Optional: omit or leave empty to use DHCP-provided NTP only
 
 #### Governance Standalone Hub Templating Add-on
 - Added `addons.governanceStandaloneHubTemplating` to deploy the `governance-standalone-hub-templating` ManagedClusterAddOn on provisioned clusters
 - Enables hub-side policy template resolution, allowing policies to reference hub resources (secrets, configmaps) without syncing them to the spoke
-- Default: `false` (disabled) — set to `true` to enable
+- Default: `false` (disabled); set to `true` to enable
 - Added `addons.hubTemplatingSecretAccess` to grant the hub-templating agent read access to secrets in specified hub namespaces
 - Creates a shared Role (with `keep` policy) and a per-cluster RoleBinding in each listed namespace
 - Common use case: allow governance policies to template in ACS init-bundle secrets from the `stackrox` namespace
@@ -41,7 +41,7 @@ All notable changes to this Helm chart are documented in this file.
 - Added conditional rendering of `imageDigestSources` and `additionalTrustBundle` in the AgentClusterInstall `install-config-overrides` annotation
 - `imageDigestSources`: array of source-to-mirror mappings for disconnected installs
 - `additionalTrustBundle`: CA certificate PEM for mirror registry trust
-- Both fields are optional and backward compatible — omitted when not present in values
+- Both fields are optional and backward compatible, omitted when not present in values
 
 #### ArgoCD Agent Mode Enrollment
 - Added conditional `argocdAgent` feature for enrolling spoke clusters with an ArgoCD principal via mTLS
@@ -78,6 +78,8 @@ All notable changes to this Helm chart are documented in this file.
 - Prevents accidental deletion of namespace and its resources by default
 
 #### ISO Download URL Display (Post-Install Hook)
+Later removed: the chart no longer has this hook or `isoUrlFetcher`. NOTES.txt looks up the URL on
+the InfraEnv.
 - Added post-install hook Job that waits for the InfraEnv ISO URL to be generated
 - `helm install` now waits and displays the actual ISO download URL (no manual checking needed)
 - Includes ready-to-use wget and curl commands with cluster-specific filename

@@ -168,7 +168,7 @@ Both approaches support simple single-interface configs natively. For complex ne
 - **Chart**: Set `node.network.config` with the full NMState document, plus `node.network.interfaces` for MAC mappings
 - **SiteConfig**: Set `node.nodeNetwork.config` with the NMState document, plus `node.nodeNetwork.interfaces` for MAC mappings
 
-The chart also supports a simpler shorthand for basic setups (`node.network.interface`, `node.network.ipv4.address`, etc.) that doesn't require writing raw NMState.
+The chart also supports a simpler shorthand for basic setups (`node.network.interface`, `node.network.ipv4.address`, etc.) that does not require writing raw NMState.
 
 ### Kernel Arguments
 
@@ -252,17 +252,17 @@ SiteConfig has the advantage here -- the operator continuously reconciles, so ad
 
 ### Use the Helm Chart When
 
-- **BMC lifecycle management matters**: You need pre-install BMC reset, TLS certificate deployment, post-install boot order configuration, or virtual media ejection. SiteConfig doesn't touch BMCs beyond initial provisioning.
-- **Pull-mode registration is required**: Your spoke clusters must initiate hub registration (e.g., spoke-to-hub connectivity only). SiteConfig doesn't support this workflow.
+- **BMC lifecycle management matters**: You need pre-install BMC reset, TLS certificate deployment, post-install boot order configuration, or virtual media ejection. SiteConfig does not touch BMCs beyond initial provisioning.
+- **Pull-mode registration is required**: Your spoke clusters must initiate hub registration (e.g., spoke-to-hub connectivity only). SiteConfig does not support this workflow.
 - **You integrate with AAP**: ClusterCurator prehooks and Ansible-driven Jobs are chart-native. SiteConfig has no AAP integration point.
 - **You want explicit orchestration control**: Sync-wave ordering gives deterministic, debuggable sequencing of every resource and Job. SiteConfig's internal ordering is opaque.
-- **You're deploying a small number of clusters**: The chart's per-cluster values files are manageable at homelab or small-fleet scale.
+- **You are deploying a small number of clusters**: The chart's per-cluster values files are manageable at homelab or small-fleet scale.
 - **You need installConfigOverrides as structured YAML**: Less error-prone than JSON strings for capabilities, CPU partitioning, etc.
 - **You want ManagedClusterSet and addon management bundled in**: Chart handles cluster sets, set bindings, and governance addons in a single deploy.
 
 ### Use the SiteConfig Operator When
 
-- **You're deploying at scale (100+ clusters)**: The operator's reconciliation model and template reuse handle fleet-scale better than per-cluster Helm releases.
+- **You are deploying at scale (100+ clusters)**: The operator's reconciliation model and template reuse handle fleet-scale better than per-cluster Helm releases.
 - **Day-2 node operations are frequent**: Adding/removing worker nodes is a CR edit, not a full re-deploy.
 - **You need multiple installation methods**: SiteConfig supports Assisted Installer and Image Based Install with swappable template sets. The chart only does AI.
 - **Continuous reconciliation is important**: The operator watches for drift and updates status automatically. Helm is fire-and-forget unless paired with ArgoCD.

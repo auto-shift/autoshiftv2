@@ -12,7 +12,21 @@ Deploy an OpenShift cluster in 5 minutes.
 
 ## Quick Deploy
 
-### 1. Create Your Values File
+### 1. Create the Namespace and Secrets
+
+Keep credentials out of the values file. Create the pull secret and one BMC Secret per node
+in the cluster namespace before you install:
+
+```bash
+oc create namespace my-cluster
+oc create secret generic pull-secret -n my-cluster \
+  --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson=pull-secret.json
+oc create secret generic master-0-bmc -n my-cluster \
+  --from-literal=username=<bmc user> --from-literal=password=<bmc password>
+# Repeat for master-1-bmc and master-2-bmc
+```
+
+### 2. Create Your Values File
 
 ```bash
 cat > my-cluster.yaml << 'EOF'
@@ -20,10 +34,16 @@ clusterName: my-cluster
 namespace: my-cluster
 baseDomain: example.com
 
-pullSecret:
-  dockerconfigjson: 'YOUR_PULL_SECRET_HERE'
+# Use the Secrets created in step 1
+createSecrets: "false"
 
 sshPublicKey: "ssh-ed25519 AAAA... user@host"
+
+# Let the hosts boot the discovery ISO and approve the agents automatically.
+# Leave these at their defaults ("true" and "false") to unpause and approve by hand
+# (see INSTALL.md).
+baremetalHostPaused: "false"
+autoApproveHosts: "true"
 
 agentClusterInstall:
   apiVIP: "192.168.1.10"
@@ -33,9 +53,6 @@ agentClusterInstall:
 nodes:
   - name: master-0
     bmcAddress: redfish-virtualmedia+https://192.168.100.10/redfish/v1/Systems/system
-    bmcCredentials:
-      username: "admin"
-      password: "password"
     bootMACAddress: "aa:bb:cc:dd:ee:01"
     hostname: "master-0.my-cluster.example.com"
     role: "master"
@@ -53,13 +70,13 @@ nodes:
 EOF
 ```
 
-### 2. Install the Chart
+### 3. Install the Chart
 
 ```bash
-helm install my-cluster ./provisioning/charts/cluster -f my-cluster.yaml
+helm install my-cluster ./components/cluster-install -n my-cluster -f my-cluster.yaml
 ```
 
-### 3. Monitor Progress
+### 4. Monitor Progress
 
 ```bash
 # Watch cluster deployment
@@ -72,7 +89,7 @@ oc get infraenv my-cluster -n my-cluster -o jsonpath='{.status.isoDownloadURL}'
 oc logs -n multicluster-engine -l app=assisted-service -f
 ```
 
-### 4. Access Your Cluster
+### 5. Access Your Cluster
 
 ```bash
 # Wait for installation to complete
@@ -90,22 +107,22 @@ oc get nodes
 
 ```bash
 # Template without installing
-helm template my-cluster ./provisioning/charts/cluster -f my-cluster.yaml
+helm template my-cluster ./components/cluster-install -f my-cluster.yaml
 
 # Dry run
-helm install my-cluster ./provisioning/charts/cluster -f my-cluster.yaml --dry-run
+helm install my-cluster ./components/cluster-install -n my-cluster -f my-cluster.yaml --dry-run
 
 # Install
-helm install my-cluster ./provisioning/charts/cluster -f my-cluster.yaml
+helm install my-cluster ./components/cluster-install -n my-cluster -f my-cluster.yaml
 
 # Upgrade
-helm upgrade my-cluster ./provisioning/charts/cluster -f my-cluster.yaml
+helm upgrade my-cluster ./components/cluster-install -n my-cluster -f my-cluster.yaml
 
 # Uninstall (keeps BareMetalHosts)
-helm uninstall my-cluster
+helm uninstall my-cluster -n my-cluster
 
 # List releases
-helm list
+helm list -n my-cluster
 ```
 
 ## Common Issues
@@ -127,29 +144,28 @@ helm list
 - See `INSTALL.md` for detailed installation guide
 - See `README.md` for complete documentation
 - See `values-example.yaml` for all configuration options
-- See `CONVERSION-NOTES.md` for technical details
 
 ## Quick Tips
 
 1. **Copy the default values.yaml as a starting point**
    ```bash
-   cp provisioning/charts/cluster/values.yaml my-cluster.yaml
+   cp components/cluster-install/values.yaml my-cluster.yaml
    ```
 
 2. **Validate before installing**
    ```bash
-   helm lint provisioning/charts/cluster
-   helm template test provisioning/charts/cluster -f my-cluster.yaml | less
+   helm lint components/cluster-install
+   helm template test components/cluster-install -f my-cluster.yaml | less
    ```
 
 3. **Use meaningful release names**
    - Release name can differ from cluster name
    - Allows multiple clusters in same Helm repository
 
-4. **Check resource ordering**
-   - Namespace created first (hook weight -100)
-   - Secrets next (hook weights -90 to -70)
-   - Main resources in normal install phase
+4. **Install into the cluster namespace**
+   - Run `helm install` with `-n <namespace>` once the namespace exists (step 1). The chart
+     then leaves the namespace to you instead of trying to create it.
+   - The preinstall hooks (preflight, BMC reset) run first, then the main resources.
 
 5. **Monitor with kubectl/oc**
    ```bash

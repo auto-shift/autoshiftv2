@@ -15,7 +15,7 @@ spec:
     # Git repository containing the Helm chart
     repoURL: https://github.com/your-org/your-repo.git
     targetRevision: main
-    path: provisioning/charts/cluster
+    path: components/cluster-install
 
     # Helm-specific configuration
     helm:
@@ -131,11 +131,47 @@ spec:
       prune: false
       selfHeal: true
     syncOptions:
-      - CreateNamespace=false
+      # PreSync hooks (reset-bmcs) need the namespace before the chart's Namespace resource syncs
+      - CreateNamespace=true
       - PruneLast=true
+      - RespectIgnoreDifferences=true
     retry:
       limit: 5
       backoff:
         duration: 5s
         factor: 2
         maxDuration: 3m
+
+  # Ignore differences in specific fields
+  ignoreDifferences:
+    # Ignore status fields managed by operators
+    - group: agent-install.openshift.io
+      kind: InfraEnv
+      jsonPointers:
+        - /status
+    - group: extensions.hive.openshift.io
+      kind: AgentClusterInstall
+      jsonPointers:
+        - /status
+        # Job-patched fields (required for selfHeal: true)
+        - /spec/holdInstallation
+        - /spec/manifestsConfigMapRefs
+    - group: hive.openshift.io
+      kind: ClusterDeployment
+      jsonPointers:
+        - /status
+    - group: metal3.io
+      kind: BareMetalHost
+      jsonPointers:
+        - /status
+        - /metadata/annotations/baremetalhost.metal3.io~1status
+        # Job-patched fields (required for selfHeal: true)
+        - /spec/image
+      jqPathExpressions:
+        - .metadata.annotations["baremetalhost.metal3.io/paused"]
+    # ManagedCluster labels/annotations added by ACM and policy frameworks
+    - group: cluster.open-cluster-management.io
+      kind: ManagedCluster
+      jsonPointers:
+        - /metadata/labels
+        - /metadata/annotations

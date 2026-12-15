@@ -98,7 +98,7 @@ spec:
   source:
     repoURL: https://github.com/your-org/your-repo.git
     targetRevision: main
-    path: provisioning/charts/cluster
+    path: components/cluster-install
     helm:
       values: |
         clusterName: my-cluster
@@ -116,6 +116,19 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - RespectIgnoreDifferences=true
+  # Job-patched fields (see "Job-patched fields" below); required with selfHeal: true
+  ignoreDifferences:
+    - group: extensions.hive.openshift.io
+      kind: AgentClusterInstall
+      jsonPointers:
+        - /spec/holdInstallation
+        - /spec/manifestsConfigMapRefs
+    - group: metal3.io
+      kind: BareMetalHost
+      jsonPointers:
+        - /spec/image
+      jqPathExpressions:
+        - .metadata.annotations["baremetalhost.metal3.io/paused"]
 ```
 
 ### Option 2: Helm Repository Source
@@ -144,11 +157,24 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - RespectIgnoreDifferences=true
+  # Job-patched fields (see "Job-patched fields" below); required with selfHeal: true
+  ignoreDifferences:
+    - group: extensions.hive.openshift.io
+      kind: AgentClusterInstall
+      jsonPointers:
+        - /spec/holdInstallation
+        - /spec/manifestsConfigMapRefs
+    - group: metal3.io
+      kind: BareMetalHost
+      jsonPointers:
+        - /spec/image
+      jqPathExpressions:
+        - .metadata.annotations["baremetalhost.metal3.io/paused"]
 ```
 
 ## Application Finalizer
 
-Add the `resources-finalizer.argocd.argoproj.io` finalizer to ensure ArgoCD cascade-deletes all managed resources (namespaced and cluster-scoped) when the Application is deleted. Without this finalizer, deleting the Application only removes the Application object itself — the deployed cluster resources, Jobs, ClusterRoles, ClusterRoleBindings, and namespace are left behind and must be cleaned up manually.
+Add the `resources-finalizer.argocd.argoproj.io` finalizer to ensure ArgoCD cascade-deletes all managed resources (namespaced and cluster-scoped) when the Application is deleted. Without this finalizer, deleting the Application only removes the Application object itself. The deployed cluster resources, Jobs, ClusterRoles, ClusterRoleBindings, and namespace are left behind and must be cleaned up manually.
 
 ```yaml
 metadata:
@@ -164,7 +190,7 @@ Deleting the ArgoCD Application with the resources finalizer removes most resour
 
 **1. ManagedCluster (cluster-scoped, created by ACM)**
 
-ACM's import controller creates and owns the ManagedCluster resource — ArgoCD does not manage it, so the finalizer won't delete it. The ManagedCluster has its own ACM finalizers that keep the namespace alive until processed. Delete it explicitly:
+ACM's import controller creates and owns the ManagedCluster resource. ArgoCD does not manage it, so the finalizer will not delete it. The ManagedCluster has its own ACM finalizers that keep the namespace alive until processed. Delete it explicitly:
 
 ```bash
 oc delete managedcluster my-cluster
@@ -172,7 +198,7 @@ oc delete managedcluster my-cluster
 
 **2. Cluster-scoped RBAC from PreSync hooks**
 
-ClusterRoles and ClusterRoleBindings created by PreSync hooks (reset-bmcs, configure-bmcs, update-agents) may not be tracked as managed resources if the sync didn't fully complete (e.g. due to errors during provisioning). Check for and remove any leftovers:
+ClusterRoles and ClusterRoleBindings created by PreSync hooks (reset-bmcs, configure-bmcs, update-agents) may not be tracked as managed resources if the sync did not fully complete (e.g. due to errors during provisioning). Check for and remove any leftovers:
 
 ```bash
 oc get clusterrole,clusterrolebinding | grep my-cluster
@@ -182,7 +208,7 @@ oc delete clusterrolebinding my-cluster-reset-bmcs my-cluster-configure-bmcs my-
 
 **3. Namespace**
 
-The namespace is created by ArgoCD via `CreateNamespace=true`, not as a managed resource, so the finalizer won't delete it. After deleting the ManagedCluster (which holds finalizers on namespace resources), delete the namespace:
+The namespace is created by ArgoCD via `CreateNamespace=true`, not as a managed resource, so the finalizer will not delete it. After deleting the ManagedCluster (which holds finalizers on namespace resources), delete the namespace:
 
 ```bash
 oc delete ns my-cluster
@@ -191,12 +217,13 @@ oc delete ns my-cluster
 **Full teardown sequence:**
 
 ```bash
-oc delete application.argoproj.io my-cluster -n openshift-gitops
+oc delete application.argoproj.io my-cluster -n argocd   # the Application's namespace
 oc delete managedcluster my-cluster
 # Wait for ManagedCluster finalizers to clear, then:
 oc delete ns my-cluster
 # Clean up any leftover cluster-scoped resources:
-oc delete clusterrole,clusterrolebinding -l app.kubernetes.io/instance=my-cluster 2>/dev/null
+oc delete clusterrole my-cluster-reset-bmcs my-cluster-configure-bmcs my-cluster-update-agents --ignore-not-found
+oc delete clusterrolebinding my-cluster-reset-bmcs my-cluster-configure-bmcs my-cluster-update-agents --ignore-not-found
 oc get clusterrole,clusterrolebinding | grep my-cluster  # verify none remain
 ```
 
@@ -205,7 +232,7 @@ oc get clusterrole,clusterrolebinding | grep my-cluster  # verify none remain
 ```yaml
 syncPolicy:
   automated:
-    prune: false        # Don't auto-delete (recommended for clusters)
+    prune: false        # Do not auto-delete (recommended for clusters)
     selfHeal: true      # Auto-sync on drift
   syncOptions:
     - CreateNamespace=true   # ArgoCD creates namespace before PreSync hooks
@@ -258,7 +285,7 @@ The chart uses sync-wave Jobs to imperatively patch fields on resources that Arg
 
 The chart includes `argocd.argoproj.io/ignore-differences` annotations directly on the AgentClusterInstall and BareMetalHost resources, so ArgoCD ignores these fields automatically. This requires `RespectIgnoreDifferences=true` in your Application's syncOptions (included in the recommended sync policy above).
 
-As a fallback, or for ArgoCD versions that do not support resource-level ignore annotations, add these to your Application spec alongside the status entries above:
+Not every Argo CD version honours resource-level ignore annotations, so also add these rules to your Application spec, alongside the status entries above. The Application examples above include them:
 
 ```yaml
 ignoreDifferences:
@@ -295,7 +322,7 @@ ignoreDifferences:
 The chart can create a ManagedClusterSet when `clusterSet` is specified. By default (`createClusterSet: "true"`), the chart renders the ManagedClusterSet resource. Set `createClusterSet: "false"` to skip creation and only render the ManagedClusterSetBinding.
 
 This is important for ArgoCD because:
-- The previous `lookup`-based approach (skip creation if the set already exists) does not work reliably with ArgoCD — ArgoCD renders templates without cluster API access, so `lookup` always returns empty
+- The previous `lookup`-based approach (skip creation if the set already exists) does not work reliably with ArgoCD: ArgoCD renders templates without cluster API access, so `lookup` always returns empty
 - If another system (e.g. Autoshift) already manages the ManagedClusterSet, ArgoCD will show the resource as OutOfSync due to the ownership conflict
 
 ### Using with Autoshift

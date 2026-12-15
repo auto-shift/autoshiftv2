@@ -154,7 +154,7 @@ flowchart TD
 ## Installation
 
 ```bash
-helm install my-cluster ./provisioning/charts/cluster -f my-values.yaml
+helm install my-cluster ./components/cluster-install -f my-values.yaml
 ```
 
 ### ArgoCD Deployment
@@ -163,16 +163,15 @@ The chart supports deployment via ArgoCD with `selfHeal: true`. Set `deployMetho
 
 ### ISO URL Display
 
-The chart includes a **post-install hook** that waits for the InfraEnv ISO URL to be generated and displays it during installation. This means `helm install` will:
+The discovery ISO URL appears on the InfraEnv once assisted-service has generated the image, usually
+within a minute of install:
 
-1. Create all cluster resources
-2. Wait for the InfraEnv operator to generate the discovery ISO (usually 30-60 seconds)
-3. Display the ISO download URL with ready-to-use wget and curl commands
-4. Complete the installation
+```bash
+oc get infraenv my-cluster -n my-cluster -o jsonpath='{.status.isoDownloadURL}{"\n"}'
+```
 
-The hook will wait up to 10 minutes (configurable via `isoUrlFetcher.timeout`) for the ISO URL to be available. If you need to skip this wait, you can delete the hook Job after installation starts.
-
-You can also view the ISO URL later using the NOTES output, which uses Helm's `lookup` function to check the InfraEnv status:
+The NOTES output looks it up with Helm's `lookup` function and prints download commands that verify
+the hub ingress CA:
 ```bash
 helm get notes my-cluster
 ```
@@ -298,7 +297,7 @@ To allow BareMetalHost deletion on uninstall:
 baremetalHostResourcePolicy: "delete"
 ```
 
-**Note**: If the namespace is preserved (`keep`), other resources in the namespace may also be preserved even if they don't have explicit resource policies.
+**Note**: If the namespace is preserved (`keep`), other resources in the namespace may also be preserved even if they do not have explicit resource policies.
 
 ## ACM Registration Modes
 
@@ -341,7 +340,7 @@ To enable pull mode:
 registrationMode: "pull"
 ```
 
-**Note**: Pull mode creates additional post-install hook Jobs with higher hook weights (20-23) so they run after the ISO URL fetcher (weight 10).
+**Note**: Pull mode adds the update-agents and update-manifests Jobs (sync wave 5) and the scrub-install-credentials Job (wave 6).
 
 ## Customization
 
@@ -360,7 +359,7 @@ To customize for your environment:
    - Root device WWNs
 4. Install with your custom values:
    ```bash
-   helm install my-cluster ./provisioning/charts/cluster -f my-values.yaml
+   helm install my-cluster ./components/cluster-install -f my-values.yaml
    ```
 
 ## Uninstallation

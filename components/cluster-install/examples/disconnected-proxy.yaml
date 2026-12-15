@@ -11,6 +11,17 @@
 #
 # The noProxy list should include the mirror registry hostname/IP to ensure
 # image pulls go directly to the mirror rather than through the proxy.
+#
+# Discovery and install also pull images: the discovery ISO's agent and the
+# assisted installer must reach the mirror too. Either the hub's AgentServiceConfig
+# already carries the mirror configuration (spec.mirrorRegistryRef), or set
+# mirrorRegistryConfig in these values so the chart creates a per-cluster
+# ConfigMap and references it from the InfraEnv and AgentClusterInstall:
+#   mirrorRegistryConfig:
+#     registriesConf: |      # registries.conf (TOML) with the same mirrors
+#       ...
+#     caBundle: |            # mirror registry CA (PEM)
+#       ...
 
 clusterName: my-cluster
 namespace: my-cluster

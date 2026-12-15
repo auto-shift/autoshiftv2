@@ -10,7 +10,23 @@ This guide provides step-by-step instructions for deploying an OpenShift cluster
 4. **Access to baremetal hosts** with BMC (Redfish/IPMI)
 5. **OpenShift Advanced Cluster Management (ACM)** or **Assisted Installer Operator** deployed
 
-## Step 1: Prepare Your Values File
+## Step 1: Create the Namespace and Secrets
+
+Keep credentials out of the values file (and out of Git). Create the cluster namespace, the pull
+secret and one BMC Secret per node before installing:
+
+```bash
+oc create namespace <namespace>
+oc create secret generic pull-secret -n <namespace> \
+  --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson=pull-secret.json
+oc create secret generic <node-name>-bmc -n <namespace> \
+  --from-literal=username=<bmc user> --from-literal=password=<bmc password>   # one per node
+```
+
+External Secrets Operator or an ACM policy can create these Secrets instead. Set
+`waitForSecrets: "true"` to have the chart wait for them.
+
+## Step 2: Prepare Your Values File
 
 1. Copy the example values file:
    ```bash
@@ -21,41 +37,78 @@ This guide provides step-by-step instructions for deploying an OpenShift cluster
    - `clusterName`: Your cluster name
    - `namespace`: Namespace for cluster resources
    - `baseDomain`: Your base domain
-   - `pullSecret.dockerconfigjson`: Your Red Hat pull secret (base64 encoded)
+   - `createSecrets: "false"`: use the Secrets from Step 1
    - `sshPublicKey`: Your SSH public key
    - `agentClusterInstall.apiVIP`: API virtual IP
    - `agentClusterInstall.ingressVIP`: Ingress virtual IP
    - `nodes[]`: Array of your baremetal nodes with:
-     - BMC addresses and credentials
+     - BMC addresses (credentials come from the `<node-name>-bmc` Secrets)
      - MAC addresses
      - Network configuration (IPs, gateway, DNS)
-     - Root device WWN
+     - Root device (`rootDeviceHints`, `rootDeviceWWN` or `rootDeviceByPath`)
 
-## Step 2: Validate Your Configuration
+3. Decide how hosts move from discovery to install. By default the chart creates the
+   BareMetalHosts paused and leaves the agents unapproved, so nothing installs until you act:
+   - **Automatic:** set `baremetalHostPaused: "false"` and `autoApproveHosts: "true"`. The hosts
+     boot the discovery ISO, and a Job approves each agent once it registers, after checking its
+     install disk against the node's root device setting.
+   - **Manual:** keep the defaults and follow [Step 5](#step-5-unpause-hosts-and-approve-agents).
+
+4. Disconnected installs: the discovery agent and the installation program pull from the mirror too. Either
+   the hub's AgentServiceConfig already carries the mirror configuration (`mirrorRegistryRef`),
+   or set `mirrorRegistryConfig.registriesConf` and `mirrorRegistryConfig.caBundle` so the chart
+   creates a per-cluster mirror ConfigMap for the InfraEnv and AgentClusterInstall. See
+   `examples/disconnected.yaml`.
+
+## Step 3: Validate Your Configuration
 
 Render the templates without installing to verify:
 
 ```bash
-helm template my-cluster . -f my-cluster-values.yaml
+helm template my-cluster . -n <namespace> -f my-cluster-values.yaml
 ```
 
 Check for any errors or unexpected values.
 
-## Step 3: Install the Chart
+## Step 4: Install the Chart
 
-Install the chart with your custom values:
+Install the chart into the cluster namespace. When the release namespace matches `namespace`, the
+chart leaves the namespace to you instead of creating it:
 
 ```bash
-helm install my-cluster . -f my-cluster-values.yaml
+helm install my-cluster . -n <namespace> -f my-cluster-values.yaml
 ```
 
 You can also install from the parent directory:
 
 ```bash
-helm install my-cluster ./provisioning/charts/cluster -f my-values.yaml
+helm install my-cluster ./components/cluster-install -n <namespace> -f my-cluster-values.yaml
 ```
 
-## Step 4: Monitor Installation Progress
+## Step 5: Unpause Hosts and Approve Agents
+
+Skip this step with `baremetalHostPaused: "false"` and `autoApproveHosts: "true"`.
+
+1. Unpause each BareMetalHost so it boots the discovery ISO:
+   ```bash
+   oc annotate bmh <node-name> -n <namespace> baremetalhost.metal3.io/paused-
+   ```
+
+2. Wait for the agents to register, then check each agent's disks and pick the install disk if
+   the root device setting did not already select it:
+   ```bash
+   oc get agents -n <namespace>
+   oc get agent <agent-name> -n <namespace> -o jsonpath='{.status.inventory.disks}'
+   oc patch agent <agent-name> -n <namespace> --type merge \
+     -p '{"spec":{"installation_disk_id":"<disk id>"}}'
+   ```
+
+3. Approve each agent:
+   ```bash
+   oc patch agent <agent-name> -n <namespace> --type merge -p '{"spec":{"approved":true}}'
+   ```
+
+## Step 6: Monitor Installation Progress
 
 ### Check Overall Status
 
@@ -106,7 +159,7 @@ oc get agents -n <namespace>
 oc describe agent <agent-name> -n <namespace>
 ```
 
-## Step 5: Access Your Cluster
+## Step 7: Access Your Cluster
 
 Once installation completes, access your cluster:
 
@@ -114,7 +167,7 @@ Once installation completes, access your cluster:
 
 ```bash
 # Get admin password
-oc extract secret/admin-password -n <namespace> --to=-
+oc extract secret/<cluster-name>-admin-password -n <namespace> --to=-
 
 # Get kubeconfig
 oc extract secret/<cluster-name>-admin-kubeconfig -n <namespace> --to=- > kubeconfig
@@ -185,15 +238,15 @@ Login with username `kubeadmin` and the password from the admin-password secret.
 To upgrade with new values:
 
 ```bash
-helm upgrade my-cluster . -f my-cluster-values.yaml
+helm upgrade my-cluster . -n <namespace> -f my-cluster-values.yaml
 ```
 
-**Note**: Some resources (like BareMetalHost) have `helm.sh/resource-policy: keep` annotation and won't be deleted on uninstall.
+**Note**: Some resources (like BareMetalHost) have `helm.sh/resource-policy: keep` annotation and will not be deleted on uninstall.
 
 ## Uninstalling
 
 ```bash
-helm uninstall my-cluster
+helm uninstall my-cluster -n <namespace>
 ```
 
 **Important**: This will NOT delete:
