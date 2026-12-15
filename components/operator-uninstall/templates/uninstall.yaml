@@ -38,8 +38,9 @@ spec:
   upgradeApproval: None
   # CRDs stay. A mustnothave policy against a kind whose CRD is gone reports NonCompliant forever, so
   # deleting them would leave the operand policies of this same teardown permanently red.
+  # openshift-operators holds the cluster's global OperatorGroup, which outlives any one operator.
   removalBehavior:
-    operatorGroups: DeleteIfUnused
+    operatorGroups: {{ ternary "Keep" "DeleteIfUnused" (eq $ns "openshift-operators") }}
     subscriptions: Delete
     clusterServiceVersions: Delete
     customResourceDefinitions: Keep

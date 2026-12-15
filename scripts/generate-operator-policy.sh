@@ -43,6 +43,11 @@ SHOW_INTEGRATION=false
 VALUES_FILES=""  # Empty means all values files
 SHORT_NAME=""  # Optional abbreviation used in the policy name instead of the component name
 UNINSTALL=true  # Scaffold the teardown policies (autoshift.io/<component>: uninstall | uninstall-operands)
+UNINSTALL_ONLY_DIR=""  # Add the teardown policies to this existing operator policy directory
+LABEL_PREFIX=""  # autoshift.io/<prefix> label key; the component name unless read from an existing policy
+# Label prefixes whose operator runs the policies themselves. Their teardown would remove the
+# controller carrying it out, or the hub every other cluster is managed from.
+NO_UNINSTALL_PREFIXES="acm global-hub gitops"
 
 # Longest Policy name the validation suite accepts (tools/internal/resolver/policy_name_test.go).
 # With a 20-character policy namespace it reaches ACM's 62-character limit for the replicated
@@ -51,6 +56,7 @@ MAX_POLICY_NAME_LEN=40
 
 usage() {
     echo "Usage: $0 <component-name> <subscription-name> --channel <channel> --namespace <namespace> [options]"
+    echo "       $0 --uninstall-only <policy-dir>"
     echo ""
     echo "Arguments:"
     echo "  component-name     Kebab-case name for the AutoShift policy (e.g., cert-manager)"
@@ -72,6 +78,9 @@ usage() {
     echo "  --no-uninstall            Skip the teardown policies that run on autoshift.io/<component>:"
     echo "                            uninstall or uninstall-operands. Use for operators that must never be"
     echo "                            torn down this way, such as OpenShift GitOps"
+    echo "  --uninstall-only DIR      Add the teardown policies to an existing operator policy directory,"
+    echo "                            reading every parameter from its manifests/operator-install caller."
+    echo "                            Takes no other arguments"
     echo "  --add-to-autoshift        Add labels to AutoShift values files (default: all files)"
     echo "  --values-files FILES      Comma-separated list of values files to update; bare name (e.g., 'hub,sbx')
                             looks in autoshift/values/clustersets/; or pass a relative path
@@ -86,6 +95,7 @@ usage() {
     echo "  $0 node-feature-discovery nfd --channel stable --namespace openshift-nfd --short-name nfd"
     echo "  $0 sealed-secrets sealed-secrets-operator --channel stable --namespace sealed-secrets --add-to-autoshift"
     echo "  $0 cert-manager cert-manager-operator --channel stable --namespace cert-manager --version cert-manager.v1.14.4 --add-to-autoshift"
+    echo "  $0 --uninstall-only policies/stable/node-feature-discovery"
 }
 
 # Parse command line arguments
@@ -123,6 +133,10 @@ while [[ $# -gt 0 ]]; do
             UNINSTALL=false
             shift
             ;;
+        --uninstall-only)
+            UNINSTALL_ONLY_DIR="${2%/}"
+            shift 2
+            ;;
         --add-to-autoshift)
             ADD_TO_AUTOSHIFT=true
             shift
@@ -159,6 +173,53 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# --uninstall-only: read the parameters from the existing operator-install caller, so the checks
+# below and the templates see the same values a scaffold of this policy would have used.
+if [[ -n "$UNINSTALL_ONLY_DIR" ]]; then
+    if [[ -n "$COMPONENT_NAME" || "$UNINSTALL" != "true" || "$ADD_TO_AUTOSHIFT" == "true" ]]; then
+        echo -e "${RED}Error: --uninstall-only takes a policy directory and no other arguments${NC}"
+        exit 1
+    fi
+    caller="$UNINSTALL_ONLY_DIR/manifests/operator-install/kustomization.yaml"
+    if [[ ! -f "$caller" || ! -f "$UNINSTALL_ONLY_DIR/policy-generator-config.yaml" ]]; then
+        echo -e "${RED}Error: $UNINSTALL_ONLY_DIR is not an operator policy: no $caller or policy-generator-config.yaml${NC}"
+        exit 1
+    fi
+    # The default of the hub-template lookup for autoshift.io/<prefix>-<suffix>.
+    caller_default() {
+        sed -n -e "s@.*autoshift.io/[a-z0-9-]*-$1\" | default \"\([^\"]*\)\".*@\1@p" "$caller" | head -1
+    }
+    COMPONENT_NAME=$(basename "$UNINSTALL_ONLY_DIR")
+    LABEL_PREFIX=$(sed -n -e 's@.*autoshift.io/\([a-z0-9-]*\)-subscription-name".*@\1@p' "$caller" | head -1)
+    SUBSCRIPTION_NAME=$(caller_default subscription-name)
+    CHANNEL=$(caller_default channel)
+    SOURCE=$(caller_default source)
+    SOURCE_NAMESPACE=$(caller_default source-namespace)
+    TARGET_NAMESPACE=$(awk '/^    valuesInline:/ { v=1 } v && /^      namespace:/ { print $2; exit }' "$caller")
+    SHORT_NAME=$(sed -n -e 's/.*name: policy-\([a-z0-9-]*\)-operator-install$/\1/p' "$UNINSTALL_ONLY_DIR/policy-generator-config.yaml" | head -1)
+    missing=""
+    for v in LABEL_PREFIX SUBSCRIPTION_NAME CHANNEL SOURCE SOURCE_NAMESPACE TARGET_NAMESPACE SHORT_NAME; do
+        [[ -z "${!v}" ]] && missing="$missing $v"
+    done
+    if [[ -n "$missing" ]]; then
+        echo -e "${RED}Error: could not read$missing from $caller or the policy-generator-config.yaml${NC}"
+        echo "Add the teardown by hand, copying policies/stable/quay."
+        exit 1
+    fi
+    for p in $NO_UNINSTALL_PREFIXES; do
+        if [[ "$LABEL_PREFIX" == "$p" ]]; then
+            echo -e "${RED}Error: autoshift.io/$LABEL_PREFIX must never be torn down through its own label${NC}"
+            echo "Its operator runs the policies, or the hub, that the teardown depends on."
+            exit 1
+        fi
+    done
+    if grep -q "name: policy-$SHORT_NAME-remove-operands" "$UNINSTALL_ONLY_DIR/policy-generator-config.yaml"; then
+        echo -e "${RED}Error: $UNINSTALL_ONLY_DIR already has its teardown policies${NC}"
+        exit 1
+    fi
+fi
+LABEL_PREFIX="${LABEL_PREFIX:-$COMPONENT_NAME}"
 
 # Validate required arguments
 if [[ -z "$COMPONENT_NAME" || -z "$SUBSCRIPTION_NAME" ]]; then
@@ -228,8 +289,12 @@ TEMPLATE_DIR="$SCRIPT_DIR/templates"
 # Convert kebab-case to camelCase for values.yaml
 COMPONENT_CAMEL=$(echo "$COMPONENT_NAME" | awk -F'-' '{for(i=1;i<=NF;i++){if(i==1){printf "%s",$i}else{printf "%s%s",toupper(substr($i,1,1)),substr($i,2)}}}')
 
+if [[ -n "$UNINSTALL_ONLY_DIR" ]]; then
+    POLICY_DIR="$UNINSTALL_ONLY_DIR"
+fi
+
 # Validation checks
-if [[ -d "$POLICY_DIR" ]]; then
+if [[ -z "$UNINSTALL_ONLY_DIR" && -d "$POLICY_DIR" ]]; then
     echo -e "${RED}Error: Policy directory $POLICY_DIR already exists${NC}"
     echo "Remove it first or choose a different component name"
     exit 1
@@ -283,7 +348,7 @@ substitute_template() {
         -e "s/{{VERSION}}/$VERSION/g" \
         -e "s/{{COMPONENT_CAMEL}}/$COMPONENT_CAMEL/g" \
         -e "s/{{POLICY_COMPONENT}}/$POLICY_COMPONENT/g" \
-        -e "s/{{LABEL_PREFIX}}/$COMPONENT_NAME/g" \
+        -e "s/{{LABEL_PREFIX}}/$LABEL_PREFIX/g" \
         "$template_file" > "$output_file"
 }
 
@@ -419,15 +484,43 @@ generate_uninstall() {
     # with any trailing separator dropped. The stub must carry the same label to be found.
     local olm_label="${SUBSCRIPTION_NAME}.${NAMESPACE}"
     olm_label=$(printf '%s' "${olm_label:0:63}" | sed -e 's/[^a-zA-Z0-9]*$//')
-    local stub="$PROJECT_ROOT/tools/testdata/${COMPONENT_NAME}-operator-uninstall.yaml"
+    local stub="$PROJECT_ROOT/tools/testdata/${COMPONENT_NAME}-uninstall.yaml"
     if [[ -e "$stub" ]]; then
-        log_warning "tools/testdata/${COMPONENT_NAME}-operator-uninstall.yaml already exists, left as is"
+        log_warning "tools/testdata/${COMPONENT_NAME}-uninstall.yaml already exists, left as is"
     else
         substitute_template "$TEMPLATE_DIR/testdata-operator-uninstall.yaml.template" "$stub.tmp"
         sed -e "s/{{OLM_LABEL}}/$olm_label/g" "$stub.tmp" > "$stub"
         rm -f "$stub.tmp"
-        log_success "Created tools/testdata/${COMPONENT_NAME}-operator-uninstall.yaml (placeholder CRD: replace with one the CSV owns)"
+        log_success "Created tools/testdata/${COMPONENT_NAME}-uninstall.yaml (placeholder CRD: replace with one the CSV owns)"
     fi
+}
+
+# --uninstall-only: the teardown files, plus the teardown entries and README section a scaffold of
+# this policy would carry, appended to the existing ones.
+add_uninstall_to_existing() {
+    echo -e "${GREEN}🚀 Adding teardown policies to $POLICY_DIR (autoshift.io/$LABEL_PREFIX)...${NC}"
+    echo "   package $SUBSCRIPTION_NAME in $NAMESPACE, policies policy-$POLICY_COMPONENT-*"
+    echo ""
+    generate_uninstall
+
+    local cfg="$POLICY_DIR/policy-generator-config.yaml"
+    local rendered="$POLICY_DIR/.uninstall.tmp"
+    substitute_template "$TEMPLATE_DIR/pg-config-operator.yaml.template" "$rendered"
+    [[ -n "$(tail -c 1 "$cfg")" ]] && echo >> "$cfg"
+    awk '/^  # ---- Teardown\./ { t=1 } t { print }' "$rendered" >> "$cfg"
+    log_success "Appended the teardown policies to policy-generator-config.yaml"
+
+    local readme="$POLICY_DIR/README.md"
+    if [[ -f "$readme" ]] && ! grep -q "^## Removing the operator" "$readme"; then
+        substitute_template "$TEMPLATE_DIR/README.md.template" "$rendered"
+        [[ -n "$(tail -c 1 "$readme")" ]] && echo >> "$readme"
+        echo >> "$readme"
+        awk '/^## Removing the operator/ { t=1 } t && /^## / && !/^## Removing the operator/ { exit } t { print }' "$rendered" \
+            | sed -e '$ { /^$/d; }' >> "$readme"
+        log_success "Appended a Removing the operator section to README.md"
+    fi
+    rm -f "$rendered"
+    echo ""
 }
 
 # Show integration instructions
@@ -812,6 +905,18 @@ find_labels_line() {
 
 # Main execution
 main() {
+    if [[ -n "$UNINSTALL_ONLY_DIR" ]]; then
+        add_uninstall_to_existing
+        if ! validate_generated_policy; then
+            log_error "The policy no longer renders"
+            exit 1
+        fi
+        echo -e "${BLUE}📋 Next Steps:${NC}"
+        echo "1. Replace the placeholder CRD in tools/testdata/${COMPONENT_NAME}-uninstall.yaml with one the operator's CSV owns"
+        echo "2. Note in README.md what deleting this operator's custom resources deletes"
+        echo "3. Validate: make test"
+        return
+    fi
     generate_policy
     
     # Validate the generated policy
@@ -826,7 +931,7 @@ main() {
         echo "3. Add operator CRs as bare manifests under $POLICY_DIR/manifests/ (PG wraps them — no ConfigurationPolicy boilerplate)"
         echo "4. Validate everything: cd tools && go test -tags integration -count=1 ./internal/resolver/..."
         if [[ "$UNINSTALL" == "true" ]]; then
-            echo "   Replace the placeholder CRD in tools/testdata/${COMPONENT_NAME}-operator-uninstall.yaml with one the operator's CSV owns"
+            echo "   Replace the placeholder CRD in tools/testdata/${COMPONENT_NAME}-uninstall.yaml with one the operator's CSV owns"
         fi
         echo "5. Commit and push — ApplicationSet auto-discovers $POLICY_SUBDIR/*"
         echo ""

@@ -444,7 +444,7 @@ policies/stable/my-component/
 └── test/                               # inform-only checks, added when you need to gate on state
 ```
 
-The generator also writes `tools/testdata/<component>-operator-uninstall.yaml`, a stub CRD,
+The generator also writes `tools/testdata/<component>-uninstall.yaml`, a stub CRD,
 Subscription, cluster service version and instance for the validation suite. Replace its placeholder
 kind with one the operator's cluster service version really owns.
 
@@ -456,7 +456,8 @@ The three teardown policies run only when `autoshift.io/my-component` reads `uni
 `uninstall-operands`. They delete the operator's custom resource instances, wait until they are
 gone, and then remove the operator: [removing an operator](policy-behavior.md#removing-an-operator).
 Pass `--no-uninstall` for an operator that must never be torn down this way, such as one that owns
-the Argo CD Applications deploying AutoShift.
+the Argo CD Applications deploying AutoShift. To add the teardown to a policy generated before it
+existed, run `generate-operator-policy.sh --uninstall-only policies/stable/<name>`.
 
 ### Step 4: add operator configuration
 

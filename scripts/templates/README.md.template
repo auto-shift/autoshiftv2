@@ -72,7 +72,7 @@ oc get packagemanifests {{SUBSCRIPTION_NAME}} -o jsonpath='{.status.channels[*].
 ```
 
 ## Removing the operator
-Set `autoshift.io/{{COMPONENT_NAME}}` to `uninstall-operands` to delete every instance of the
+Set `autoshift.io/{{LABEL_PREFIX}}` to `uninstall-operands` to delete every instance of the
 operator's custom resources and keep the operator, or to `uninstall` to delete them and then remove
 the operator. `false` removes nothing. Deleting an operand deletes what it runs, including its data.
 
@@ -85,7 +85,7 @@ the operator. `false` removes nothing. Deleting an operand deletes what it runs,
 Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
 [removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
 
-`tools/testdata/{{COMPONENT_NAME}}-operator-uninstall.yaml` gives the validation suite an operand to
+`tools/testdata/{{COMPONENT_NAME}}-uninstall.yaml` gives the validation suite an operand to
 discover. Replace its placeholder kind with one this operator's cluster service version owns.
 
 ## Adding Configuration (operator CRs)

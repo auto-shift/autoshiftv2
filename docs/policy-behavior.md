@@ -209,6 +209,8 @@ list. Each instance falls into one of three classes:
 **What stays.** The custom resource definitions stay. A `mustnothave` against a kind whose
 definition is gone reports NonCompliant forever, and other operators can depend on the definitions.
 Objects that other policies created for the operator, such as Secrets and namespaces, also stay.
+An OperatorGroup stays while another operator in the namespace still uses it, and the one in
+`openshift-operators` always stays.
 
 **After the teardown.** The teardown policies stay placed, and stay Compliant, until the label
 changes again. Set it to `false` once the operator is gone. Setting it back to `true` installs the
@@ -224,8 +226,9 @@ Three cautions:
   the finalizer by hand. An operator that recreates objects continuously holds the barrier
   NonCompliant; leave those kinds out with the chart's `excludeKinds` value.
 - **Not every operator can take this.** OpenShift GitOps owns the Argo CD Applications that deploy
-  AutoShift itself, and its teardown would delete them. Generate such a policy with
-  `generate-operator-policy.sh --no-uninstall`.
+  AutoShift itself, and Red Hat Advanced Cluster Management and its global hub run the policies
+  and the hub that the teardown depends on. Their policies carry no teardown, and the generator
+  refuses to add one.
 
 ## Recovering a stuck policy
 
