@@ -1989,12 +1989,14 @@ hubClusterSets:
       # Same fields as masterNodes. Only declare keys you intend to enforce: clusterset
       # and cluster config deep-merge, so a reserved value here is applied even when a
       # cluster only sets maxPods. autoSizingReserved is spec.autoSizingReserved, not a
-      # kubeletConfig key. Do not set it here with systemReserved/kubeReserved (the
-      # Machine Config Operator rejects that pair). Suite coverage:
+      # kubeletConfig key. Only autoSizingReserved: true together with systemReserved
+      # or kubeReserved is rejected (the Machine Config Operator rejects that pair).
+      # false leaves the explicit reservations in place. Suite coverage:
       # tools/testdata/scenarios/worker-nodes-auto-sizing/.
       # =======================================================================
       workerNodes:
         maxPods: 250
+        autoSizingReserved: false
         systemReserved:
           memory: '1Gi'
           cpu: '250m'
