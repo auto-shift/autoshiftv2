@@ -86,12 +86,18 @@ jobs:
           BOOTSTRAP_DIRS=$(find . -maxdepth 2 -name Chart.yaml -not -path "./policies/*" -not -path "./autoshift/*" | wc -l | tr -d ' ')
           # Policy charts live at policies/<category>/<chart>/Chart.yaml (depth 3)
           POLICY_DIRS=$(find policies -maxdepth 3 -name Chart.yaml | wc -l | tr -d ' ')
+          # Component charts run by Applications the autoshift chart renders (cluster-install's
+          # argocd method) are packaged next to the policies. Keep in sync with COMPONENT_CHARTS in
+          # the Makefile (components/operator-install is not published, so this is not a find).
+          COMPONENT_CHARTS="components/cluster-install"
+          COMPONENT_DIRS=$(for c in $COMPONENT_CHARTS; do [ -f "$c/Chart.yaml" ] && echo "$c"; done | wc -l | tr -d ' ')
+          POLICY_DIRS=$((POLICY_DIRS + COMPONENT_DIRS))
 
           BOOTSTRAP_CHARTS=$(ls .helm-charts/bootstrap/*.tgz 2>/dev/null | wc -l | tr -d ' ')
           POLICY_CHARTS=$(ls .helm-charts/policies/*.tgz 2>/dev/null | wc -l | tr -d ' ')
 
           echo "Bootstrap: $BOOTSTRAP_DIRS source charts -> $BOOTSTRAP_CHARTS packaged"
-          echo "Policies: $POLICY_DIRS source charts -> $POLICY_CHARTS packaged"
+          echo "Policies and components: $POLICY_DIRS source charts -> $POLICY_CHARTS packaged"
 
           # Verify all charts were packaged
           if [ "$BOOTSTRAP_DIRS" != "$BOOTSTRAP_CHARTS" ]; then
