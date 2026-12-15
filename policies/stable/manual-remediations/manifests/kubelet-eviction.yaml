@@ -8,7 +8,7 @@
 # a pool whose disks or workload differ (storage, or a future accelerator pool) can move one
 # threshold without restating the rest. Any pool name works: nothing here is a fixed list of roles.
 #
-# infra-nodes never sets evictionHard. master-nodes and worker-nodes set it for their own pool
+# infra-nodes never sets evictionHard. master-nodes and worker-node-config set it for their own pool
 # only when config.masterNodes.evictionHard.memoryAvailable or
 # config.workerNodes.evictionHard.memoryAvailable is set, with the disk defaults below and that
 # memory value. This policy then stops asserting that pool. It does not delete a leftover
@@ -28,7 +28,7 @@
 #
 # The rendered config is read with fromConfigMap. A missing ConfigMap or config key fails the
 # policy. Treating that as {} would apply the default thresholds and keep asserting worker, including
-# when worker-nodes owns evictionHard. A present config of {} is empty configuration: nothing is
+# when worker-node-config owns evictionHard. A present config of {} is empty configuration: nothing is
 # handed off, and the defaults below apply.
 object-templates-raw: |
   {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
@@ -41,7 +41,7 @@ object-templates-raw: |
   {{hub- $masterEvict := dig "masterNodes" "evictionHard" "memoryAvailable" "" $cfg hub}}
   {{hub- $workerEvict := dig "workerNodes" "evictionHard" "memoryAvailable" "" $cfg hub}}
   {{hub- $skipMaster := and (eq (index .ManagedClusterLabels "autoshift.io/master-nodes" | default "") "true") (not (empty $masterEvict)) hub}}
-  {{hub- $skipWorker := and (eq (index .ManagedClusterLabels "autoshift.io/worker-nodes" | default "") "true") (not (empty $workerEvict)) hub}}
+  {{hub- $skipWorker := and (eq (index .ManagedClusterLabels "autoshift.io/worker-node-config" | default "") "true") (not (empty $workerEvict)) hub}}
   {{- $spoke := `
   pools:
     {{hub (dig "pools" (list) $ke) | toYaml | autoindent hub}}
@@ -60,7 +60,7 @@ object-templates-raw: |
   {{- $names = append $names $mcp.metadata.name }}
   {{- end }}
   {{- end }}
-  {{- /* master-nodes and worker-nodes own evictionHard on their pool when memoryAvailable is
+  {{- /* master-nodes and worker-node-config own evictionHard on their pool when memoryAvailable is
          set. Drop those pools from the musthave set only. Leftover autoshift-eviction-* objects
          are an operator delete. */}}
   {{- $skip := dict "master" (dig "skipMaster" false $spoke) "worker" (dig "skipWorker" false $spoke) }}

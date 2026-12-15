@@ -34,7 +34,7 @@ When `master-nodes` takes over master `evictionHard` through
 `autoshift-eviction-master` but does not delete an object that is already on the cluster. Finish the
 hand-off with the operator steps in
 [values-reference.md](../../../docs/values-reference.md#ownership-transfer-for-master-evictionhard).
-`worker-nodes` set to `'true'` does the same for the worker pool through
+`worker-node-config` does the same for the worker pool through
 `config.workerNodes.evictionHard.memoryAvailable` and `autoshift-eviction-worker`.
 
 Quotas and network policies for application namespaces are not here. Both are per-application

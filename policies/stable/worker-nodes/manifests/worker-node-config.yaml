@@ -9,10 +9,10 @@ object-templates-raw: |
   {{hub- $autoSizingReserved := dig "autoSizingReserved" false $wn hub}}
   {{hub- $evictMem := dig "evictionHard" "memoryAvailable" "" $wn hub}}
   {{hub- if and $autoSizingReserved (or (not (empty $sysMem)) (not (empty $sysCpu)) (not (empty $kubeMem)) (not (empty $kubeCpu))) hub}}
-  {{ fail "worker-nodes: autoSizingReserved cannot be set together with systemReserved or kubeReserved. The Machine Config Operator rejects that combination. Clear the reserved fields (including any inherited from a clusterset deep-merge, or the deprecated worker reserved labels) on this cluster, or leave autoSizingReserved unset." }}
+  {{ fail "worker-node-config: autoSizingReserved cannot be set together with systemReserved or kubeReserved. The Machine Config Operator rejects that combination. Clear the reserved fields (including any inherited from a clusterset deep-merge, or the deprecated worker reserved labels) on this cluster, or leave autoSizingReserved unset." }}
   {{hub- end hub}}
   {{hub- if and (empty $maxPods) (empty $sysMem) (empty $sysCpu) (empty $kubeMem) (empty $kubeCpu) (empty $evictMem) (not $autoSizingReserved) hub}}
-  {{ fail "worker-nodes is enabled but config.workerNodes has no settings. Set at least one of maxPods, systemReserved.memory, systemReserved.cpu, kubeReserved.memory, kubeReserved.cpu, evictionHard.memoryAvailable, or autoSizingReserved: true. Deprecated worker reserved labels are still read as a fallback until you migrate." }}
+  {{ fail "worker-node-config is enabled but config.workerNodes has no settings. Set at least one of maxPods, systemReserved.memory, systemReserved.cpu, kubeReserved.memory, kubeReserved.cpu, evictionHard.memoryAvailable, or autoSizingReserved: true. Deprecated worker reserved labels are still read as a fallback until you migrate." }}
   {{hub- end hub}}
   {{hub- $kubelet := dict hub}}
   {{hub- if not (empty $maxPods) hub}}
@@ -40,7 +40,7 @@ object-templates-raw: |
   {{hub- end hub}}
   {{- /* evictionHard replaces the kubelet default set rather than merging into it, so
          memory.available is written with the disk thresholds policy-kubelet-eviction uses.
-         That policy stops asserting worker when this value is set and worker-nodes is enabled.
+         That policy stops asserting worker when this value is set and worker-node-config is enabled.
          An operator deletes any leftover autoshift-eviction-worker; see values-reference.md. */}}
   {{hub- if not (empty $evictMem) hub}}
   {{hub- $_ := set $kubelet "evictionHard" (dict "imagefs.available" "15%" "imagefs.inodesFree" "5%" "memory.available" $evictMem "nodefs.available" "10%" "nodefs.inodesFree" "5%") hub}}

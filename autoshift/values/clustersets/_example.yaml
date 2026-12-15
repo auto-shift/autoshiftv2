@@ -1165,7 +1165,7 @@ hubClusterSets:
           # any custom pool. List pools explicitly only to deliberately exclude one.
           # master is omitted when master-nodes is enabled and
           # config.masterNodes.evictionHard.memoryAvailable is set. worker is omitted when
-          # worker-nodes is 'true' and config.workerNodes.evictionHard.memoryAvailable
+          # worker-node-config is enabled and config.workerNodes.evictionHard.memoryAvailable
           # is set. Delete any leftover autoshift-eviction-master or autoshift-eviction-worker
           # by hand (docs/values-reference.md).
           pools: []
@@ -1985,7 +1985,7 @@ hubClusterSets:
         evictionHard:
           memoryAvailable: '500Mi'
       # =======================================================================
-      # Worker node kubelet overrides (enable with label worker-nodes: 'true').
+      # Worker node kubelet overrides (enable with label worker-node-config: 'true').
       # Same fields as masterNodes. Only declare keys you intend to enforce: clusterset
       # and cluster config deep-merge, so a reserved value here is applied even when a
       # cluster only sets maxPods. autoSizingReserved is spec.autoSizingReserved, not a
@@ -2002,7 +2002,7 @@ hubClusterSets:
           memory: '512Mi'
           cpu: '250m'
         # Rendered with the disk thresholds, not as a one-key map. policy-kubelet-eviction
-        # stops asserting worker while worker-nodes is 'true'. Delete any leftover
+        # stops asserting worker while worker-node-config is enabled. Delete any leftover
         # autoshift-eviction-worker by hand so this stays the only writer
         # (docs/values-reference.md).
         evictionHard:
@@ -3007,14 +3007,15 @@ hubClusterSets:
       # =======================================================================
       # Worker Nodes
       # =======================================================================
-      worker-nodes: ''                       # 'true' enables kubelet config; a number is the MachineSet replica count (blank = not managed)
+      worker-nodes: ''                       # Number of worker nodes (blank = not managed)
       worker-nodes-provider: aws              # 'aws', 'vmware', or 'baremetal'
       worker-nodes-instance-type: ''          # AWS instance type
       worker-nodes-numcpu: ''
       worker-nodes-memory-mib: ''
       worker-nodes-numcores-per-socket: ''
       worker-nodes-zone-1: ''                # Add -zone-2, -zone-3 for multiple zones
-      # --- Worker Node Kubelet Configuration (also read when worker-nodes is 'true') ---
+      # --- Worker Node Kubelet Configuration ---
+      worker-node-config: 'false'            # Enable worker kubelet overrides; settings in config.workerNodes
       # DEPRECATED: still read when config.workerNodes omits the matching field. Prefer
       # config.workerNodes and remove these after migrating.
       worker-max-pods: '250'                 # Max pods per worker node (up to 2500)

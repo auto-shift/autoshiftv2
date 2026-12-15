@@ -17,8 +17,6 @@ hubClusterSets:
       # config.workerNodes at this layer is merged onto every member and is read
       # before those labels, so a default here would replace a per-cluster label
       # override. Set config.workerNodes on the member when it is migrated.
-      # Cluster config is merged over this clusterset, and the policy reads that
-      # merged config before the labels.
       # Shared PostgreSQL datastore for SPIRE instead of the per-replica SQLite file. Requires
       # cloudnative-pg: 'true' below. This is the prerequisite for running more than one SPIRE
       # server: replicas share one datastore, and the bundle held there is the union of each
@@ -383,11 +381,12 @@ hubClusterSets:
       infra-kube-reserved-memory: '1Gi'
       infra-kube-reserved-cpu: '500m'
       ### Worker Nodes
-      worker-nodes: 'true'
+      worker-nodes: ''
       worker-nodes-numcpu: ''
       worker-nodes-memory-mib: ''
       worker-nodes-numcores-per-socket: ''
       worker-nodes-zone-1: ''
+      worker-node-config: 'true'
       worker-max-pods: '250'
       worker-system-reserved-memory: '1Gi'
       worker-system-reserved-cpu: '250m'
