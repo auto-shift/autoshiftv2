@@ -174,7 +174,7 @@ separate, explicit request, made with two more values of the same `autoshift.io/
 |---|---|
 | `true` | Install and configure the operator |
 | `false`, or not set | Leave whatever is on the cluster alone |
-| `uninstall-operands` | Delete every instance of the operator's custom resources. The operator stays installed, unmanaged |
+| `uninstall-operands` | Delete the operator's top-level custom resource instances and wait for their children to go. The operator stays installed, unmanaged |
 | `uninstall` | Delete the operands, wait until they are gone, then remove the operator |
 
 Order matters. Most operators put a finalizer on the objects they manage and remove it during
@@ -185,7 +185,7 @@ namespaces. The teardown therefore runs as three policies, rendered from the sha
 | Policy | Remediation | Does |
 |---|---|---|
 | `policy-<component>-remove-operands` | enforce | `mustnothave` on every top-level instance of the operator's kinds |
-| `policy-<component>-operands-gone` | inform | `mustnothave` on every instance, including those other objects own |
+| `policy-<component>-operands-gone` | inform | `mustnothave` on every top-level instance and on every child that one of the operator's own kinds owns |
 | `policy-<component>-remove-operator` | enforce | `OperatorPolicy` `mustnothave`, dependent on `operands-gone` |
 
 **Why a separate inform policy.** An enforcing `mustnothave` reports Compliant as soon as the delete
@@ -228,7 +228,9 @@ Three cautions:
   start, and the enforce policy deletes them again within seconds. If the operator restarts in the
   moment before it is removed, a recreated object with a finalizer can be left Terminating. Remove
   the finalizer by hand. An operator that recreates objects continuously holds the barrier
-  NonCompliant; leave those kinds out with the chart's `excludeKinds` value.
+  NonCompliant; leave those kinds out with the chart's `excludeKinds` value. An excluded kind is
+  neither deleted nor waited for, so its instances can remain after the operator is removed. Set
+  the same `excludeKinds` in both the `remove-operands` and `operands-gone` kustomizations.
 - **Not every operator can take this.** OpenShift GitOps owns the Argo CD Applications that deploy
   AutoShift itself, and Red Hat Advanced Cluster Management and its global hub run the policies
   and the hub that the teardown depends on. Their policies carry no teardown, and the generator

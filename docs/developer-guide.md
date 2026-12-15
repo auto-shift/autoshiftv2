@@ -14,7 +14,7 @@ Generate and deploy an operator policy in under 5 minutes:
 (cd tools && go test -tags integration ./internal/resolver/...)
 
 # 3. Commit and push - AutoShift will automatically deploy via GitOps
-git add policies/stable/my-component/
+git add policies/stable/my-component/ tools/testdata/my-component-uninstall.yaml
 git commit -m "Add my-component operator policy"
 git push origin main  # or your branch if contributing
 ```
@@ -453,8 +453,9 @@ it is picked up with no edit to that file. Edit `policy-generator-config.yaml` o
 policy graph itself: names, dependencies, placement, or per-policy remediation.
 
 The three teardown policies run only when `autoshift.io/my-component` reads `uninstall` or
-`uninstall-operands`. They delete the operator's custom resource instances, wait until they are
-gone, and then remove the operator: [removing an operator](policy-behavior.md#removing-an-operator).
+`uninstall-operands`. Both values delete the operator's custom resource instances and wait until
+they are gone. Only `uninstall` then removes the operator:
+[removing an operator](policy-behavior.md#removing-an-operator).
 Pass `--no-uninstall` for an operator that must never be torn down this way, such as one that owns
 the Argo CD Applications deploying AutoShift. To add the teardown to a policy generated before it
 existed, run `generate-operator-policy.sh --uninstall-only policies/stable/<name>`.
@@ -504,7 +505,7 @@ KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
 cd tools && go test -tags integration -count=1 ./internal/resolver/... && cd ..
 
 # Commit and push to deploy
-git add policies/stable/my-component/
+git add policies/stable/my-component/ tools/testdata/my-component-uninstall.yaml
 git commit -m "Add my-component operator with configuration"
 git push
 

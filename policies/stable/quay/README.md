@@ -611,8 +611,10 @@ The teardown deletes the `QuayRegistry`, waits until the operator has cleaned up
 registry ran, and only then removes the operator. Deleting the `QuayRegistry` deletes the registry,
 its managed database and its managed object storage, so take a [backup](#backup-and-restore) first.
 
-What stays: the `quay-enterprise` namespace, the configuration Secret, and any CloudNativePG
-clusters or bucket claims, which belong to other operators. The `QuayRegistry` custom resource
+What stays: the `quay-enterprise` namespace, the configuration Secret, any CloudNativePG clusters,
+and the CloudNativePG backup bucket claim that AutoShift creates, which belong to other operators.
+The bucket claim behind managed object storage does not stay: the Quay Operator owns it, so it is
+deleted with the `QuayRegistry`. The `QuayRegistry` custom resource
 definition stays too. Set the label to `'false'` once the teardown policies report Compliant. How
 the teardown works: [removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
 

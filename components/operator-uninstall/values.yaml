@@ -19,4 +19,6 @@ evaluationInterval:
   noncompliant: watch
 # Operand kinds to leave alone, as <plural>.<group> (for example scansettings.compliance.openshift.io).
 # Use for kinds the operator recreates on its own, which would otherwise hold the barrier forever.
+# An excluded kind is neither deleted nor waited for, so its instances can outlive the operator. Set the
+# same list in the operands and gone kustomizations.
 excludeKinds: []

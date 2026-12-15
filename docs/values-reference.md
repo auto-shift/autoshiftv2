@@ -76,7 +76,7 @@ An operator policy's `autoshift.io/<component>` label takes four values:
 |---|---|
 | `'true'` | Install and configure the operator |
 | `'false'`, or not set | Leave the operator alone. Nothing is removed |
-| `'uninstall-operands'` | Delete every instance of the operator's custom resources and keep the operator |
+| `'uninstall-operands'` | Delete the operator's top-level custom resource instances, wait for their children to go, and keep the operator. Instances that another operator owns or manages are left alone |
 | `'uninstall'` | Delete the operands, wait until they are gone, then remove the operator |
 
 The two uninstall values apply to operator policies that carry teardown policies, which

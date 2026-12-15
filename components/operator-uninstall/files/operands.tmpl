@@ -68,9 +68,9 @@
     apiVersion: {{ $k.apiVersion }}
     kind: {{ $k.kind }}
     metadata:
-      name: {{ $obj.metadata.name }}
+      name: {{ $obj.metadata.name | quote }}
       {{- if $obj.metadata.namespace }}
-      namespace: {{ $obj.metadata.namespace }}
+      namespace: {{ $obj.metadata.namespace | quote }}
       {{- end }}
 {{- end }}
 {{- end }}
