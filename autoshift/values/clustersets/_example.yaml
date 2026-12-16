@@ -508,12 +508,13 @@ hubClusterSets:
         # Search. acm-search only places the policy. Same shape as config.uwm:
         # one storageClass, then one block per pod. database.storageClass overrides
         # the shared class. resources accepts requests and limits, and those accept
-        # cpu and memory. Any other field fails the policy. A pod with no resources
-        # block keeps the operator defaults.
+# cpu and memory. Any other field fails the policy. Removing a pod's resources
+# block removes that map, so the operator defaults apply again.
         search:
           storageClass: 'gp3-csi'
           database:
             storage: '100Gi'
+            storageClass: 'gp3-csi'
             resources:
               requests:
                 cpu: '25m'

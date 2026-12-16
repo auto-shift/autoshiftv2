@@ -7,8 +7,9 @@
 # other field fails the policy. database.storage defaults to 100Gi.
 # database.storageClass overrides storageClass. Search keeps its database on
 # emptyDir until a storage class is named, so the policy fails when both are
-# empty. A pod with no resources block keeps the operator defaults. A missing
-# rendered-config config key fails the policy.
+# empty. Removing a pod's resources block removes that map from the live
+# Search object, which returns the pod to the operator defaults. Other spec
+# fields stay as they are. A missing rendered-config config key fails the policy.
 object-templates-raw: |
   {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
   {{hub- if not $raw hub}}
@@ -92,16 +93,36 @@ object-templates-raw: |
   {{hub- if not $class hub}}
   {{hub- fail "acm-search: config.acm.search.storageClass is required. Search keeps its database on emptyDir until a storage class is named." hub}}
   {{hub- end hub}}
-  {{hub- $spec := dict "dbStorage" (dict "size" $size "storageClassName" $class) hub}}
-  {{hub- if not (empty $deployments) hub}}
-  {{hub- $_ := (set $spec "deployments" $deployments) hub}}
-  {{hub- end hub}}
-  - complianceType: musthave
+  {{hub- $desired := dict "dbStorage" (dict "size" $size "storageClassName" $class) "deployments" $deployments hub}}
+  {{- /* This cluster holds the Search object. Copy its spec, replace dbStorage, and replace or remove each pod's resources map. mustonlyhave drops a map that config no longer sets. */}}
+  {{- $desired := fromJson `{{hub $desired | toJson hub}}` }}
+  {{- $live := lookup "search.open-cluster-management.io/v1alpha1" "Search" "open-cluster-management" "search-v2-operator" | default dict }}
+  {{- $spec := dig "spec" (dict) $live }}
+  {{- $_ := set $spec "dbStorage" (index $desired "dbStorage") }}
+  {{- $liveDeploy := index $spec "deployments" | default dict }}
+  {{- $wantDeploy := index $desired "deployments" | default dict }}
+  {{- range $name := (list "database" "indexer" "collector" "queryapi") }}
+  {{- $pod := index $liveDeploy $name | default dict }}
+  {{- if hasKey $wantDeploy $name }}
+  {{- $_ := set $pod "resources" (index (index $wantDeploy $name) "resources") }}
+  {{- $_ := set $liveDeploy $name $pod }}
+  {{- else }}
+  {{- $_ := unset $pod "resources" }}
+  {{- if empty $pod }}
+  {{- $_ := unset $liveDeploy $name }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if empty $liveDeploy }}
+  {{- $_ := unset $spec "deployments" }}
+  {{- else }}
+  {{- $_ := set $spec "deployments" $liveDeploy }}
+  {{- end }}
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: search.open-cluster-management.io/v1alpha1
       kind: Search
       metadata:
         name: search-v2-operator
         namespace: open-cluster-management
-      spec:
-        {{hub $spec | toYaml | autoindent hub}}
+      spec: {{ $spec | toJson }}

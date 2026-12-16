@@ -80,7 +80,7 @@ Create that Secret on every hub that runs observability, including each intermed
 
 ## Search
 
-`autoshift.io/acm-search` places `policy-acm-search`. `config.acm.search` accepts `storageClass`, `database`, `indexer`, `collector`, and `queryapi`. `database` accepts `storage`, `storageClass`, and `resources`. The other pods accept `resources`. `resources` accepts `requests` and `limits`, and those accept `cpu` and `memory`. Any other field fails the policy. `database.storage` defaults to `100Gi`. `database.storageClass` overrides the shared class. The policy fails when no storage class is set, because Search keeps its database on `emptyDir` until a storage class is named.
+`autoshift.io/acm-search` places `policy-acm-search`. `config.acm.search` accepts `storageClass`, `database`, `indexer`, `collector`, and `queryapi`. `database` accepts `storage`, `storageClass`, and `resources`. The other pods accept `resources`. `resources` accepts `requests` and `limits`, and those accept `cpu` and `memory`. Any other field fails the policy. `database.storage` defaults to `100Gi`. `database.storageClass` overrides the shared class. The policy fails when no storage class is set, because Search keeps its database on `emptyDir` until a storage class is named. Removing a pod's `resources` block removes that map from the Search object, so the operator defaults apply again. Fields this policy does not set stay on the object.
 
 ## Version pinning
 

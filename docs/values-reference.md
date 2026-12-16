@@ -198,7 +198,7 @@ created for each replica of the image service. Sized to hold the image catalog: 
 
 **Config block** (`config.acm.search`):
 
-Same shape as `config.uwm`. `acm-search` only places the policy. One `storageClass` covers the database volume, and each pod has its own block. `resources` accepts `requests` and `limits`, and those accept `cpu` and `memory`. Any other field fails the policy before the Search object is written. A pod with no `resources` block keeps the operator defaults: database `25m` and `1Gi` with a `4Gi` memory limit, collector `25m` and `128Mi`, indexer `10m` and `32Mi`, queryapi `10m` and `512Mi`.
+Same shape as `config.uwm`. `acm-search` only places the policy. One `storageClass` covers the database volume, and each pod has its own block. `resources` accepts `requests` and `limits`, and those accept `cpu` and `memory`. Any other field fails the policy before the Search object is written. A pod with no `resources` block has that map removed, so the operator defaults apply: database `25m` and `1Gi` with a `4Gi` memory limit, collector `25m` and `128Mi`, indexer `10m` and `32Mi`, queryapi `10m` and `512Mi`.
 
 | Field | Type | Description |
 |-------|------|-------------|
