@@ -116,6 +116,15 @@ object-templates-raw: |
             ##### COPY HUB-MINTED CLIENT CERT -> spoke ESO namespace (selfSigned ONLY; external modes produce the #####
             ##### cert ON THE SPOKE at runtime below, so there is no hub-minted secret to copy). #####
             {{hub- if eq $mode "selfSigned" hub}}
+            ##### Copy source: cert-manager, where the hub mints. A hub still controlled by a release that predates #####
+            ##### the namespaced CA Issuer (versioned-clusterset upgrade with spokes moved first) mints through the #####
+            ##### ClusterIssuer into this owning namespace instead, so copy from there while both exist. #####
+            {{hub- $clientSrcNs := "cert-manager" hub}}
+            {{hub- if (lookup "cert-manager.io/v1" "ClusterIssuer" "" "hub-bootstrap-ca-issuer") hub}}
+              {{hub- if (lookup "cert-manager.io/v1" "Certificate" "${POLICY_NAMESPACE}" $clientSecretName) hub}}
+                {{hub- $clientSrcNs = "${POLICY_NAMESPACE}" hub}}
+              {{hub- end hub}}
+            {{hub- end hub}}
           - complianceType: musthave
             objectDefinition:
               apiVersion: v1
@@ -127,9 +136,9 @@ object-templates-raw: |
               ##### copySecretData is ACM-aware: it ENCRYPTS the cert/key in the propagated policy and naturally #####
               ##### makes the policy retry until the hub-minted Secret exists (no lookup-based existence guard). #####
               {{hub- if $debug hub}}
-              data: {}  # DEBUG would-copy ALL keys from Secret ${POLICY_NAMESPACE}/{{hub $clientSecretName hub}}
+              data: {}  # DEBUG would-copy ALL keys from Secret {{hub $clientSrcNs hub}}/{{hub $clientSecretName hub}}
               {{hub- else hub}}
-              data: '{{hub copySecretData "${POLICY_NAMESPACE}" $clientSecretName hub}}'
+              data: '{{hub copySecretData $clientSrcNs $clientSecretName hub}}'
               {{hub- end hub}}
             {{hub- end hub}}
             ##### COPY HUB SERVING CA -> spoke ESO namespace (so the store trusts the hub TLS) #####
@@ -693,6 +702,15 @@ object-templates-raw: |
     ##### COPY HUB-MINTED CLIENT CERT -> spoke ESO namespace (selfSigned ONLY; external modes produce the #####
     ##### cert ON THE SPOKE at runtime below, so there is no hub-minted secret to copy). #####
     {{hub- if eq $mode "selfSigned" hub}}
+    ##### Copy source: cert-manager, where the hub mints. A hub still controlled by a release that predates #####
+    ##### the namespaced CA Issuer (versioned-clusterset upgrade with spokes moved first) mints through the #####
+    ##### ClusterIssuer into this owning namespace instead, so copy from there while both exist. #####
+    {{hub- $clientSrcNs := "cert-manager" hub}}
+    {{hub- if (lookup "cert-manager.io/v1" "ClusterIssuer" "" "hub-bootstrap-ca-issuer") hub}}
+      {{hub- if (lookup "cert-manager.io/v1" "Certificate" "${POLICY_NAMESPACE}" $clientSecretName) hub}}
+        {{hub- $clientSrcNs = "${POLICY_NAMESPACE}" hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -704,9 +722,9 @@ object-templates-raw: |
       ##### copySecretData is ACM-aware: it ENCRYPTS the cert/key in the propagated policy and naturally #####
       ##### makes the policy retry until the hub-minted Secret exists (no lookup-based existence guard). #####
       {{hub- if $debug hub}}
-      data: {}  # DEBUG would-copy ALL keys from Secret ${POLICY_NAMESPACE}/{{hub $clientSecretName hub}}
+      data: {}  # DEBUG would-copy ALL keys from Secret {{hub $clientSrcNs hub}}/{{hub $clientSecretName hub}}
       {{hub- else hub}}
-      data: '{{hub copySecretData "${POLICY_NAMESPACE}" $clientSecretName hub}}'
+      data: '{{hub copySecretData $clientSrcNs $clientSecretName hub}}'
       {{hub- end hub}}
     {{hub- end hub}}
     ##### COPY HUB SERVING CA -> spoke ESO namespace (so the store trusts the hub TLS) #####

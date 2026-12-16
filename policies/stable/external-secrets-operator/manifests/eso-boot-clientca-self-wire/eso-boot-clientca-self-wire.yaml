@@ -32,6 +32,8 @@ object-templates-raw: |
           ##### this policy and the external companion (identical objects — idempotent), so teardown converges #####
           ##### regardless of which mode was active. Unsetting clientCA is the documented disruptive rollout. #####
           {{- if eq $teardown "1" }}
+            ##### unset clientCA only while it still points at the AutoShift ConfigMap, never a customer's bundle #####
+            {{- if eq (dig "spec" "clientCA" "name" "" ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) "hub-bootstrap-client-ca" }}
           - complianceType: musthave
             objectDefinition:
               apiVersion: config.openshift.io/v1
@@ -41,6 +43,7 @@ object-templates-raw: |
               spec:
                 clientCA:
                   name: ""
+            {{- end }}
           - complianceType: mustnothave
             objectDefinition:
               apiVersion: v1
@@ -66,7 +69,17 @@ object-templates-raw: |
             ##### the key is empty (never for a populated CA secret); a MISSING secret errors -> NonCompliant -> #####
             ##### retry, which is exactly the dependency-gated behaviour we want. #####
             {{- $caBundle := (fromSecret "cert-manager" "hub-bootstrap-ca" "ca.crt") }}
-            {{- if ne $caBundle "" }}
+            ##### Never replace a clientCA AutoShift does not own. A foreign bundle that already contains this CA #####
+            ##### is left as is; any other foreign clientCA fails this policy until an admin resolves it. #####
+            {{- $currentClientCA := (dig "spec" "clientCA" "name" "" ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) }}
+            {{- $foreignClientCA := (and (ne $currentClientCA "") (ne $currentClientCA "hub-bootstrap-client-ca")) }}
+            {{- if and $foreignClientCA (ne $caBundle "") }}
+              {{- $foreignBundle := (dig "data" "ca-bundle.crt" "" ((lookup "v1" "ConfigMap" "openshift-config" $currentClientCA) | default dict)) }}
+              {{- if not (contains (trim (base64dec $caBundle)) $foreignBundle) }}
+                {{- fail (printf "APIServer cluster spec.clientCA points at ConfigMap openshift-config/%s, which AutoShift does not manage, and its ca-bundle.crt does not contain the hub-bootstrap CA. AutoShift will not replace it. Append ca.crt from Secret cert-manager/hub-bootstrap-ca to that bundle, or unset spec.clientCA." $currentClientCA) }}
+              {{- end }}
+            {{- end }}
+            {{- if and (ne $caBundle "") (not $foreignClientCA) }}
           - complianceType: musthave
             objectDefinition:
               apiVersion: v1
@@ -117,6 +130,8 @@ object-templates-raw: |
   ##### this policy and the external companion (identical objects — idempotent), so teardown converges #####
   ##### regardless of which mode was active. Unsetting clientCA is the documented disruptive rollout. #####
   {{- if eq $teardown "1" }}
+    ##### unset clientCA only while it still points at the AutoShift ConfigMap, never a customer's bundle #####
+    {{- if eq (dig "spec" "clientCA" "name" "" ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) "hub-bootstrap-client-ca" }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: config.openshift.io/v1
@@ -126,6 +141,7 @@ object-templates-raw: |
       spec:
         clientCA:
           name: ""
+    {{- end }}
   - complianceType: mustnothave
     objectDefinition:
       apiVersion: v1
@@ -151,7 +167,17 @@ object-templates-raw: |
     ##### the key is empty (never for a populated CA secret); a MISSING secret errors -> NonCompliant -> #####
     ##### retry, which is exactly the dependency-gated behaviour we want. #####
     {{- $caBundle := (fromSecret "cert-manager" "hub-bootstrap-ca" "ca.crt") }}
-    {{- if ne $caBundle "" }}
+    ##### Never replace a clientCA AutoShift does not own. A foreign bundle that already contains this CA #####
+    ##### is left as is; any other foreign clientCA fails this policy until an admin resolves it. #####
+    {{- $currentClientCA := (dig "spec" "clientCA" "name" "" ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) }}
+    {{- $foreignClientCA := (and (ne $currentClientCA "") (ne $currentClientCA "hub-bootstrap-client-ca")) }}
+    {{- if and $foreignClientCA (ne $caBundle "") }}
+      {{- $foreignBundle := (dig "data" "ca-bundle.crt" "" ((lookup "v1" "ConfigMap" "openshift-config" $currentClientCA) | default dict)) }}
+      {{- if not (contains (trim (base64dec $caBundle)) $foreignBundle) }}
+        {{- fail (printf "APIServer cluster spec.clientCA points at ConfigMap openshift-config/%s, which AutoShift does not manage, and its ca-bundle.crt does not contain the hub-bootstrap CA. AutoShift will not replace it. Append ca.crt from Secret cert-manager/hub-bootstrap-ca to that bundle, or unset spec.clientCA." $currentClientCA) }}
+      {{- end }}
+    {{- end }}
+    {{- if and (ne $caBundle "") (not $foreignClientCA) }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
