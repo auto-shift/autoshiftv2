@@ -149,7 +149,7 @@ Every managed operator supports version control through its respective label:
 | MetalLB                     | `metallb-version`       | `metallb-operator.v4.22.0-202608122145`            |
 | Quay                        | `quay-version`          | `quay-operator.v3.18.2`                            |
 | Developer Hub               | `dev-hub-version`       | `rhdh.v1.5.0`                                      |
-| Developer Spaces            | `dev-spaces-version`    | `devspaces.v3.21.0`                                |
+| Developer Spaces            | `dev-spaces-version`    | `devspacesoperator.v3.21.0`                        |
 | Trusted Artifact Signer     | `tas-version`           | `rhtas-operator.v1.2.0`                            |
 | Loki                        | `loki-version`          | `loki-operator.v6.3.0`                             |
 | OpenShift Logging           | `logging-version`       | `cluster-logging.v6.3.0`                           |
@@ -159,7 +159,7 @@ Every managed operator supports version control through its respective label:
 | Local Storage               | `local-storage-version` | `local-storage-operator.v4.22.0-202608122145`      |
 | NMState                     | `nmstate-version`       | `kubernetes-nmstate-operator.4.22.0-202608130510`  |
 | OpenShift Virtualization    | `virt-version`          | `kubevirt-hyperconverged-operator.v4.22.6`         |
-| Multicluster Global Hub     | `global-hub-version`    | `multicluster-global-hub-operator-rh.v1.8.0`       |
+| Multicluster Global Hub     | `global-hub-version`    | `multicluster-global-hub-operator-rh.v5.0.1`       |
 
 ### Finding available CSV versions
 
@@ -196,7 +196,7 @@ created for the assisted-service's filesystem (logs, etc). Minimum 100GiB recomm
 | `acm-provisioning-image-storage-size` | string | `100Gi`            | `ImageStorage` defines the spec of the `PersistentVolumeClaim` to be
 created for each replica of the image service. Sized to hold the image catalog: 2GiB per `OSImage` entry. Red Hat recommends
 `100Gi` when the list is not pinned. Pin `config.acm.provisioning.osImages` to run a smaller volume. |
-| `acm-channel`               | string    | `release-2.14`            |       |
+| `acm-channel`               | string    | `release-5.0`             |       |
 | `acm-version`               | string    | (optional)                | Specific CSV version for controlled upgrades |
 | `acm-source`                | string    | `redhat-operators`        |       |
 | `acm-source-namespace`      | string    | `openshift-marketplace`   |       |
@@ -265,7 +265,7 @@ For `external-s3`, set `config.acm.observability.thanosStorage` on each hub clus
 
 `bucket`, `endpoint`, `source.namespace`, and `source.secretName` are required when `acm-observability-storage` is `external-s3`. A missing one fails the policy instead of writing an empty Secret.
 
-The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` (each defaults to `"true"`) from `config.acm.observability.capabilities`.
+The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` from `config.acm.observability.capabilities`: metrics and right-sizing default to on, while log collection, traces, the metrics UI (`platformMetricsUI`) and `incidentDetection` default to off.
 
 **Config block** (`config.acm.provisioning`):
 
@@ -361,7 +361,7 @@ config:
 - **Large (200-500 clusters)**: Consider `acm-addon-cpc-eval-concurrency: '10'`, `acm-addon-cpc-mem-limit: '2Gi'`
 - **Very Large (500+ clusters)**: Consider `acm-addon-cpc-eval-concurrency: '15'`, `acm-addon-cpc-client-qps: '150'`, `acm-addon-cpc-mem-limit: '4Gi'`
 
-> **Note:** Increased concurrency/QPS increases CPU and memory on the controller pods, the Kubernetes API server, and the OpenShift API server. Concurrency/QPS/burst are set through `ManagedClusterAddOn` annotations per Red Hat Advanced Cluster Management 2.17 docs. Resource limits are set through `AddOnDeploymentConfig`.
+> **Note:** Increased concurrency/QPS increases CPU and memory on the controller pods, the Kubernetes API server, and the OpenShift API server. Concurrency/QPS/burst are set through `ManagedClusterAddOn` annotations per the Red Hat Advanced Cluster Management documentation. Resource limits are set through `AddOnDeploymentConfig`.
 
 
 For choosing metrics, cardinality cost, recording rules and storage sizing, see
@@ -1089,7 +1089,7 @@ and optionally provisions its databases through CloudNativePG.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `quay`                            | bool              |                           | If not set Quay will not be managed |
-| `quay-channel`                    | string            | `stable-3.18`             |       |
+| `quay-channel`                    | string            | `stable-5.0`              |       |
 | `quay-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `quay-source`                     | string            | `redhat-operators`        |       |
 | `quay-source-namespace`           | string            | `openshift-marketplace`   |       |
@@ -1191,7 +1191,7 @@ team deploys into.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `loki`                            | bool              |                           | If not set Loki will not be managed. Dependent on OpenShift Data Foundation Multi Object Gateway |
-| `loki-channel`                    | string            | `stable-6.2`              |       |
+| `loki-channel`                    | string            | `stable-6.7`              |       |
 | `loki-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `loki-source`                     | string            | `redhat-operators`        |       |
 | `loki-source-namespace`           | string            | `openshift-marketplace`   |       |
@@ -1204,7 +1204,7 @@ team deploys into.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `logging`                         | bool              |                           | If not set OpenShift Logging will not be managed, Dependent on Loki and Cluster Observability Operator |
-| `logging-channel`                 | string            | `stable-6.2`              |       |
+| `logging-channel`                 | string            | `stable-6.7`              |       |
 | `logging-version`                 | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `logging-source`                  | string            | `redhat-operators`        |       |
 | `logging-source-namespace`        | string            | `openshift-marketplace`   |       |
@@ -1274,7 +1274,7 @@ Labels install the operator and select modes. Instance settings live in `config.
 | Variable                         | Type      | Default Value              | Notes |
 |----------------------------------|-----------|----------------------------|-------|
 | `aap`                            | bool      | `true` or `false`          |  |
-| `aap-channel`                    | string    | `stable-2.6`               |  |
+| `aap-channel`                    | string    | `stable-2.7`               |  |
 | `aap-install-plan-approval`      | string    | `Automatic`                |  |
 | `aap-source`                     | string    | `redhat-operators`         |  |
 | `aap-version`                    | string    | (optional)                 | Specific CSV version for controlled upgrades |

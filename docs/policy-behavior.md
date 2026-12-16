@@ -71,7 +71,7 @@ and existence assertions in the policy directory's `test/` subdirectory as their
 
 Every `ConfigurationPolicy` carries an `evaluationInterval` block with both a `compliant` and a
 `noncompliant` value. The AutoShift default for both is `watch`, which is the Red Hat Advanced
-Cluster Management 2.17 default and replaces polling with event-driven Kubernetes API watches.
+Cluster Management default and replaces polling with event-driven Kubernetes API watches.
 
 `watch` tracks the dependencies of `lookup`, `fromConfigMap`, and `fromSecret` calls, so it is safe
 for the template-heavy policies in this repository and it lowers config-policy-controller load
