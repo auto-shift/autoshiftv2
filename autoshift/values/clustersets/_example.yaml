@@ -2658,7 +2658,9 @@ hubClusterSets:
           #   externalCertAuthority:
           #     certIssuer:
           #       name: shared-ca-issuer       # user-provided ClusterIssuer/Issuer chained to the external CA
-          #       kind: ClusterIssuer          # ClusterIssuer or Issuer
+          #       kind: ClusterIssuer          # ClusterIssuer or Issuer; use a namespaced Issuer in external-secrets-operator,
+          #                                    #   a ClusterIssuer lets any spoke namespace admin mint a hub cluster-admin cert
+          #       # allowClusterIssuer: false  # true acknowledges a ClusterIssuer and clears policy-eso-boot-issuer-advisory
           #       group: cert-manager.io
           #     caTrustBundle:
           #       namespace: openshift-config  # where the external CA bundle ConfigMap lives

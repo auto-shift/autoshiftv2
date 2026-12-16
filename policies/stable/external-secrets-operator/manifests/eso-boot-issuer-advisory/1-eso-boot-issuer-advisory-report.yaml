@@ -1,0 +1,47 @@
+object-templates-raw: |
+  #Indentation Anchor
+  ##### Advisory only: nothing depends on this policy, so a finding never blocks the bootstrap store. #####
+  ##### externalCA with a ClusterIssuer lets any namespace admin on this cluster mint a client cert the #####
+  ##### hub trusts, including O=system:masters, which is cluster-admin on the hub. #####
+  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
+  {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
+  {{hub- $spokeIssuer := (dig "externalCertAuthority" "certIssuer" (dict) $hubBootstrap) hub}}
+  {{hub- $issuerName := (index $spokeIssuer "name" | default "") hub}}
+  {{hub- $issuerKind := (index $spokeIssuer "kind" | default "ClusterIssuer") hub}}
+  {{hub- $issuerGroup := (index $spokeIssuer "group" | default "cert-manager.io") hub}}
+  {{hub- $allowClusterIssuer := (dig "allowClusterIssuer" false $spokeIssuer) hub}}
+  {{- $mode := `{{hub $mode hub}}` }}
+  {{- $issuerName := `{{hub $issuerName hub}}` }}
+  {{- $issuerKind := `{{hub $issuerKind hub}}` }}
+  {{- $issuerGroup := `{{hub $issuerGroup hub}}` }}
+  {{- $allowClusterIssuer := `{{hub $allowClusterIssuer hub}}` }}
+  {{- $finding := "" }}
+  {{- if and (eq $mode "externalCA") (eq $issuerKind "ClusterIssuer") (ne $issuerName "") (ne $allowClusterIssuer "true") }}
+    {{- if (lookup (printf "%s/v1" $issuerGroup) "ClusterIssuer" "" $issuerName) }}
+      {{- $finding = printf "ClusterIssuer %q signs the client certificate the hub trusts. Any namespace administrator on this cluster can request a certificate from it, including one with O=system:masters, which authenticates as cluster-admin on the hub. Replace it with a namespaced Issuer in external-secrets-operator and set config.eso.hubBootstrap.externalCertAuthority.certIssuer.kind to Issuer. If an approval policy already restricts who can request from this ClusterIssuer, set certIssuer.allowClusterIssuer to true to acknowledge this advisory." $issuerName }}
+    {{- end }}
+  {{- end }}
+  {{- if ne $finding "" }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-issuer-advisory-status
+        namespace: open-cluster-management-agent-addon
+        labels:
+          autoshift.io/eso-boot-status: "true"
+          autoshift.io/eso-boot-policy: eso-boot-issuer-advisory
+      data:
+        policy: eso-boot-issuer-advisory
+        advisory: {{ $finding | quote }}
+  {{- else }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: eso-boot-issuer-advisory-status
+        namespace: open-cluster-management-agent-addon
+  {{- end }}

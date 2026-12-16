@@ -114,6 +114,19 @@ policies:
       - path: manifests/eso-boot-readiness-spoke/2-eso-boot-readiness-spoke-gate.yaml
         remediationAction: inform
         complianceType: mustnothave
+  - name: policy-eso-boot-issuer-advisory
+    consolidateManifests: false
+    categories:
+      - SC System and Communications Protection
+    controls:
+      - SC-17 Public Key Infrastructure Certificates
+    description: Advisory only, and no policy depends on it. NonCompliant when externalCA mode mints the client cert through a ClusterIssuer, which lets any namespace administrator on the cluster mint a certificate the hub trusts as cluster-admin.
+    manifests:
+      - path: manifests/eso-boot-issuer-advisory/1-eso-boot-issuer-advisory-report.yaml
+        remediationAction: ${REMEDIATION}
+      - path: manifests/eso-boot-issuer-advisory/2-eso-boot-issuer-advisory-gate.yaml
+        remediationAction: inform
+        complianceType: mustnothave
   - name: policy-eso-boot-serving-ca
     categories:
       - SC System and Communications Protection
@@ -293,10 +306,11 @@ policySets:
     placement:
       placementPath: placement-eso-secret-reader.yaml
   - name: policyset-eso-boot-spoke
-    description: Spoke half of the cluster-to-cluster hub bootstrap - per-mode readiness gate plus the hub-bootstrap ClusterSecretStore build (client cert + serving CA copy)
+    description: Spoke half of the cluster-to-cluster hub bootstrap - per-mode readiness gate, the hub-bootstrap ClusterSecretStore build (client cert + serving CA copy), and the ClusterIssuer advisory
     policies:
       - policy-eso-boot-readiness-spoke
       - policy-eso-boot-store
+      - policy-eso-boot-issuer-advisory
     placement:
       placementPath: placement-eso-boot-spoke.yaml
   - name: policyset-eso-boot-hub
