@@ -1164,8 +1164,10 @@ hubClusterSets:
           # pool by its own label, so naming only master and worker would skip infra, storage or
           # any custom pool. List pools explicitly only to deliberately exclude one.
           # master is omitted when master-nodes is enabled and
-          # config.masterNodes.evictionHard.memoryAvailable is set. Delete any leftover
-          # autoshift-eviction-master by hand (docs/values-reference.md).
+          # config.masterNodes.evictionHard.memoryAvailable is set. worker is omitted when
+          # worker-node-config is enabled and config.workerNodes.evictionHard.memoryAvailable
+          # is set. Delete any leftover autoshift-eviction-master or autoshift-eviction-worker
+          # by hand (docs/values-reference.md).
           pools: []
           # Applied to every pool. The defaults are the values the profile checks for.
           evictionHard:
@@ -1982,6 +1984,31 @@ hubClusterSets:
         # (docs/values-reference.md).
         evictionHard:
           memoryAvailable: '500Mi'
+      # =======================================================================
+      # Worker node kubelet overrides (enable with label worker-node-config: 'true').
+      # Same fields as masterNodes. Only declare keys you intend to enforce: clusterset
+      # and cluster config deep-merge, so a reserved value here is applied even when a
+      # cluster only sets maxPods. autoSizingReserved is spec.autoSizingReserved, not a
+      # kubeletConfig key. Only autoSizingReserved: true together with systemReserved
+      # or kubeReserved is rejected (the Machine Config Operator rejects that pair).
+      # false leaves the explicit reservations in place. Suite coverage:
+      # tools/testdata/scenarios/worker-nodes-auto-sizing/.
+      # =======================================================================
+      workerNodes:
+        maxPods: 250
+        autoSizingReserved: false
+        systemReserved:
+          memory: '1Gi'
+          cpu: '250m'
+        kubeReserved:
+          memory: '512Mi'
+          cpu: '250m'
+        # Rendered with the disk thresholds, not as a one-key map. policy-kubelet-eviction
+        # stops asserting worker while worker-node-config is enabled. Delete any leftover
+        # autoshift-eviction-worker by hand so this stays the only writer
+        # (docs/values-reference.md).
+        evictionHard:
+          memoryAvailable: '100Mi'
       # PTP (DATA; the ENABLE flag is the ptp label) - policy: ptp
       # =======================================================================
       # operatorConfig is the PtpOperatorConfig/default spec (musthave: only the keys set here are
@@ -2990,7 +3017,9 @@ hubClusterSets:
       worker-nodes-numcores-per-socket: ''
       worker-nodes-zone-1: ''                # Add -zone-2, -zone-3 for multiple zones
       # --- Worker Node Kubelet Configuration ---
-      worker-node-config: 'false'            # Enable worker node kubelet tuning
+      worker-node-config: 'false'            # Enable worker kubelet overrides; settings in config.workerNodes
+      # DEPRECATED: still read when config.workerNodes omits the matching field. Prefer
+      # config.workerNodes and remove these after migrating.
       worker-max-pods: '250'                 # Max pods per worker node (up to 2500)
       worker-system-reserved-memory: '1Gi'   # Memory reserved for OS/system processes
       worker-system-reserved-cpu: '250m'     # CPU reserved for OS/system processes

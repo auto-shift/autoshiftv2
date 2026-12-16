@@ -8,13 +8,15 @@
 # a pool whose disks or workload differ (storage, or a future accelerator pool) can move one
 # threshold without restating the rest. Any pool name works: nothing here is a fixed list of roles.
 #
-# worker-nodes and infra-nodes never set evictionHard. master-nodes sets it for the master pool
-# only when config.masterNodes.evictionHard.memoryAvailable is set, with the disk defaults below
-# and that memory value. This policy then stops asserting master. It does not delete a leftover
-# autoshift-eviction-master: pruneObjectBehavior is unset, and automatic teardown on a mode change
-# is not used. An operator must remove that object after enabling memoryAvailable (see
-# docs/values-reference.md). The field replaces the kubelet default set rather than merging into
-# it, so two writers on one pool produce two MachineConfigs and name ordering picks the winner.
+# infra-nodes never sets evictionHard. master-nodes and worker-node-config set it for their own pool
+# only when config.masterNodes.evictionHard.memoryAvailable or
+# config.workerNodes.evictionHard.memoryAvailable is set, with the disk defaults below and that
+# memory value. This policy then stops asserting that pool. It does not delete a leftover
+# autoshift-eviction-master or autoshift-eviction-worker: pruneObjectBehavior is unset, and
+# automatic teardown on a mode change is not used. An operator must remove that object after
+# enabling memoryAvailable (see docs/values-reference.md). The field replaces the kubelet default
+# set rather than merging into it, so two writers on one pool produce two MachineConfigs and name
+# ordering picks the winner.
 #
 # pools defaults to every MachineConfigPool on the cluster, discovered at evaluation time, because a
 # KubeletConfig selects the pool by its own label: naming only master and worker would silently skip
@@ -23,13 +25,23 @@
 # matches the worker role.
 #
 # Changing a KubeletConfig rolls the nodes in the pools it selects.
+#
+# The rendered config is read with fromConfigMap. A missing ConfigMap or config key fails the
+# policy. Treating that as {} would apply the default thresholds and keep asserting worker, including
+# when worker-node-config owns evictionHard. A present config of {} is empty configuration: nothing is
+# handed off, and the defaults below apply.
 object-templates-raw: |
-  {{hub- $cm := ((lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict) hub}}
-  {{hub- $cfg := ((dig "data" "config" "" $cm) | fromYaml | default dict) hub}}
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{hub- fail (printf "kubelet-eviction: ConfigMap %s/%s.rendered-config has no config key, so worker and master eviction ownership cannot be decided" .PolicyMetadata.namespace .ManagedClusterName) hub}}
+  {{hub- end hub}}
+  {{hub- $cfg := ($raw | fromYaml | default dict) hub}}
   {{hub- $ke := (dig "manualRemediations" "kubeletEviction" dict $cfg) hub}}
   {{hub- $hard := (dig "evictionHard" (dict "imagefs.available" "15%" "imagefs.inodesFree" "5%" "memory.available" "100Mi" "nodefs.available" "10%" "nodefs.inodesFree" "5%") $ke) hub}}
   {{hub- $masterEvict := dig "masterNodes" "evictionHard" "memoryAvailable" "" $cfg hub}}
+  {{hub- $workerEvict := dig "workerNodes" "evictionHard" "memoryAvailable" "" $cfg hub}}
   {{hub- $skipMaster := and (eq (index .ManagedClusterLabels "autoshift.io/master-nodes" | default "") "true") (not (empty $masterEvict)) hub}}
+  {{hub- $skipWorker := and (eq (index .ManagedClusterLabels "autoshift.io/worker-node-config" | default "") "true") (not (empty $workerEvict)) hub}}
   {{- $spoke := `
   pools:
     {{hub (dig "pools" (list) $ke) | toYaml | autoindent hub}}
@@ -38,6 +50,7 @@ object-templates-raw: |
   overrides:
     {{hub (dig "overrides" dict $ke) | toYaml | autoindent hub}}
   skipMaster: {{hub $skipMaster hub}}
+  skipWorker: {{hub $skipWorker hub}}
   ` | fromYaml }}
   {{- $names := (dig "pools" (list) $spoke) }}
   {{- $hard := (dig "hard" dict $spoke) }}
@@ -47,17 +60,17 @@ object-templates-raw: |
   {{- $names = append $names $mcp.metadata.name }}
   {{- end }}
   {{- end }}
-  {{- /* master-nodes owns evictionHard on master when memoryAvailable is set. Drop master from
-         the musthave set only. Leftover autoshift-eviction-master is an operator delete. */}}
-  {{- if (dig "skipMaster" false $spoke) }}
+  {{- /* master-nodes and worker-node-config own evictionHard on their pool when memoryAvailable is
+         set. Drop those pools from the musthave set only. Leftover autoshift-eviction-* objects
+         are an operator delete. */}}
+  {{- $skip := dict "master" (dig "skipMaster" false $spoke) "worker" (dig "skipWorker" false $spoke) }}
   {{- $kept := (list) }}
   {{- range $pool := $names }}
-  {{- if ne $pool "master" }}
+  {{- if not (dig $pool false $skip) }}
   {{- $kept = append $kept $pool }}
   {{- end }}
   {{- end }}
   {{- $names = $kept }}
-  {{- end }}
   {{- range $pool := $names }}
   - complianceType: musthave
     objectDefinition:
