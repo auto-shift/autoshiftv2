@@ -1,0 +1,51 @@
+# A clusterset serving the shared MCP gateway with JWT authentication: the auth.type the example
+# values cannot hold beside their kubernetes setting, which is why this is a scenario rather than
+# a value in _example.yaml. It guards the jwt branch of the mcp-gateway policy: issuer discovery
+# on the MCPGatewayExtension, oidc authentication with the configured claims on the AuthPolicy
+# objects, and the hyphen-escaped server hostnames. groupsClaim and usernameClaim render only
+# where tool authorization uses them, so toolAuthorization is pinned here and expected/ asserts
+# the custom claim names in both the OPA and the CEL checks.
+managedClusterSets:
+  example:
+    labels:
+      mcp-gateway: 'true'
+    config:
+      mcpGateway:
+        gateway:
+          auth:
+            type: 'jwt'
+            issuerUrl: 'https://keycloak.apps.test-cluster.test.example.com/realms/mcp'
+            groupsClaim: 'org-groups'
+            usernameClaim: 'email'
+          toolAuthorization:
+            enabled: true
+        # Replaces the example's server list. The first two entries would render the same host
+        # under a plain join of namespace and name; the escaping must keep them apart.
+        servers:
+          - name: 'b'
+            namespace: 'team-a'
+            port: 8080
+            prefix: 'tab_'
+            access:
+              - groups:
+                  - 'mcp-platform-admins'
+                tools:
+                  - 'list'
+          - name: 'a-b'
+            namespace: 'team'
+            port: 8080
+            prefix: 'ta_'
+            access:
+              - groups:
+                  - 'mcp-developers'
+                tools:
+                  - 'query'
+          - name: 'openshift-mcp'
+            namespace: 'mcp-servers'
+            port: 8080
+            prefix: 'ocp_'
+            access:
+              - groups:
+                  - 'mcp-platform-admins'
+                tools:
+                  - 'pods_list'
