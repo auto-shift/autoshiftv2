@@ -1,0 +1,53 @@
+# Stubs for the {{COMPONENT_NAME}} teardown policies, which list the CRDs OLM labelled for this
+# operator and then every instance of each kind. Without them the teardown renders nothing in the
+# validation suite, which fails any ConfigurationPolicy that applies nothing.
+#
+# Placeholder kind. Replace it with one CRD the operator's CSV really owns (oc get csv -n
+# {{NAMESPACE}} -o yaml, spec.customresourcedefinitions.owned) and keep the CSV entry in step.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: examples.{{COMPONENT_NAME}}.autoshift.test
+  labels:
+    operators.coreos.com/{{OLM_LABEL}}: ''
+spec:
+  group: {{COMPONENT_NAME}}.autoshift.test
+  names:
+    kind: Example
+    plural: examples
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: {{SUBSCRIPTION_NAME}}
+  namespace: {{NAMESPACE}}
+spec:
+  channel: {{CHANNEL}}
+  name: {{SUBSCRIPTION_NAME}}
+  source: {{SOURCE}}
+  sourceNamespace: {{SOURCE_NAMESPACE}}
+status:
+  installedCSV: {{SUBSCRIPTION_NAME}}.v0.0.0
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: {{SUBSCRIPTION_NAME}}.v0.0.0
+  namespace: {{NAMESPACE}}
+spec:
+  customresourcedefinitions:
+    owned:
+      - name: examples.{{COMPONENT_NAME}}.autoshift.test
+        kind: Example
+        version: v1
+---
+apiVersion: {{COMPONENT_NAME}}.autoshift.test/v1
+kind: Example
+metadata:
+  name: example
+  namespace: {{NAMESPACE}}
