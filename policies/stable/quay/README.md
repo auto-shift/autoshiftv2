@@ -306,9 +306,22 @@ config:
     clair:
       indexer:
         airgap: true
+        scanner:
+          repo:
+            rhel-repository-scanner:
+              repo2cpe_mapping_file: /data/repository-to-cpe.json
+          package:
+            rhel_containerscanner:
+              name2repos_mapping_file: /data/container-name-repos-map.json
       matcher:
         disable_updaters: true
 ```
+
+The two mapping files tell Clair which Red Hat repositories and products a package or container
+image belongs to. Online, Clair downloads them from Red Hat; in air-gap mode it cannot, and every
+scan of a RHEL-based image fails with `rhel: unable to create a mappingFile object`, which Quay
+reports as a failed scan with no packages. The Clair image ships copies of both files under `/data`,
+refreshed with each Red Hat Quay release, so point Clair at them as shown.
 
 Other settings you might change:
 
@@ -326,6 +339,10 @@ Large images can fill Clair's 20 GiB scratch volume and fail the Clair pods. Rai
 Then export the vulnerability data from a connected Clair instance and import it, as described in
 [Clair in disconnected environments](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/vulnerability_reporting_with_clair_on_red_hat_quay/clair-disconnected-environments).
 Repeat the import regularly, or vulnerability reports go stale.
+
+The first import into an empty Clair database can be very slow (tens of records per second), because
+PostgreSQL has no table statistics yet. Import a small bundle first, run `ANALYZE` on the Clair
+database, then import the full bundle.
 
 ## External PostgreSQL
 
@@ -573,10 +590,33 @@ deploys, restore the database and bucket, then let `policy-quay-deploy` create t
 | `policy-quay-configure` | `quay` | Console link, registry host ConfigMap, and the [alerts](#alerts) |
 | `policy-quay-dashboard` | `quay` + `quay-dashboard` + `coo` | The Perses [dashboard](#dashboard) and the `monitoring` console plugin that serves it |
 | `policy-cnpg-quay-backup` | `quay` + `quay-db-mode: managed` + `quay-db-backups` + `odf` | Scheduled backups to a NooBaa bucket |
+| `policy-quay-remove-operands` | `quay: uninstall` or `uninstall-operands` | Deletes the `QuayRegistry` and any other top-level Quay operand |
+| `policy-quay-operands-gone` | same | Inform. NonCompliant until every Quay operand is gone |
+| `policy-quay-remove-operator` | `quay: uninstall` | Removes the operator once `policy-quay-operands-gone` is Compliant |
 
 `policy-quay-deploy` and `policy-quay-deploy-cnpg` render the same manifests under mutually
 exclusive placements, so exactly one lands on any cluster. The split exists so the database
 readiness dependency applies only where CloudNativePG is actually in use.
+
+## Removing Quay
+
+Setting `quay: 'false'` stops managing Quay and removes nothing. To remove it, set the label to
+`'uninstall'`, or to `'uninstall-operands'` to keep the operator:
+
+```yaml
+quay: 'uninstall'
+```
+
+The teardown deletes the `QuayRegistry`, waits until the operator has cleaned up everything the
+registry ran, and only then removes the operator. Deleting the `QuayRegistry` deletes the registry,
+its managed database and its managed object storage, so take a [backup](#backup-and-restore) first.
+
+What stays: the `quay-enterprise` namespace, the configuration Secret, any CloudNativePG clusters,
+and the CloudNativePG backup bucket claim that AutoShift creates, which belong to other operators.
+The bucket claim behind managed object storage does not stay: the Quay Operator owns it, so it is
+deleted with the `QuayRegistry`. The `QuayRegistry` custom resource
+definition stays too. Set the label to `'false'` once the teardown policies report Compliant. How
+the teardown works: [removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
 
 ## No Jobs
 

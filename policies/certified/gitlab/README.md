@@ -14,6 +14,8 @@ Deploys GitLab on OpenShift with configurable backends for PostgreSQL, Redis, an
 
 > **Note:** Cert-manager is not required when using edge-terminated routes (the default). OpenShift's router handles TLS termination. GitLab's `installCertmanager` is set to `false`.
 
+> **Note:** GitLab chart 10.x (GitLab Operator 3.5) defaults to the Gateway API and disables Ingress. The policy sets `global.gatewayApi.enabled: false`, `global.ingress.enabled: true` and `global.ingress.tls.enabled: false`, so OpenShift creates edge-terminated Routes from the chart's Ingress objects. OpenShift does not install the `TCPRoute` CRD that the chart's Gateway API path requires.
+
 ### Secrets for External Mode
 
 When using `external` mode for any service, create the corresponding secret on the target cluster before enabling.
@@ -150,10 +152,18 @@ hubClusterSets:
       gitlab:
         dbBackupSchedule: '0 2 * * *'              # Cron schedule for CNPG base backups
         dbBackupRetention: '30d'                   # Backup retention period
-        dbImage: ''                                # PostgreSQL image; empty = CloudNativePG Operator default
+        dbImage: 'ghcr.io/cloudnative-pg/postgresql:18-system-trixie'  # required for a new database; see below
         dbPoolerImage: ''                          # PgBouncer image for both Poolers; empty = Operator default
         dbPrimaryUpdate: 'unsupervised'            # supervised = wait for a manual primary switchover
+        imageTagSuffix: ''                         # '-fips' selects GitLab's FIPS images (FIPS-mode clusters)
+        chartVersion: ''                           # GitLab chart version; empty = the one the Operator's CSV names
 ```
+
+`dbImage` is required to create `gitlab-db`. GitLab supports PostgreSQL 17 and 18, and CloudNativePG 1.31 and later create PostgreSQL 19 when no image is named, so the policy fails with a message instead. An existing database keeps the image it was created with; change `dbImage` only in a maintenance window, because a new major runs an offline in-place upgrade.
+
+`chartVersion` sets the GitLab chart version a new `GitLab` is created with. Left empty, the policy uses the version the installed Operator's CSV names in its `alm-examples`. GitLab Operator 3.6.4 and later leave that empty, and the Operator rejects a `GitLab` with no chart version, so on those the policy fails with a message until `chartVersion` names one the Operator supports. The policy applies that version to an existing `GitLab` too, so an Operator upgrade whose `alm-examples` names a newer chart upgrades GitLab. Each Operator release supports only its own few chart versions, so on 3.6.4 and later set `chartVersion` to a supported one with every Operator upgrade, or the existing `GitLab` stops reconciling. Move one minor at a time.
+
+`imageTagSuffix` sets the chart's `global.image.tagSuffix`. On a cluster installed in FIPS mode, set it to `-fips` so every GitLab component runs GitLab's FIPS images. It is a config value rather than a label because label values must start with a letter or digit.
 
 ## Managed Mode Details
 

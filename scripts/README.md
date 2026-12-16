@@ -42,6 +42,8 @@ Generate RHACM operator policies for AutoShiftv2 with proper Helm chart structur
 - `--version <version>`: Pin to specific operator version (CSV name, optional)
 - `--namespace-scoped`: Generate a namespace-scoped operator policy (default: cluster-scoped)
 - `--short-name <name>`: Abbreviation used in the policy name, `policy-<name>-operator-install`, in place of the component name. The directory and labels keep the component name. See [Policy name length](#policy-name-length)
+- `--no-uninstall`: Skip the teardown policies. Use it for an operator that must never be torn down through its label, such as OpenShift GitOps. See [Teardown policies](#teardown-policies)
+- `--uninstall-only <dir>`: Add the teardown policies to an existing operator policy and nothing else. Takes no other arguments. See [Adding a teardown to an existing policy](#adding-a-teardown-to-an-existing-policy)
 - `--add-to-autoshift`: Automatically add the component to autoshift values files
 - `--values-files <files>`: Comma-separated list of values files to update (e.g., 'hub,sbx')
 - `--show-integration`: Show manual integration instructions
@@ -98,11 +100,57 @@ policies/stable/<component-name>/
 ├── kustomization.yaml            # entrypoint: generators: [policy-generator-config.yaml]
 ├── policy-generator-config.yaml  # PolicyGenerator: policy graph, remediation, eval interval
 ├── placement.yaml                # Placement predicate (autoshift.io/<component>) + tolerations
+├── placement-remove-operands.yaml   # teardown: uninstall, uninstall-operands
+├── placement-operands-gone.yaml     # teardown: uninstall, uninstall-operands
+├── placement-remove-operator.yaml   # teardown: uninstall
 ├── README.md                     # Policy documentation
-└── manifests/                    # bare resources — PG wraps each into the ConfigurationPolicy
-    ├── namespace.yaml            #   the operator Namespace (raw)
-    └── operator.yaml             #   the OperatorPolicy (first-class; carries ${REMEDIATION})
+└── manifests/
+    ├── operator-install/         #   renders components/operator-install (Namespace + OperatorPolicy)
+    ├── remove-operands/          #   renders components/operator-uninstall, part operands
+    ├── operands-gone/            #   part gone, the inform barrier
+    └── remove-operator/          #   part operator
 ```
+
+It also writes `tools/testdata/<component>-uninstall.yaml`, described in
+[Teardown policies](#teardown-policies).
+
+### Teardown policies
+
+Unless `--no-uninstall` is passed, the generator adds three policies that remove the operator when
+its label asks for it:
+
+| Policy | Runs on | Does |
+|---|---|---|
+| `policy-<component>-remove-operands` | `uninstall`, `uninstall-operands` | Deletes every top-level instance of the operator's custom resources |
+| `policy-<component>-operands-gone` | `uninstall`, `uninstall-operands` | Inform only. NonCompliant until every instance is gone |
+| `policy-<component>-remove-operator` | `uninstall` | Removes the Subscription, cluster service version and unused OperatorGroup, after `operands-gone` |
+
+Their names are no longer than `policy-<component>-operator-install`, so a component that fits the
+[policy name length](#policy-name-length) fits these too. How they work at runtime:
+[removing an operator](../docs/policy-behavior.md#removing-an-operator).
+
+The operands are discovered on the cluster, so the validation suite needs something to discover.
+`tools/testdata/<component>-uninstall.yaml` holds a labelled CRD, the Subscription, the
+cluster service version that owns the CRD, and one instance. Its kind is a placeholder: replace it
+with one CRD the operator's cluster service version owns, from
+`oc get csv -n <namespace> -o yaml`, under `spec.customresourcedefinitions.owned`.
+
+### Adding a teardown to an existing policy
+
+```bash
+./scripts/generate-operator-policy.sh --uninstall-only policies/stable/node-feature-discovery
+```
+
+The generator reads the label prefix, package, namespace, channel, catalog source and short policy
+name from the policy's `manifests/operator-install/kustomization.yaml` and
+`policy-generator-config.yaml`, then writes the same files a new scaffold gets. It appends the
+teardown entries to `policy-generator-config.yaml`, and a Removing the operator section to the
+README when it has none. It stops without writing anything when it cannot read a value, when the
+policy already has a teardown, or for `acm`, `global-hub` and `gitops`, whose operators run the
+policies or the hub that a teardown depends on.
+
+Afterwards, replace the stub's placeholder kind, and say in the README what deleting this operator's
+custom resources deletes.
 
 The manifests are **bare** — you author only the resource, and PolicyGenerator generates the
 `ConfigurationPolicy` wrapper and injects `remediationAction`/`severity`/`evaluationInterval`. The
@@ -314,6 +362,9 @@ The `scripts/templates/` directory contains templates used by the policy generat
 - `kustomization.yaml.template`: Kustomize entrypoint (shared by both generators)
 - `pg-config-operator.yaml.template`: PolicyGenerator config for operator policies
 - `placement-operator.yaml.template`: Placement for operator policies (`autoshift.io/<component>`)
+- `manifest-operator-uninstall-kustomization.yaml.template`: caller of `components/operator-uninstall`, one per teardown part
+- `placement-remove-operands.yaml.template`, `placement-remove-operator.yaml.template`: teardown placements
+- `testdata-operator-uninstall.yaml.template`: validation suite stub for the teardown discovery
 - `manifest-namespace.yaml.template`: bare operator Namespace manifest
 - `manifest-operator.yaml.template`: bare OperatorPolicy manifest (unescaped `{{hub … hub}}`)
 - `pg-config.yaml.template`: PolicyGenerator config for configuration policies
@@ -336,6 +387,7 @@ Operator templates:
 - `{{CHANNEL}}`: Operator channel
 - `{{SOURCE}}`: Operator catalog source (e.g., 'redhat-operators')
 - `{{SOURCE_NAMESPACE}}`: Catalog source namespace (e.g., 'openshift-marketplace')
+- `{{PART}}`, `{{STEP}}`, `{{OLM_LABEL}}`: teardown templates only. The `components/operator-uninstall` part, the teardown step in a placement name, and the Operator Lifecycle Manager label `<package>.<namespace>` cut to 63 characters
 
 Configuration templates:
 - `{{DIR_BASENAME}}`: Directory name (PolicyGenerator `metadata.name`)
