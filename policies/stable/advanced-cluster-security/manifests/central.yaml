@@ -4,7 +4,11 @@ object-templates-raw: |
   {{hub- $acs := (index $config "acs" | default dict) hub}}
   {{hub- $scannerV4 := (index $acs "scannerV4" | default "Enabled") hub}}
   {{hub- $egress := (index $acs "egressConnectivity" | default "Online") hub}}
-  {{hub- $routeReencrypt := (index $acs "routeReencrypt" | default false) hub}}
+  {{- /* routeReencrypt is tri-state: true adds the re-encrypt Route, an explicit false removes it
+         (musthave keeps a field that is merely left out), and an absent key leaves it as it is. */}}
+  {{hub- $routeReencrypt := "" hub}}
+  {{hub- if hasKey $acs "routeReencrypt" hub}}{{hub- $routeReencrypt = (index $acs "routeReencrypt" | toString) hub}}{{hub- end hub}}
+  {{hub- if and $routeReencrypt (not (has $routeReencrypt (list "true" "false"))) hub}}{{hub fail (printf "config.acs.routeReencrypt: %s is not true or false" $routeReencrypt) hub}}{{hub- end hub}}
   {{hub- $networkPolicies := (index $acs "networkPolicies" | default "") hub}}
   {{hub- $vmScanning := (index $acs "vmScanning" | default false) hub}}
   {{hub- $monitoring := (index $acs "monitoring") hub}}
@@ -44,7 +48,7 @@ object-templates-raw: |
               # passthrough route stays for Sensors and roxctl.
               {{hub- if $routeReencrypt hub}}
               reencrypt:
-                enabled: true
+                enabled: {{hub eq $routeReencrypt "true" hub}}
               {{hub- end hub}}
           # spec.central.persistence is obsolete (unused since 4.6); Central DB storage lives here.
           db:
