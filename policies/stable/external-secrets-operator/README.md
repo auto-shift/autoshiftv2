@@ -1737,7 +1737,7 @@ config:
           key: ca-bundle.crt
         certIssuer:                          # cert-manager issuer the spoke mints its client cert with (externalCA only)
           name: shared-ca-issuer
-          kind: ClusterIssuer                #   ClusterIssuer | Issuer
+          kind: Issuer                       #   Issuer in external-secrets-operator (see the warning on ClusterIssuer)
           group: cert-manager.io
         autoshiftProvisioned: true           # true => readiness gate requires the autoshift cert-manager policy Compliant
                                              #   (per-cluster) + introspects the issuer/serving cert. false => cert-manager is
@@ -1824,9 +1824,21 @@ on/off in any mode; explicitly-set fields always win.
   policy deletes the `ClusterIssuer` `hub-bootstrap-ca-issuer` that earlier versions created.
   On a hub that ran such a version, list the CertificateRequests it issued
   (`oc get certificaterequests -A -o json | jq -r '.items[] | select(.spec.issuerRef.name=="hub-bootstrap-ca-issuer") | .metadata.namespace + "/" + .metadata.name'`)
-  and rotate the CA if any is not an expected `hub-bootstrap-client-<cluster>`: delete the Secret
-  `cert-manager/hub-bootstrap-ca`, which reissues the CA, rewires `clientCA` (a kube-apiserver
-  rollout) and reissues every client certificate.
+  and rotate the CA if any is not an expected `hub-bootstrap-client-<cluster>`.
+- **Warning on `ClusterIssuer` in the external modes:** in `externalCA` mode the hub apiserver
+  trusts every client certificate the external CA signs, including one with `O=system:masters`.
+  Make `externalCertAuthority.certIssuer` a namespaced `Issuer` in `external-secrets-operator`, and
+  use a CA dedicated to this purpose. With a `ClusterIssuer` chained to that CA, or a
+  general-purpose corporate CA, an administrator of any namespace on any spoke can mint a
+  certificate that is cluster-admin on the hub.
+- **Rotating the bootstrap CA:** the CA `Certificate` uses `rotationPolicy: Never`, so its routine
+  renewal keeps the key and existing client certificates keep verifying. To replace the key, delete
+  the Secret `cert-manager/hub-bootstrap-ca`. cert-manager reissues the CA with a new key, and the
+  wiring policy updates `clientCA` (a kube-apiserver rollout). cert-manager does not reissue a
+  certificate because its issuer's CA changed, so also delete the client certificate Secrets
+  (`oc delete secret -n cert-manager -l autoshift.io/hub-bootstrap-client-cert`). cert-manager
+  reissues them from the new CA, and each spoke copies its new certificate. Spoke stores fail from
+  the `clientCA` change until that copy lands.
 - **Upgrading from a release that minted through the `ClusterIssuer`:** with versioned clustersets,
   the hub mint runs under whichever release owns the hub's clusterset, and it mints for every
   cluster. Move the spokes first and the hub last for no interruption: while the old release still
@@ -2000,7 +2012,7 @@ flowchart TB
   subgraph M2["2 · externalCA — dedicated certs from a shared external CA · policy-eso-boot-clientca-ext"]
     direction TB
     B0["EXTERNAL CA (out of band)"]:::ext
-    B1["user-provided spoke ClusterIssuer<br/>externalCertAuthority.certIssuer, chained to the external CA"]:::ext
+    B1["user-provided spoke Issuer<br/>externalCertAuthority.certIssuer, chained to the external CA"]:::ext
     B2["SPOKE mints its OWN Certificate<br/>CN = prefix.cluster.baseDomain · key never leaves the spoke"]:::mint
     BW["hub APIServer.spec.clientCA ← external CA bundle (static CM)"]:::wire
     BR["HUB per-cluster RBAC subject = derived CN<br/>(matches the spoke-minted cert automatically)"]:::rbac
@@ -2038,7 +2050,7 @@ clientIdentity:
 externalCertAuthority:
   certIssuer:                       # REQUIRED: user-provisioned issuer chained to the external CA
     name: shared-ca-issuer
-    kind: ClusterIssuer             # ClusterIssuer | Issuer
+    kind: Issuer                    # Issuer in external-secrets-operator (see the warning on ClusterIssuer)
     group: cert-manager.io
   caTrustBundle:                    # REQUIRED: the external CA bundle the hub apiserver trusts
     namespace: openshift-config
@@ -2274,7 +2286,7 @@ clusters:
           externalCertAuthority:
             certIssuer:                                 # REQUIRED: user-provisioned, chained to the external CA
               name: shared-ca-issuer
-              kind: ClusterIssuer                       # ClusterIssuer | Issuer
+              kind: Issuer                              # Issuer in external-secrets-operator (see the warning on ClusterIssuer)
               group: cert-manager.io
             caTrustBundle:                              # REQUIRED: the external CA bundle the hub clientCA trusts
               namespace: openshift-config

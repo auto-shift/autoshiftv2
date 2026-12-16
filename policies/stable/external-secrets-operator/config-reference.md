@@ -111,7 +111,7 @@ Runtime overrides under `config.eso.hubBootstrap.externalCertAuthority.*`.
 | `caTrustBundle.name` | string | `''` | Name of the external CA bundle ConfigMap. **Required** in both external modes. |
 | `caTrustBundle.key` | string | `ca-bundle.crt` | Key in that ConfigMap holding the PEM bundle. |
 | `certIssuer.name` | string | `''` | Spoke ClusterIssuer/Issuer the spoke mints its own client cert from. **Required** in `externalCA` mode; user-provided (a precondition), chained to the external CA. |
-| `certIssuer.kind` | string | `ClusterIssuer` | `ClusterIssuer` or `Issuer`. |
+| `certIssuer.kind` | string | `ClusterIssuer` | `ClusterIssuer` or `Issuer`. Use a namespaced `Issuer` in `external-secrets-operator`: the hub trusts every client certificate the external CA signs, so a `ClusterIssuer` lets an administrator of any spoke namespace mint a cluster-admin certificate for the hub. |
 | `certIssuer.group` | string | `cert-manager.io` | Issuer API group. |
 | `autoshiftProvisioned` | bool | `true` | `true`: AutoShift provisions cert-manager — the readiness gate requires the cert-manager policy Compliant for this cluster AND introspects the issuer/serving cert. `false`: cert-manager/PKI is out-of-band — the gate only verifies the operator is installed (CSV Succeeded). |
 

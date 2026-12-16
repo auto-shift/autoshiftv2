@@ -236,9 +236,13 @@ object-templates-raw: |
                 secretName: hub-bootstrap-ca
                 duration: 87600h
                 renewBefore: 720h
+                ##### rotationPolicy Never: renewal keeps the key, so every client cert this CA signed keeps verifying. #####
+                ##### With Always (the cert-manager default), renewal makes a new key and every spoke fails until its #####
+                ##### client cert is reissued. Rotate the key deliberately by deleting the CA Secret (see the README). #####
                 privateKey:
                   algorithm: RSA
                   size: 4096
+                  rotationPolicy: Never
                 issuerRef:
                   name: hub-bootstrap-selfsigned
                   kind: ClusterIssuer
@@ -902,9 +906,13 @@ object-templates-raw: |
         secretName: hub-bootstrap-ca
         duration: 87600h
         renewBefore: 720h
+        ##### rotationPolicy Never: renewal keeps the key, so every client cert this CA signed keeps verifying. #####
+        ##### With Always (the cert-manager default), renewal makes a new key and every spoke fails until its #####
+        ##### client cert is reissued. Rotate the key deliberately by deleting the CA Secret (see the README). #####
         privateKey:
           algorithm: RSA
           size: 4096
+          rotationPolicy: Never
         issuerRef:
           name: hub-bootstrap-selfsigned
           kind: ClusterIssuer

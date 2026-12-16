@@ -212,6 +212,12 @@ any coordination beyond agreeing on `baseDomain`.
 
 - cert-manager on **every spoke** (they mint) — and the issuer below provisioned on each,
   chained to the shared external CA. This is a precondition the customer owns.
+- **Make the spoke issuer a namespaced `Issuer` in `external-secrets-operator`, and use a CA
+  dedicated to this purpose.** The hub apiserver trusts every client certificate the external CA
+  signs, including one with `O=system:masters`, which authenticates as cluster-admin. With a
+  `ClusterIssuer` chained to that CA, an administrator of any namespace on any spoke can mint such a
+  certificate. A general-purpose corporate CA that issues certificates for anything else has the
+  same problem.
 - The external CA bundle as a ConfigMap **on the hub** (the readiness gate and clientca-ext
   policy read it there).
 - `clientIdentity.baseDomain` is **required** (no default) — the CN must satisfy the customer
@@ -233,7 +239,7 @@ hubClusterSets:
           externalCertAuthority:
             certIssuer:                          # REQUIRED — customer-provisioned on each spoke,
               name: shared-ca-issuer             # chained to the shared external CA
-              kind: ClusterIssuer                # ClusterIssuer | Issuer
+              kind: Issuer                       # in external-secrets-operator; see the warning above
               group: cert-manager.io
             caTrustBundle:                       # REQUIRED — the CA bundle the hub apiserver trusts
               namespace: openshift-config
