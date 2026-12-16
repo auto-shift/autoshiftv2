@@ -180,9 +180,7 @@ created for each replica of the image service. Sized to hold the image catalog: 
 | `acm-observability`         | bool      | `true` or `false`         | Enable Red Hat Advanced Cluster Management observability on a hub. Where metrics are stored is `acm-observability-storage` |
 | `acm-observability-storage` | string    | `noobaa`                  | `noobaa` creates a NooBaa bucket and requires Red Hat OpenShift Data Foundation. `external-s3` reads `config.acm.observability.thanosStorage` and does not require OpenShift Data Foundation |
 | `acm-observability-custom-metrics` | bool | `false` | Collect metrics beyond the default allowlist. Requires `config.acm.observability.customMetrics` |
-| `acm-search-storage`        | bool      | `true` or `false`         | Enable persistent storage for Red Hat Advanced Cluster Management Search (recommended for production) |
-| `acm-search-storage-class`  | string    | cluster default           | Storage class for Search database. Unset uses the cluster's default `StorageClass`; with no default, a Search resource that has no storage class yet falls back to `emptyDir`. A class already set stays, because the policy never removes the field |
-| `acm-search-storage-size`   | string    | `100Gi`                   | Storage size for Search database. Sizing: Small (<50 clusters): 20Gi, Medium (50-200): 50Gi, Large (200-500): 100Gi, Very Large (500+): 200Gi+ |
+| `acm-search`                | bool      | `true` or `false`         | Place the Search policy. The volume and the rest of the spec are `config.acm.search`. Recommended for production |
 | `acm-addon-tuning`          | bool      | `true` or `false`         | Enable add-on tuning for governance controllers. Recommended for 50+ managed clusters. See the sizing guidelines that follow. |
 | `acm-addon-cpc-eval-concurrency` | string | `5`                  | config-policy-controller concurrent policy evaluations (default: 2) |
 | `acm-addon-cpc-client-qps`  | string    | `75`                     | config-policy-controller K8s API client queries per second (QPS) (default: 30) |
@@ -197,6 +195,20 @@ created for each replica of the image service. Sized to hold the image catalog: 
 | `acm-addon-gpf-cpu-request`  | string   | `100m`                   | governance-policy-framework CPU request |
 | `acm-addon-gpf-mem-limit`    | string   | `1Gi`                    | governance-policy-framework memory limit. The add-on delivers its own tuning, so an OOMKilled one has to be patched by hand |
 | `acm-failover`                | string    | `active`, `passive`, `promote` or `false` | Hub disaster recovery mode. `active` writes the backups, `passive` keeps a standby hub syncing from the same object store, and `promote` makes a standby take the managed clusters and then write the backups. Settings live in `config.acm-failover`. See the [acm-failover policy](https://github.com/auto-shift/autoshiftv2/tree/main/policies/stable/acm-failover) |
+
+**Config block** (`config.acm.search`):
+
+Same shape as `config.uwm`. `acm-search` only places the policy. One `storageClass` covers the database volume, and each pod has its own block. `resources` accepts `requests` and `limits`, and those accept `cpu` and `memory`. Any other field fails the policy before the Search object is written. A pod with no `resources` block keeps the operator defaults: database `25m` and `1Gi` with a `4Gi` memory limit, collector `25m` and `128Mi`, indexer `10m` and `32Mi`, queryapi `10m` and `512Mi`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `storageClass` | string | Persistent volume class for the search database. Required unless `database.storageClass` is set. The policy fails when both are empty |
+| `database.storage` | string | Volume size. Defaults to `100Gi`. Sizing: Small (under 50 clusters): 20Gi, Medium (50-200): 50Gi, Large (200-500): 100Gi, Very Large (500 or more): 200Gi or more |
+| `database.storageClass` | string | Overrides `storageClass` for the database volume |
+| `database.resources` | map | Database pod `requests` and `limits` |
+| `indexer.resources` | map | Indexer pod `requests` and `limits` |
+| `collector.resources` | map | Collector pod `requests` and `limits` |
+| `queryapi.resources` | map | Query API pod `requests` and `limits` |
 
 **Config block** (`config.acm-failover`):
 

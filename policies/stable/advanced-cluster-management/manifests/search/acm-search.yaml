@@ -1,0 +1,107 @@
+# Search (search.open-cluster-management.io/v1alpha1), object search-v2-operator.
+#
+# autoshift.io/acm-search only places the policy. config.acm.search accepts
+# storageClass, database, indexer, collector, and queryapi. database accepts
+# storage, storageClass, and resources. The other pods accept resources.
+# resources accepts requests and limits, and those accept cpu and memory. Any
+# other field fails the policy. database.storage defaults to 100Gi.
+# database.storageClass overrides storageClass. Search keeps its database on
+# emptyDir until a storage class is named, so the policy fails when both are
+# empty. A pod with no resources block keeps the operator defaults. A missing
+# rendered-config config key fails the policy.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{ fail "acm-search: the rendered-config ConfigMap has no config key, so the Search spec cannot be read" }}
+  {{hub- end hub}}
+  {{hub- $search := dig "acm" "search" dict ($raw | fromYaml | default dict) hub}}
+  {{hub- if not (kindIs "map" $search) hub}}
+  {{hub- fail "acm-search: config.acm.search must be a map" hub}}
+  {{hub- end hub}}
+  {{- /* Top level: storageClass, database, indexer, collector, queryapi. */}}
+  {{hub- range $field, $_ := $search hub}}
+    {{hub- if not (has $field (list "storageClass" "database" "indexer" "collector" "queryapi")) hub}}
+      {{hub- fail (printf "acm-search: config.acm.search.%s is not accepted. Accepted fields are storageClass, database, indexer, collector, and queryapi." $field) hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if and (hasKey $search "storageClass") (not (kindIs "string" (index $search "storageClass"))) hub}}
+  {{hub- fail "acm-search: config.acm.search.storageClass must be a string" hub}}
+  {{hub- end hub}}
+  {{hub- $database := (index $search "database" | default dict) hub}}
+  {{hub- $deployments := dict hub}}
+  {{- /* Each pod. database may also set storage and storageClass. */}}
+  {{hub- range $name := (list "database" "indexer" "collector" "queryapi") hub}}
+    {{hub- if hasKey $search $name hub}}
+      {{hub- $pod := (index $search $name) hub}}
+      {{hub- if not (kindIs "map" $pod) hub}}
+        {{hub- fail (printf "acm-search: config.acm.search.%s must be a map" $name) hub}}
+      {{hub- end hub}}
+      {{hub- $allowed := list "resources" hub}}
+      {{hub- $allowedText := "resources" hub}}
+      {{hub- if eq $name "database" hub}}
+        {{hub- $allowed = list "storage" "storageClass" "resources" hub}}
+        {{hub- $allowedText = "storage, storageClass, and resources" hub}}
+      {{hub- end hub}}
+      {{hub- range $field, $_ := $pod hub}}
+        {{hub- if not (has $field $allowed) hub}}
+          {{hub- fail (printf "acm-search: config.acm.search.%s.%s is not accepted. Accepted fields are %s." $name $field $allowedText) hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+      {{hub- if and (eq $name "database") (hasKey $pod "storage") (not (kindIs "string" (index $pod "storage"))) hub}}
+        {{hub- fail "acm-search: config.acm.search.database.storage must be a string, such as 100Gi" hub}}
+      {{hub- end hub}}
+      {{hub- if and (eq $name "database") (hasKey $pod "storageClass") (not (kindIs "string" (index $pod "storageClass"))) hub}}
+        {{hub- fail "acm-search: config.acm.search.database.storageClass must be a string" hub}}
+      {{hub- end hub}}
+      {{- /* resources: requests and limits, each cpu and memory. */}}
+      {{hub- if hasKey $pod "resources" hub}}
+        {{hub- $resources := (index $pod "resources") hub}}
+        {{hub- if not (kindIs "map" $resources) hub}}
+          {{hub- fail (printf "acm-search: config.acm.search.%s.resources must be a map of requests and limits" $name) hub}}
+        {{hub- end hub}}
+        {{hub- $written := dict hub}}
+        {{hub- range $side, $quantities := $resources hub}}
+          {{hub- if not (has $side (list "requests" "limits")) hub}}
+            {{hub- fail (printf "acm-search: config.acm.search.%s.resources.%s is not accepted. Accepted fields are requests and limits." $name $side) hub}}
+          {{hub- end hub}}
+          {{hub- if not (kindIs "map" $quantities) hub}}
+            {{hub- fail (printf "acm-search: config.acm.search.%s.resources.%s must be a map of cpu and memory" $name $side) hub}}
+          {{hub- end hub}}
+          {{hub- $built := dict hub}}
+          {{hub- range $quantity, $value := $quantities hub}}
+            {{hub- if not (has $quantity (list "cpu" "memory")) hub}}
+              {{hub- fail (printf "acm-search: config.acm.search.%s.resources.%s.%s is not accepted. Accepted fields are cpu and memory." $name $side $quantity) hub}}
+            {{hub- end hub}}
+            {{hub- if not (kindIs "string" $value) hub}}
+              {{hub- fail (printf "acm-search: config.acm.search.%s.resources.%s.%s must be a string, such as 25m or 1Gi" $name $side $quantity) hub}}
+            {{hub- end hub}}
+            {{hub- $_ := (set $built $quantity $value) hub}}
+          {{hub- end hub}}
+          {{hub- if not (empty $built) hub}}
+            {{hub- $_ := (set $written $side $built) hub}}
+          {{hub- end hub}}
+        {{hub- end hub}}
+        {{hub- if not (empty $written) hub}}
+          {{hub- $_ := (set $deployments $name (dict "resources" $written)) hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $class := (index $database "storageClass" | default (index $search "storageClass" | default "")) hub}}
+  {{hub- $size := (index $database "storage" | default "100Gi") hub}}
+  {{hub- if not $class hub}}
+  {{hub- fail "acm-search: config.acm.search.storageClass is required. Search keeps its database on emptyDir until a storage class is named." hub}}
+  {{hub- end hub}}
+  {{hub- $spec := dict "dbStorage" (dict "size" $size "storageClassName" $class) hub}}
+  {{hub- if not (empty $deployments) hub}}
+  {{hub- $_ := (set $spec "deployments" $deployments) hub}}
+  {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: search.open-cluster-management.io/v1alpha1
+      kind: Search
+      metadata:
+        name: search-v2-operator
+        namespace: open-cluster-management
+      spec:
+        {{hub $spec | toYaml | autoindent hub}}

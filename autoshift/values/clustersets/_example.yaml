@@ -505,6 +505,36 @@ hubClusterSets:
             userWorkload:
               names:
                 - sample_metrics
+        # Search. acm-search only places the policy. Same shape as config.uwm:
+        # one storageClass, then one block per pod. database.storageClass overrides
+        # the shared class. resources accepts requests and limits, and those accept
+        # cpu and memory. Any other field fails the policy. A pod with no resources
+        # block keeps the operator defaults.
+        search:
+          storageClass: 'gp3-csi'
+          database:
+            storage: '100Gi'
+            resources:
+              requests:
+                cpu: '25m'
+                memory: '1Gi'
+              limits:
+                memory: '4Gi'
+          indexer:
+            resources:
+              requests:
+                cpu: '10m'
+                memory: '32Mi'
+          collector:
+            resources:
+              requests:
+                cpu: '25m'
+                memory: '128Mi'
+          queryapi:
+            resources:
+              requests:
+                cpu: '10m'
+                memory: '512Mi'
 
       # =======================================================================
       # Data protection - policy: oadp
@@ -2749,11 +2779,8 @@ hubClusterSets:
       # The Secret named there holds only the access key and the secret key.
       # Does not require OpenShift Data Foundation.
       acm-observability-storage: 'noobaa'
-      # ACM Search v2 storage (PVC for the search-indexer PostgreSQL)
       acm-observability-custom-metrics: 'false'   # collect metrics beyond ACM's default allowlist; needs config.acm.observability.customMetrics
-      acm-search-storage: 'false'
-      acm-search-storage-class: ''           # unset -> the cluster's default StorageClass; set to pin a class
-      acm-search-storage-size: '100Gi'
+      acm-search: 'false'                    # places Search. Volume and spec are config.acm.search
       # Hub backup and restore (hub only) — settings in config.acm-failover above
       acm-failover: 'false'                  # 'active' | 'passive' | 'promote' | 'false'
       # OpenShift APIs for Data Protection is installed by the cluster-backup MultiClusterHub
