@@ -532,7 +532,7 @@ object-templates-raw: |
           ##### $nsIdentities, and deleting its RBAC on a transient error would revoke access — skip cleanup until #####
           ##### the error clears. On teardown, mode-independent: everything labelled is stale. #####
           {{- if and (or (eq $teardown "1") (eq $mode "selfSigned")) (not $errors) }}
-            {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
+            {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "" "autoshift.io/secret-reader-rolebinding").items | default list) }}
               {{- $rbLabels := (dig "metadata" "labels" (dict) $rb) }}
               {{- if hasKey $rbLabels "autoshift.io/secret-reader-rolebinding" }}
                 {{- $rbNs := (dig "metadata" "namespace" "" $rb) }}
@@ -547,7 +547,7 @@ object-templates-raw: |
                 {{- end }}
               {{- end }}
             {{- end }}
-            {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "").items | default list) }}
+            {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "" "autoshift.io/secret-reader-role").items | default list) }}
               {{- $roleLabels := (dig "metadata" "labels" (dict) $role) }}
               {{- if hasKey $roleLabels "autoshift.io/secret-reader-role" }}
                 {{- $roleNs := (dig "metadata" "namespace" "" $role) }}
@@ -582,7 +582,7 @@ object-templates-raw: |
               {{- range $entry := $eligible }}
                 {{- $_ := set $expectedCerts (printf "cert-manager/%s-%s" "hub-bootstrap-client" (index $entry "seg")) true }}
               {{- end }}
-              {{- range $cert := ((lookup "cert-manager.io/v1" "Certificate" "" "").items | default list) }}
+              {{- range $cert := ((lookup "cert-manager.io/v1" "Certificate" "" "" "autoshift.io/hub-bootstrap-client-cert").items | default list) }}
                 {{- $certLabels := (dig "metadata" "labels" (dict) $cert) }}
                 {{- if hasKey $certLabels "autoshift.io/hub-bootstrap-client-cert" }}
                   {{- $certNs := (dig "metadata" "namespace" "" $cert) }}
@@ -1194,7 +1194,7 @@ object-templates-raw: |
   ##### $nsIdentities, and deleting its RBAC on a transient error would revoke access — skip cleanup until #####
   ##### the error clears. On teardown, mode-independent: everything labelled is stale. #####
   {{- if and (or (eq $teardown "1") (eq $mode "selfSigned")) (not $errors) }}
-    {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
+    {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "" "autoshift.io/secret-reader-rolebinding").items | default list) }}
       {{- $rbLabels := (dig "metadata" "labels" (dict) $rb) }}
       {{- if hasKey $rbLabels "autoshift.io/secret-reader-rolebinding" }}
         {{- $rbNs := (dig "metadata" "namespace" "" $rb) }}
@@ -1209,7 +1209,7 @@ object-templates-raw: |
         {{- end }}
       {{- end }}
     {{- end }}
-    {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "").items | default list) }}
+    {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "" "autoshift.io/secret-reader-role").items | default list) }}
       {{- $roleLabels := (dig "metadata" "labels" (dict) $role) }}
       {{- if hasKey $roleLabels "autoshift.io/secret-reader-role" }}
         {{- $roleNs := (dig "metadata" "namespace" "" $role) }}
@@ -1244,7 +1244,7 @@ object-templates-raw: |
       {{- range $entry := $eligible }}
         {{- $_ := set $expectedCerts (printf "cert-manager/%s-%s" "hub-bootstrap-client" (index $entry "seg")) true }}
       {{- end }}
-      {{- range $cert := ((lookup "cert-manager.io/v1" "Certificate" "" "").items | default list) }}
+      {{- range $cert := ((lookup "cert-manager.io/v1" "Certificate" "" "" "autoshift.io/hub-bootstrap-client-cert").items | default list) }}
         {{- $certLabels := (dig "metadata" "labels" (dict) $cert) }}
         {{- if hasKey $certLabels "autoshift.io/hub-bootstrap-client-cert" }}
           {{- $certNs := (dig "metadata" "namespace" "" $cert) }}

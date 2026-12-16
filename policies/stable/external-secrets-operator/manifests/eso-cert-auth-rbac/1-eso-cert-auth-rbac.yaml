@@ -169,7 +169,7 @@ object-templates-raw: |
   {{- $expectedRBAC := `{{hub $expectedRBAC | toJson hub}}` | fromJson }}
   {{- $sweepOn := `{{hub if and $clusterConfig (not $hubErrors) hub}}1{{hub end hub}}` }}
   {{- if eq $sweepOn "1" }}
-    {{- range $obj := ((lookup "rbac.authorization.k8s.io/v1" "ClusterRole" "" "").items | default list) }}
+    {{- range $obj := ((lookup "rbac.authorization.k8s.io/v1" "ClusterRole" "" "" "autoshift.io/eso-cert-auth-rbac").items | default list) }}
       {{- $objLabels := (dig "metadata" "labels" (dict) $obj) }}
       {{- $objName := (dig "metadata" "name" "" $obj) }}
       {{- if and (hasKey $objLabels "autoshift.io/eso-cert-auth-rbac") (eq (index $objLabels "autoshift.io/eso-prune" | default "true") "true") (not (hasKey $expectedRBAC (printf "ClusterRole||%s" $objName))) }}
@@ -181,7 +181,7 @@ object-templates-raw: |
         name: {{ $objName }}
       {{- end }}
     {{- end }}
-    {{- range $obj := ((lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" "").items | default list) }}
+    {{- range $obj := ((lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" "" "autoshift.io/eso-cert-auth-rbac").items | default list) }}
       {{- $objLabels := (dig "metadata" "labels" (dict) $obj) }}
       {{- $objName := (dig "metadata" "name" "" $obj) }}
       {{- if and (hasKey $objLabels "autoshift.io/eso-cert-auth-rbac") (eq (index $objLabels "autoshift.io/eso-prune" | default "true") "true") (not (hasKey $expectedRBAC (printf "ClusterRoleBinding||%s" $objName))) }}
@@ -193,7 +193,7 @@ object-templates-raw: |
         name: {{ $objName }}
       {{- end }}
     {{- end }}
-    {{- range $obj := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "").items | default list) }}
+    {{- range $obj := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "" "autoshift.io/eso-cert-auth-rbac").items | default list) }}
       {{- $objLabels := (dig "metadata" "labels" (dict) $obj) }}
       {{- $objName := (dig "metadata" "name" "" $obj) }}
       {{- $objNs := (dig "metadata" "namespace" "" $obj) }}
@@ -207,7 +207,7 @@ object-templates-raw: |
         namespace: {{ $objNs }}
       {{- end }}
     {{- end }}
-    {{- range $obj := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
+    {{- range $obj := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "" "autoshift.io/eso-cert-auth-rbac").items | default list) }}
       {{- $objLabels := (dig "metadata" "labels" (dict) $obj) }}
       {{- $objName := (dig "metadata" "name" "" $obj) }}
       {{- $objNs := (dig "metadata" "namespace" "" $obj) }}
