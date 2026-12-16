@@ -517,7 +517,7 @@ object-templates-raw: |
           ##### owned cluster is only pending (would wipe all labelled RBAC with an empty $expectRBAC). #####
           ##### On teardown, mode-independent: everything labelled is stale. #####
           {{- if and (or (eq $teardown "1") (and (or (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) (or $eligible (not $pending)))) }}
-            {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
+            {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "" "autoshift.io/secret-reader-rolebinding").items | default list) }}
               {{- $rbLabels := (dig "metadata" "labels" (dict) $rb) }}
               {{- if hasKey $rbLabels "autoshift.io/secret-reader-rolebinding" }}
                 {{- $rbNs := (dig "metadata" "namespace" "" $rb) }}
@@ -532,7 +532,7 @@ object-templates-raw: |
                 {{- end }}
               {{- end }}
             {{- end }}
-            {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "").items | default list) }}
+            {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "" "autoshift.io/secret-reader-role").items | default list) }}
               {{- $roleLabels := (dig "metadata" "labels" (dict) $role) }}
               {{- if hasKey $roleLabels "autoshift.io/secret-reader-role" }}
                 {{- $roleNs := (dig "metadata" "namespace" "" $role) }}
@@ -1110,7 +1110,7 @@ object-templates-raw: |
   ##### owned cluster is only pending (would wipe all labelled RBAC with an empty $expectRBAC). #####
   ##### On teardown, mode-independent: everything labelled is stale. #####
   {{- if and (or (eq $teardown "1") (and (or (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) (or $eligible (not $pending)))) }}
-    {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "").items | default list) }}
+    {{- range $rb := ((lookup "rbac.authorization.k8s.io/v1" "RoleBinding" "" "" "autoshift.io/secret-reader-rolebinding").items | default list) }}
       {{- $rbLabels := (dig "metadata" "labels" (dict) $rb) }}
       {{- if hasKey $rbLabels "autoshift.io/secret-reader-rolebinding" }}
         {{- $rbNs := (dig "metadata" "namespace" "" $rb) }}
@@ -1125,7 +1125,7 @@ object-templates-raw: |
         {{- end }}
       {{- end }}
     {{- end }}
-    {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "").items | default list) }}
+    {{- range $role := ((lookup "rbac.authorization.k8s.io/v1" "Role" "" "" "autoshift.io/secret-reader-role").items | default list) }}
       {{- $roleLabels := (dig "metadata" "labels" (dict) $role) }}
       {{- if hasKey $roleLabels "autoshift.io/secret-reader-role" }}
         {{- $roleNs := (dig "metadata" "namespace" "" $role) }}
