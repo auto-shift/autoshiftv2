@@ -253,7 +253,18 @@ object-templates-raw: |
                   {{- $errors = append $errors (printf "[spoke] external CA bundle ConfigMap %s/%s key %q not found or empty — provide the shared external CA the hub apiserver should trust" $extCANamespace $extCAName $extCAKey) }}
                 {{- end }}
               {{- end }}
+              ##### Never replace a clientCA AutoShift does not own. A foreign bundle that already contains the #####
+              ##### external CA is left as is; any other foreign clientCA is reported as an error. #####
+              {{- $currentClientCA := (dig "spec" "clientCA" "name" "" ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) }}
+              {{- $foreignClientCA := (and (ne $currentClientCA "") (ne $currentClientCA "hub-bootstrap-client-ca")) }}
+              {{- if and $foreignClientCA (not $errors) }}
+                {{- $foreignBundle := (dig "data" "ca-bundle.crt" "" ((lookup "v1" "ConfigMap" "openshift-config" $currentClientCA) | default dict)) }}
+                {{- if not (contains (trim $extBundle) $foreignBundle) }}
+                  {{- $errors = append $errors (printf "[spoke] APIServer cluster spec.clientCA points at ConfigMap openshift-config/%s, which AutoShift does not manage, and its ca-bundle.crt does not contain the external CA. AutoShift will not replace it. Append the external CA to that bundle, or unset spec.clientCA." $currentClientCA) }}
+                {{- end }}
+              {{- end }}
               {{- if not $errors }}
+                {{- if not $foreignClientCA }}
           - complianceType: musthave
             objectDefinition:
               apiVersion: v1
@@ -273,6 +284,7 @@ object-templates-raw: |
               spec:
                 clientCA:
                   name: hub-bootstrap-client-ca
+                {{- end }}
               ##### PER OWNING NAMESPACE: one shared reader Role + ONE RoleBinding whose subjects are every #####
               ##### owned cluster's identity. No Certificate is minted here — the spoke presents its own / its #####
               ##### serving cert; the hub only trusts that identity (CA bundle above) and grants it Secret read. #####
@@ -474,6 +486,8 @@ object-templates-raw: |
           ##### converges regardless of which mode was active. Unsetting clientCA is the documented disruptive #####
           ##### kube-apiserver rollout. #####
           {{- if eq $teardown "1" }}
+            ##### unset clientCA only while it still points at the AutoShift ConfigMap, never a customer's bundle #####
+            {{- if eq (dig "spec" "clientCA" "name" "" ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) "hub-bootstrap-client-ca" }}
           - complianceType: musthave
             objectDefinition:
               apiVersion: config.openshift.io/v1
@@ -483,6 +497,7 @@ object-templates-raw: |
               spec:
                 clientCA:
                   name: ""
+            {{- end }}
           - complianceType: mustnothave
             objectDefinition:
               apiVersion: v1
@@ -834,7 +849,18 @@ object-templates-raw: |
           {{- $errors = append $errors (printf "[spoke] external CA bundle ConfigMap %s/%s key %q not found or empty — provide the shared external CA the hub apiserver should trust" $extCANamespace $extCAName $extCAKey) }}
         {{- end }}
       {{- end }}
+      ##### Never replace a clientCA AutoShift does not own. A foreign bundle that already contains the #####
+      ##### external CA is left as is; any other foreign clientCA is reported as an error. #####
+      {{- $currentClientCA := (dig "spec" "clientCA" "name" "" ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) }}
+      {{- $foreignClientCA := (and (ne $currentClientCA "") (ne $currentClientCA "hub-bootstrap-client-ca")) }}
+      {{- if and $foreignClientCA (not $errors) }}
+        {{- $foreignBundle := (dig "data" "ca-bundle.crt" "" ((lookup "v1" "ConfigMap" "openshift-config" $currentClientCA) | default dict)) }}
+        {{- if not (contains (trim $extBundle) $foreignBundle) }}
+          {{- $errors = append $errors (printf "[spoke] APIServer cluster spec.clientCA points at ConfigMap openshift-config/%s, which AutoShift does not manage, and its ca-bundle.crt does not contain the external CA. AutoShift will not replace it. Append the external CA to that bundle, or unset spec.clientCA." $currentClientCA) }}
+        {{- end }}
+      {{- end }}
       {{- if not $errors }}
+        {{- if not $foreignClientCA }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -854,6 +880,7 @@ object-templates-raw: |
       spec:
         clientCA:
           name: hub-bootstrap-client-ca
+        {{- end }}
       ##### PER OWNING NAMESPACE: one shared reader Role + ONE RoleBinding whose subjects are every #####
       ##### owned cluster's identity. No Certificate is minted here — the spoke presents its own / its #####
       ##### serving cert; the hub only trusts that identity (CA bundle above) and grants it Secret read. #####
@@ -1052,6 +1079,8 @@ object-templates-raw: |
   ##### converges regardless of which mode was active. Unsetting clientCA is the documented disruptive #####
   ##### kube-apiserver rollout. #####
   {{- if eq $teardown "1" }}
+    ##### unset clientCA only while it still points at the AutoShift ConfigMap, never a customer's bundle #####
+    {{- if eq (dig "spec" "clientCA" "name" "" ((lookup "config.openshift.io/v1" "APIServer" "" "cluster") | default dict)) "hub-bootstrap-client-ca" }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: config.openshift.io/v1
@@ -1061,6 +1090,7 @@ object-templates-raw: |
       spec:
         clientCA:
           name: ""
+    {{- end }}
   - complianceType: mustnothave
     objectDefinition:
       apiVersion: v1

@@ -1,4 +1,4 @@
-# Per-managed-cluster hub-minted client certs, one per cluster-install example variant.
+# Per-managed-cluster hub-minted client certs in cert-manager, one per cluster-install example variant.
 #
 # policy-eso-boot-store copies the hub-minted client cert into the spoke with copySecretData,
 # which deliberately has no existence guard: erroring until the hub mints the Secret IS the
@@ -18,7 +18,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: hub-bootstrap-client-lint-cluster-aws
-  namespace: policies-autoshift
+  namespace: cert-manager
 type: kubernetes.io/tls
 data:
   # tls.crt: fake-hub-bootstrap-client-cert-not-real
@@ -32,7 +32,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: hub-bootstrap-client-lint-cluster-baremetal
-  namespace: policies-autoshift
+  namespace: cert-manager
 type: kubernetes.io/tls
 data:
   # tls.crt: fake-hub-bootstrap-client-cert-not-real
@@ -46,7 +46,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: hub-bootstrap-client-lint-cluster-vmware
-  namespace: policies-autoshift
+  namespace: cert-manager
 type: kubernetes.io/tls
 data:
   # tls.crt: fake-hub-bootstrap-client-cert-not-real
@@ -60,7 +60,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: hub-bootstrap-client-lint-cluster-vmware-st
-  namespace: policies-autoshift
+  namespace: cert-manager
 type: kubernetes.io/tls
 data:
   # tls.crt: fake-hub-bootstrap-client-cert-not-real

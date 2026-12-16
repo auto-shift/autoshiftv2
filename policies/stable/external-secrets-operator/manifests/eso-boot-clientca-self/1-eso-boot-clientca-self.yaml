@@ -243,15 +243,26 @@ object-templates-raw: |
                   name: hub-bootstrap-selfsigned
                   kind: ClusterIssuer
                   group: cert-manager.io
+          ##### The CA issuer is a NAMESPACED Issuer in cert-manager: only a Certificate in cert-manager can use #####
+          ##### it, and only cluster-admins can create one there. As a ClusterIssuer, any namespace admin could #####
+          ##### mint a client cert the hub apiserver trusts, including O=system:masters (cluster-admin). #####
           - complianceType: musthave
+            objectDefinition:
+              apiVersion: cert-manager.io/v1
+              kind: Issuer
+              metadata:
+                name: hub-bootstrap-ca-issuer
+                namespace: cert-manager
+              spec:
+                ca:
+                  secretName: hub-bootstrap-ca
+          ##### remove the ClusterIssuer that earlier versions of this policy created #####
+          - complianceType: mustnothave
             objectDefinition:
               apiVersion: cert-manager.io/v1
               kind: ClusterIssuer
               metadata:
                 name: hub-bootstrap-ca-issuer
-              spec:
-                ca:
-                  secretName: hub-bootstrap-ca
             ##### The hub apiserver clientCA wiring (trusting this CA) lives in the dependent companion policy #####
             ##### policy-eso-boot-clientca-self-wire. It must NOT be done here: it reads #####
             ##### this CA's secret via fromSecret, and ACM resolves a template ATOMICALLY — a fromSecret on the #####
@@ -259,8 +270,8 @@ object-templates-raw: |
             ##### that mints the CA Certificate that creates the secret (deadlock). As a separate policy gated #####
             ##### on this one being Compliant, it simply retries until cert-manager has populated the secret. #####
             ##### PER OWNING NAMESPACE: one shared reader Role + ONE RoleBinding whose subjects are every #####
-            ##### owned cluster's client CN. The owning deployment's store policy reads its client Secret AND #####
-            ##### the Secrets it wants from THIS namespace, so the identity + RBAC must land here, not in $policyNamespace. #####
+            ##### owned cluster's client CN. The spoke store reads the Secrets it wants from THIS namespace, so the #####
+            ##### reader RBAC must land here, not in $policyNamespace. #####
             ##### The RoleBinding is mustonlyhave: its subjects are pinned to EXACTLY the current owners, so a #####
             ##### cluster that moves to another tenancy namespace is dropped from this binding (no stale access). #####
             ##### Every tenant-scoped object below carries an autoshift.io/secret-reader-* label; the cleanup #####
@@ -454,9 +465,11 @@ object-templates-raw: |
               {{- end }}
             {{- end }}
             {{- end }}
-            ##### PER CLUSTER: one client cert minted into the cluster's OWN owning namespace (where its owning #####
-            ##### deployment's store policy reads it). Secret name reuses the truncated CN segment, so that store #####
-            ##### derives the identical name. Segment (and so CN) uniqueness is enforced hub-wide above ($seenNames), across namespaces. #####
+            ##### PER CLUSTER: one client cert minted into cert-manager, next to the namespaced CA Issuer it must #####
+            ##### use; never into a tenancy namespace, whose admins could otherwise mint against the trusted CA. #####
+            ##### The owning deployment's store policy copies it from there. Secret name reuses the truncated CN #####
+            ##### segment, so that store derives the identical name. Segment (and so CN) uniqueness is enforced #####
+            ##### hub-wide above ($seenNames). #####
             {{- range $entry := $eligible }}
               {{- $secretName := (printf "%s-%s" "hub-bootstrap-client" (index $entry "seg")) }}
           - complianceType: musthave
@@ -465,7 +478,7 @@ object-templates-raw: |
               kind: Certificate
               metadata:
                 name: {{ $secretName }}
-                namespace: {{ (index $entry "ns") }}
+                namespace: cert-manager
                 labels:
                   autoshift.io/hub-bootstrap-client-cert: hub-bootstrap
               spec:
@@ -501,7 +514,7 @@ object-templates-raw: |
                 {{- end }}
                 issuerRef:
                   name: hub-bootstrap-ca-issuer
-                  kind: ClusterIssuer
+                  kind: Issuer
                   group: cert-manager.io
             {{- end }}
           {{- end }}
@@ -563,7 +576,7 @@ object-templates-raw: |
             {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "certificates.cert-manager.io") }}
               {{- $expectedCerts := dict }}
               {{- range $entry := $eligible }}
-                {{- $_ := set $expectedCerts (printf "%s/%s-%s" (index $entry "ns") "hub-bootstrap-client" (index $entry "seg")) true }}
+                {{- $_ := set $expectedCerts (printf "cert-manager/%s-%s" "hub-bootstrap-client" (index $entry "seg")) true }}
               {{- end }}
               {{- range $cert := ((lookup "cert-manager.io/v1" "Certificate" "" "").items | default list) }}
                 {{- $certLabels := (dig "metadata" "labels" (dict) $cert) }}
@@ -620,6 +633,15 @@ object-templates-raw: |
               kind: ClusterIssuer
               metadata:
                 name: hub-bootstrap-ca-issuer
+            {{- end }}
+            {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "issuers.cert-manager.io") }}
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: cert-manager.io/v1
+              kind: Issuer
+              metadata:
+                name: hub-bootstrap-ca-issuer
+                namespace: cert-manager
             {{- end }}
           - complianceType: mustnothave
             objectDefinition:
@@ -887,15 +909,26 @@ object-templates-raw: |
           name: hub-bootstrap-selfsigned
           kind: ClusterIssuer
           group: cert-manager.io
+  ##### The CA issuer is a NAMESPACED Issuer in cert-manager: only a Certificate in cert-manager can use #####
+  ##### it, and only cluster-admins can create one there. As a ClusterIssuer, any namespace admin could #####
+  ##### mint a client cert the hub apiserver trusts, including O=system:masters (cluster-admin). #####
   - complianceType: musthave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Issuer
+      metadata:
+        name: hub-bootstrap-ca-issuer
+        namespace: cert-manager
+      spec:
+        ca:
+          secretName: hub-bootstrap-ca
+  ##### remove the ClusterIssuer that earlier versions of this policy created #####
+  - complianceType: mustnothave
     objectDefinition:
       apiVersion: cert-manager.io/v1
       kind: ClusterIssuer
       metadata:
         name: hub-bootstrap-ca-issuer
-      spec:
-        ca:
-          secretName: hub-bootstrap-ca
     ##### The hub apiserver clientCA wiring (trusting this CA) lives in the dependent companion policy #####
     ##### policy-eso-boot-clientca-self-wire. It must NOT be done here: it reads #####
     ##### this CA's secret via fromSecret, and ACM resolves a template ATOMICALLY — a fromSecret on the #####
@@ -903,8 +936,8 @@ object-templates-raw: |
     ##### that mints the CA Certificate that creates the secret (deadlock). As a separate policy gated #####
     ##### on this one being Compliant, it simply retries until cert-manager has populated the secret. #####
     ##### PER OWNING NAMESPACE: one shared reader Role + ONE RoleBinding whose subjects are every #####
-    ##### owned cluster's client CN. The owning deployment's store policy reads its client Secret AND #####
-    ##### the Secrets it wants from THIS namespace, so the identity + RBAC must land here, not in $policyNamespace. #####
+    ##### owned cluster's client CN. The spoke store reads the Secrets it wants from THIS namespace, so the #####
+    ##### reader RBAC must land here, not in $policyNamespace. #####
     ##### The RoleBinding is mustonlyhave: its subjects are pinned to EXACTLY the current owners, so a #####
     ##### cluster that moves to another tenancy namespace is dropped from this binding (no stale access). #####
     ##### Every tenant-scoped object below carries an autoshift.io/secret-reader-* label; the cleanup #####
@@ -1090,9 +1123,11 @@ object-templates-raw: |
       {{- end }}
     {{- end }}
     {{- end }}
-    ##### PER CLUSTER: one client cert minted into the cluster's OWN owning namespace (where its owning #####
-    ##### deployment's store policy reads it). Secret name reuses the truncated CN segment, so that store #####
-    ##### derives the identical name. Segment (and so CN) uniqueness is enforced hub-wide above ($seenNames), across namespaces. #####
+    ##### PER CLUSTER: one client cert minted into cert-manager, next to the namespaced CA Issuer it must #####
+    ##### use; never into a tenancy namespace, whose admins could otherwise mint against the trusted CA. #####
+    ##### The owning deployment's store policy copies it from there. Secret name reuses the truncated CN #####
+    ##### segment, so that store derives the identical name. Segment (and so CN) uniqueness is enforced #####
+    ##### hub-wide above ($seenNames). #####
     {{- range $entry := $eligible }}
       {{- $secretName := (printf "%s-%s" "hub-bootstrap-client" (index $entry "seg")) }}
   - complianceType: musthave
@@ -1101,7 +1136,7 @@ object-templates-raw: |
       kind: Certificate
       metadata:
         name: {{ $secretName }}
-        namespace: {{ (index $entry "ns") }}
+        namespace: cert-manager
         labels:
           autoshift.io/hub-bootstrap-client-cert: hub-bootstrap
       spec:
@@ -1137,7 +1172,7 @@ object-templates-raw: |
         {{- end }}
         issuerRef:
           name: hub-bootstrap-ca-issuer
-          kind: ClusterIssuer
+          kind: Issuer
           group: cert-manager.io
     {{- end }}
   {{- end }}
@@ -1199,7 +1234,7 @@ object-templates-raw: |
     {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "certificates.cert-manager.io") }}
       {{- $expectedCerts := dict }}
       {{- range $entry := $eligible }}
-        {{- $_ := set $expectedCerts (printf "%s/%s-%s" (index $entry "ns") "hub-bootstrap-client" (index $entry "seg")) true }}
+        {{- $_ := set $expectedCerts (printf "cert-manager/%s-%s" "hub-bootstrap-client" (index $entry "seg")) true }}
       {{- end }}
       {{- range $cert := ((lookup "cert-manager.io/v1" "Certificate" "" "").items | default list) }}
         {{- $certLabels := (dig "metadata" "labels" (dict) $cert) }}
@@ -1256,6 +1291,15 @@ object-templates-raw: |
       kind: ClusterIssuer
       metadata:
         name: hub-bootstrap-ca-issuer
+    {{- end }}
+    {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "issuers.cert-manager.io") }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: cert-manager.io/v1
+      kind: Issuer
+      metadata:
+        name: hub-bootstrap-ca-issuer
+        namespace: cert-manager
     {{- end }}
   - complianceType: mustnothave
     objectDefinition:

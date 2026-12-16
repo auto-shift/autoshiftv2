@@ -47,8 +47,8 @@ flowchart TB
       direction TB
       A1["ClusterIssuer hub-bootstrap-selfsigned<br/>selfSigned"]:::client
       A2["Certificate hub-bootstrap-ca (isCA)<br/>Secret hub-bootstrap-ca @ cert-manager<br/><b>the bootstrap CA — long-lived root</b>"]:::client
-      A3["ClusterIssuer hub-bootstrap-ca-issuer<br/>ca: hub-bootstrap-ca"]:::client
-      A4["PER managed cluster owned by this deployment<br/>(ManagedCluster label autoshift.io/owning-namespace == policy ns):<br/>Certificate hub-bootstrap-client-&lt;cluster&gt; · CN = certCNPrefix.cluster.baseDomain<br/>+ shared Role hub-bootstrap-reader + per-cluster RoleBinding<br/>CN gets read on Secrets in the policy ns only"]:::client
+      A3["Issuer hub-bootstrap-ca-issuer @ cert-manager<br/>ca: hub-bootstrap-ca"]:::client
+      A4["PER managed cluster owned by this deployment<br/>(ManagedCluster label autoshift.io/owning-namespace == policy ns):<br/>Certificate hub-bootstrap-client-&lt;cluster&gt; @ cert-manager · CN = certCNPrefix.cluster.baseDomain<br/>+ shared Role hub-bootstrap-reader + per-cluster RoleBinding<br/>CN gets read on Secrets in the policy ns only"]:::client
       A1 -->|signs| A2 -->|backs| A3 -->|issues per-cluster client cert| A4
     end
 
@@ -1636,9 +1636,9 @@ keeps each consumer's Secrets owned by the consumer, not funnelled through the b
 This is **separate** from `config.eso.secretStores` above: that feature configures arbitrary
 user-defined stores; this one is an opinionated, fixed-shape bootstrap store.
 
-**Tenancy:** an AutoShift deployment is a tenancy boundary for the client certificate (one
-cert per deployment, minted into that deployment's policy namespace) and for the name-scoped
-`get` Role in that namespace. With the default `sharedNamespace`, the same identity can `get`,
+**Tenancy:** an AutoShift deployment is a tenancy boundary for the name-scoped `get` Role in its
+policy namespace. The client certificates themselves are minted in `cert-manager`, never in a
+deployment namespace, so a cluster keeps its certificate when it moves between deployments. With the default `sharedNamespace`, the same identity can `get`,
 `list`, and `watch` Secrets in `eso-shared`, including Secrets other deployments placed there.
 `eso-shared` is not isolated per deployment. `eso-writeback` is: children do not get `list`
 there, and `get`, `update`, and `patch` are limited to that child's declared names.
@@ -1811,10 +1811,31 @@ on/off in any mode; explicitly-set fields always win.
   client signers stay trusted, so kubelets/admin kubeconfig keep working), and the CA is ~10y, so
   it is effectively a one-time event — adding/removing clusters or deployments only changes per-cluster
   certs/RBAC, not the CA or `clientCA`. In `dryRun` all three parent policies are `inform`.
-- **AutoShift owns `APIServer/cluster spec.clientCA`:** that field references exactly **one**
-  ConfigMap cluster-wide, and this feature claims it (stable name `<storePrefix>-client-ca`, shared
-  idempotently across deployments). If anything else on the hub needs a custom client-CA bundle it
-  must merge into the same ConfigMap — two independent custom `clientCA`s cannot coexist.
+- **AutoShift never replaces a `clientCA` it does not own:** `APIServer/cluster spec.clientCA`
+  references exactly **one** ConfigMap cluster-wide. AutoShift sets it to `<storePrefix>-client-ca`
+  only when it is unset or already points there. When it points at another ConfigMap, AutoShift leaves
+  it alone if that bundle already contains the AutoShift CA, and otherwise the wiring policy fails
+  with a message naming the ConfigMap. Append the CA to that bundle, or unset `spec.clientCA`.
+  Teardown unsets `spec.clientCA` only while it points at the AutoShift ConfigMap.
+- **Only cluster administrators can mint a trusted client certificate:** the CA issuer is a
+  namespaced `Issuer` in `cert-manager`, and every client `Certificate` lives there too. The hub
+  apiserver trusts any certificate this CA signs, including one with `O=system:masters`, so no
+  namespace that a non-administrator controls may hold a `Certificate` that references it. The
+  policy deletes the `ClusterIssuer` `hub-bootstrap-ca-issuer` that earlier versions created.
+  On a hub that ran such a version, list the CertificateRequests it issued
+  (`oc get certificaterequests -A -o json | jq -r '.items[] | select(.spec.issuerRef.name=="hub-bootstrap-ca-issuer") | .metadata.namespace + "/" + .metadata.name'`)
+  and rotate the CA if any is not an expected `hub-bootstrap-client-<cluster>`: delete the Secret
+  `cert-manager/hub-bootstrap-ca`, which reissues the CA, rewires `clientCA` (a kube-apiserver
+  rollout) and reissues every client certificate.
+- **Upgrading from a release that minted through the `ClusterIssuer`:** with versioned clustersets,
+  the hub mint runs under whichever release owns the hub's clusterset, and it mints for every
+  cluster. Move the spokes first and the hub last for no interruption: while the old release still
+  controls the hub, it mints each moved spoke's certificate into the new release's namespace, and the
+  new release copies it from there until the hub moves. Moving the hub first closes the
+  `ClusterIssuer` exposure immediately, but spokes still on the old release then keep only their
+  last copied certificate, which with the default `certDuration` and `certRenewBefore` has at least
+  20 days left: move them within that window. Never move the hub back to a release that predates the
+  namespaced `Issuer`; it recreates the `ClusterIssuer`.
 - **Owning-namespace label is a hard invariant:** the trust policy mints a client cert only for
   `ManagedCluster`s whose `autoshift.io/owning-namespace` label equals this policy namespace. A spoke
   whose `ManagedCluster` is missing that label (or carries a different value) never gets a cert
@@ -1966,7 +1987,7 @@ flowchart TB
     direction TB
     A1["ClusterIssuer hub-bootstrap-selfsigned"]:::mint
     A2["Certificate hub-bootstrap-ca (isCA)<br/>the bootstrap root — long-lived, hub-internal key"]:::mint
-    A3["ClusterIssuer hub-bootstrap-ca-issuer"]:::mint
+    A3["Issuer hub-bootstrap-ca-issuer @ cert-manager"]:::mint
     A4["HUB mints per-cluster Certificate<br/>CN = prefix.cluster.baseDomain · in policy ns"]:::mint
     A5["COPY cert+key → spoke ESO ns (hub-bootstrap-client)"]:::mint
     AW["hub APIServer.spec.clientCA ← hub-minted CA ca.crt"]:::wire
@@ -2049,7 +2070,8 @@ mode's cert-manager objects rather than leaving them to renew (and fight the new
   `<prefix>-client` is deleted — otherwise cert-manager would keep renewing it and **rewriting the
   client secret the new mode's copy enforces**, flapping auth on every renewal. The secret itself
   is kept: it is the copy target the new mode overwrites.
-- **Leaving `selfSigned`** (hub side, `policy-eso-boot-clientca-self`): the two `ClusterIssuer`s,
+- **Leaving `selfSigned`** (hub side, `policy-eso-boot-clientca-self`): the `ClusterIssuer`
+  `hub-bootstrap-selfsigned`, the `Issuer` `hub-bootstrap-ca-issuer`,
   the CA `Certificate` **and its CA `Secret`**, and every per-cluster client `Certificate` (labeled
   `autoshift.io/hub-bootstrap-client-cert`) plus its generated `Secret` are deleted. The clientCA
   ConfigMap and `APIServer.spec.clientCA` are **not** removed — the new mode's wiring policy
@@ -2100,10 +2122,10 @@ Every boot policy then switches from provisioning to removal:
 
 - **spoke** (`boot-store`): the `ClusterSecretStore`, the `<prefix>-client` Secret, the
   `<prefix>-hub-ca` ConfigMap, and (CRD-guarded) the spoke-minted Certificate.
-- **hub mint** (`clientca-self`): the full estate — CA Certificate + Secret, both ClusterIssuers,
+- **hub mint** (`clientca-self`): the full estate — CA Certificate + Secret, the selfSigned ClusterIssuer and the CA Issuer,
   every labeled client Certificate + Secret, and all labeled reader Roles/RoleBindings.
 - **hub wiring** (`clientca-self-wire` + `clientca-ext`, both — idempotent): `APIServer.spec.clientCA`
-  is set back to `""` **before** the `<prefix>-client-ca` ConfigMap is deleted (no dangling
+  is set back to `""` (only while it points at that ConfigMap) **before** the `<prefix>-client-ca` ConfigMap is deleted (no dangling
   reference). The clientCA unset is the same disruptive kube-apiserver rollout as first enablement.
 - **hub capture** (`serving-ca`): the stashed `<prefix>-hub-ca` ConfigMap in the policy namespace.
 
@@ -2128,7 +2150,7 @@ links to the section with the full mechanics:
 | *(same trigger)* | its hub-side credential `ExternalSecret`s — prune is ANDed across declaring stores, so any store wanting retention wins | `policy-eso-hub-secrets` |
 | *(same trigger)* | its cert-auth RBAC (`ClusterRole`/`ClusterRoleBinding`/`Role`/`RoleBinding`) | `policy-eso-cert-auth-rbac` |
 | mode switch **leaving `externalCA`** | the spoke-minted `Certificate` `<prefix>-client` (its Secret is kept — the new mode's copy target) | `policy-eso-boot-store` — [mode switches](#mode-switches-what-gets-cleaned-up-automatically) |
-| mode switch **leaving `selfSigned`** | the hub mint estate: both ClusterIssuers, the CA `Certificate` + `Secret`, every labeled client `Certificate` + generated `Secret` | `policy-eso-boot-clientca-self` |
+| mode switch **leaving `selfSigned`** | the hub mint estate: the selfSigned ClusterIssuer and the CA Issuer, the CA `Certificate` + `Secret`, every labeled client `Certificate` + generated `Secret` | `policy-eso-boot-clientca-self` |
 | a cluster **departs the deployment** (`selfSigned`) | that cluster's client `Certificate` + generated `Secret` | `policy-eso-boot-clientca-self` |
 | an owning namespace has **no clusters left** this evaluation | its labeled reader `Role` + `RoleBinding` (each kind swept independently, so half-deleted pairs converge) | the active mode's clientca policy |
 | `diagnostics.debugRender` switched **off** | that policy's `<configpolicy>-debug-render` preview ConfigMap | every cert boot policy — [diagnostics](#diagnostics-readinessonly-debugrender-per-cluster) |

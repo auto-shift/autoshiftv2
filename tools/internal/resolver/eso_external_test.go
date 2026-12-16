@@ -569,7 +569,7 @@ func TestHubBootstrap_LongClusterNameTruncation(t *testing.T) {
 		}),
 		managedClusterFixture(longName),
 		// hub-minted client secret seeded ONLY under the truncated name
-		tlsSecretFixture(wantSecret, "policies-autoshift", clientSecretData),
+		tlsSecretFixture(wantSecret, "cert-manager", clientSecretData),
 	}, testdata...)
 
 	out := resolveBothAs(t, selected, seed, longName)
