@@ -793,11 +793,11 @@ Same settings as [Master Nodes](#master-nodes), written to `KubeletConfig/worker
 
 Every field is optional. Set only the settings you want the policy to enforce. When `worker-node-config` is `true`, at least one field is required. Clusterset and cluster config deep-merge, so unused keys at the clusterset layer still land on every cluster. The fields match `config.masterNodes`: `maxPods`, `autoSizingReserved`, `systemReserved.memory`, `systemReserved.cpu`, `kubeReserved.memory`, `kubeReserved.cpu`, and `evictionHard.memoryAvailable`.
 
-`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. The policy fails when it is set together with any `systemReserved` or `kubeReserved` value, including values inherited from a clusterset deep-merge.
+`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. The policy fails when `autoSizingReserved` is `true` together with any `systemReserved` or `kubeReserved` value, including values inherited from a clusterset deep-merge. `false` leaves those reservations in place.
 
 #### Migrating from the old `worker-*` labels
 
-The policy reads each of these labels when the matching `config.workerNodes` field is empty: `worker-max-pods`, `worker-system-reserved-memory`, `worker-system-reserved-cpu`, `worker-kube-reserved-memory`, and `worker-kube-reserved-cpu`. Set the config field and remove the label. There is no built-in default when both are unset: set at least one field, or the policy fails with that message.
+A missing `config` key in the rendered-config ConfigMap fails the policy. When that key is present and a `config.workerNodes` field is empty, the policy reads the matching label: `worker-max-pods`, `worker-system-reserved-memory`, `worker-system-reserved-cpu`, `worker-kube-reserved-memory`, or `worker-kube-reserved-cpu`. Set the config field and remove the label. There is no built-in default when both are unset: set at least one field, or the policy fails with that message.
 
 `evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the worker pool while `worker-node-config` is enabled and this field is set. It does not delete a leftover `autoshift-eviction-worker`. Leave the field unset to keep that policy, including `overrides.worker`, as the writer.
 
@@ -860,7 +860,7 @@ Automated node health monitoring and remediation.
 
 | Variable                            | Type              | Default Value             | Notes |
 |-------------------------------------|-------------------|---------------------------|-------|
-| `worker-nodes`                      | int               |                           | Number of worker nodes min if autoscale. If not set worker nodes are not managed, if blank worker nodes will be deleted |
+| `worker-nodes`                      | int               |                           | Number of worker nodes min if autoscale. If not set, worker MachineSets are not managed. A blank value removes the label and stops managing them. It does not delete existing MachineSets, because the AWS and VMware policies set pruneObjectBehavior to None |
 | `worker-nodes-numcpu`               | int               |                           | Number of cpu per worker node |
 | `worker-nodes-memory-mib`           | int               |                           | Memory mib per worker node |
 | `worker-nodes-numcores-per-socket`  | int               |                           | Number of CPU Cores per socket |

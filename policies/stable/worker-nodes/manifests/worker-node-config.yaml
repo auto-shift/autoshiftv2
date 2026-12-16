@@ -1,6 +1,12 @@
+# fromConfigMap fails when the rendered-config ConfigMap is missing. An empty config key fails
+# below, so the worker-* labels are not applied in its place. A present {} is empty configuration:
+# empty workerNodes fields still fall back to those labels.
 object-templates-raw: |
-  {{hub- $raw := fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" hub}}
-  {{hub- $wn := dig "workerNodes" dict ($raw | fromYaml) hub}}
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config") hub}}
+  {{hub- if not $raw hub}}
+  {{ fail "worker-node-config: the rendered-config ConfigMap has no config key, so kubelet settings cannot be read" }}
+  {{hub- end hub}}
+  {{hub- $wn := dig "workerNodes" dict ($raw | fromYaml | default dict) hub}}
   {{hub- $maxPods := (dig "maxPods" "" $wn | default (index .ManagedClusterLabels "autoshift.io/worker-max-pods" | default "")) hub}}
   {{hub- $sysMem := (dig "systemReserved" "memory" "" $wn | default (index .ManagedClusterLabels "autoshift.io/worker-system-reserved-memory" | default "")) hub}}
   {{hub- $sysCpu := (dig "systemReserved" "cpu" "" $wn | default (index .ManagedClusterLabels "autoshift.io/worker-system-reserved-cpu" | default "")) hub}}
