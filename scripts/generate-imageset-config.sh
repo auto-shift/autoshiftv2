@@ -1434,6 +1434,13 @@ extract_operators() {
             source=$(grep -E "^[[:space:]]*$label_name-source:" "$values_file" | head -1 | sed 's/.*:[[:space:]]*//' | tr -d "'" | tr -d '"' | tr -d '\r')
             source_namespace=$(grep -E "^[[:space:]]*$label_name-source-namespace:" "$values_file" | head -1 | sed 's/.*:[[:space:]]*//' | tr -d "'" | tr -d '"' | tr -d '\r')
 
+            # A cluster-scoped Ansible Automation Platform install subscribes to <channel>-cluster-scoped,
+            # so mirror that channel instead of the namespaced one.
+            if [[ "$label_name" == "aap" && -n "$channel" && "$channel" != *-cluster-scoped ]] \
+                && grep -qE "^[[:space:]]*aap-cluster-scoped:[[:space:]]*['\"]?true['\"]?" "$values_file"; then
+                channel="${channel}-cluster-scoped"
+            fi
+
             # A missing field used to drop the operator without a word. The policy's own default would
             # apply on the cluster, but this script cannot read it, so name the gap and fail.
             if [[ -n "$channel" && -n "$source" && -n "$source_namespace" ]]; then
