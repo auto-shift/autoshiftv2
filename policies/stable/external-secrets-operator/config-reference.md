@@ -113,6 +113,7 @@ Runtime overrides under `config.eso.hubBootstrap.externalCertAuthority.*`.
 | `certIssuer.name` | string | `''` | Spoke ClusterIssuer/Issuer the spoke mints its own client cert from. **Required** in `externalCA` mode; user-provided (a precondition), chained to the external CA. |
 | `certIssuer.kind` | string | `ClusterIssuer` | `ClusterIssuer` or `Issuer`. Use a namespaced `Issuer` in `external-secrets-operator`: the hub trusts every client certificate the external CA signs, so a `ClusterIssuer` lets an administrator of any spoke namespace mint a cluster-admin certificate for the hub. |
 | `certIssuer.group` | string | `cert-manager.io` | Issuer API group. |
+| `certIssuer.allowClusterIssuer` | bool | `false` | Acknowledges a `ClusterIssuer` in `externalCA` mode and clears `policy-eso-boot-issuer-advisory`. Set it only when an approval policy already restricts who can request certificates from that ClusterIssuer. |
 | `autoshiftProvisioned` | bool | `true` | `true`: AutoShift provisions cert-manager — the readiness gate requires the cert-manager policy Compliant for this cluster AND introspects the issuer/serving cert. `false`: cert-manager/PKI is out-of-band — the gate only verifies the operator is installed (CSV Succeeded). |
 
 ### `externalSecretsOperator.hubBootstrap.diagnostics`
@@ -380,7 +381,7 @@ key for key. Only the keys below differ from or add to the chart surface:
 | `mode` | string | chart `mode` (`selfSigned`) | Trust mode: `selfSigned` \| `externalCA` \| `externalCAReuseServingCert`. |
 | `teardown` | bool | chart `teardown` (`false`) | Explicit decommission flag — see §1 and README → Decommissioning. |
 | `clientIdentity.*` | — | chart values | Same keys as §1 `clientIdentity` (`certCNPrefix`, `baseDomain`, `useDefaultCertValues`, `certDuration`, `certRenewBefore`, `certUsages`, `privateKeyAlgorithm`, `privateKeySize`), same mode-gated defaults. |
-| `externalCertAuthority.*` | — | chart values | Same keys as §1 `externalCertAuthority` (`caTrustBundle.{namespace,name,key}`, `certIssuer.{name,kind,group}`, `autoshiftProvisioned`). |
+| `externalCertAuthority.*` | — | chart values | Same keys as §1 `externalCertAuthority` (`caTrustBundle.{namespace,name,key}`, `certIssuer.{name,kind,group,allowClusterIssuer}`, `autoshiftProvisioned`). |
 | `diagnostics.readinessOnly` | bool | chart value (`false`) | Per-cluster: active cert boot policies apply nothing. |
 | `diagnostics.debugRender` | bool | chart value (`false`) | Per-cluster: active cert boot policies emit their debug-preview ConfigMap instead of applying. |
 

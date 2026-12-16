@@ -26,6 +26,7 @@ detail — is [responsibilities.md](responsibilities.md#per-file-breakdown).*
 | `policy-eso-boot-clientca-ext` | `policyset-eso-boot-hub` | hubs | External modes: materialize the external CA bundle into the clientCA ConfigMap + reader RBAC (no minting). |
 | `policy-eso-boot-serving-ca` | `policyset-eso-boot-hub` | hubs | Discover the hub apiserver's serving CA and stash it in owning-namespaces and `sharedNamespace` (`eso-shared` by default). |
 | `policy-eso-boot-store` | `policyset-eso-boot-spoke` | hubs + spokes | Copy the client cert + serving CA to the cluster and build the bootstrap `ClusterSecretStore`, plus `<storePrefix>-writeback` when this cluster has `config.eso.pushSecrets` and `writebackNamespace` is set. |
+| `policy-eso-boot-issuer-advisory` | `policyset-eso-boot-spoke` | hubs + spokes | Advisory only: NonCompliant when `externalCA` mode mints the client cert through a `ClusterIssuer`. No policy depends on it. |
 | `policy-eso-cluster-secrets` | `policyset-eso-secret-stores` | all placed clusters | `config.eso.secrets` on the landing cluster. |
 | `policy-eso-cluster-push-secrets` | `policyset-eso-secret-stores` | all placed clusters | `config.eso.pushSecrets` on the landing cluster. Children and site hubs target `hub-bootstrap-writeback`; the global hub targets Vault. |
 

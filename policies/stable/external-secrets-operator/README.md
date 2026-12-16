@@ -1830,7 +1830,13 @@ on/off in any mode; explicitly-set fields always win.
   Make `externalCertAuthority.certIssuer` a namespaced `Issuer` in `external-secrets-operator`, and
   use a CA dedicated to this purpose. With a `ClusterIssuer` chained to that CA, or a
   general-purpose corporate CA, an administrator of any namespace on any spoke can mint a
-  certificate that is cluster-admin on the hub.
+  certificate that is cluster-admin on the hub. `policy-eso-boot-issuer-advisory` reports
+  NonCompliant on every cluster where `certIssuer.kind` is `ClusterIssuer` and that ClusterIssuer
+  exists, and the `eso-boot-issuer-advisory-status` ConfigMap in
+  `open-cluster-management-agent-addon` carries the details. Nothing depends on that policy, so the
+  bootstrap store keeps working. If an approval policy already restricts who can request
+  certificates from the ClusterIssuer, set `certIssuer.allowClusterIssuer: true` to acknowledge the
+  advisory. A future release changes the default `certIssuer.kind` to `Issuer`.
 - **Rotating the bootstrap CA:** the CA `Certificate` uses `rotationPolicy: Never`, so its routine
   renewal keeps the key and existing client certificates keep verifying. To replace the key, delete
   the Secret `cert-manager/hub-bootstrap-ca`. cert-manager reissues the CA with a new key, and the
