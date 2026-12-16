@@ -13,6 +13,10 @@ hubClusterSets:
         kubeReserved:
           memory: '1536Mi'
           cpu: '500m'
+      # Worker kubelet maxPods and reservations stay on the worker-* labels below.
+      # config.workerNodes at this layer is merged onto every member and is read
+      # before those labels, so a default here would replace a per-cluster label
+      # override. Set config.workerNodes on the member when it is migrated.
       # Shared PostgreSQL datastore for SPIRE instead of the per-replica SQLite file. Requires
       # cloudnative-pg: 'true' below. This is the prerequisite for running more than one SPIRE
       # server: replicas share one datastore, and the bundle held there is the union of each
