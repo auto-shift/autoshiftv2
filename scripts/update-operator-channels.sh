@@ -711,6 +711,60 @@ get_channel_head() {
     return 1
 }
 
+# The `below` version of a hold on <label> in versions.yaml, or nothing when the label is not held.
+get_version_hold() {
+    local label="$1"
+    awk -v label="$label" '
+        /^[^[:space:]#]/ { inholds = ($0 ~ /^holds:/); held = 0; next }
+        inholds && /^  - label:/ { v = $0; sub(/^  - label:[[:space:]]*/, "", v); gsub(/["'"'"']/, "", v); held = (v == label); next }
+        inholds && held && /^    below:/ { v = $0; sub(/^    below:[[:space:]]*/, "", v); gsub(/["'"'"']/, "", v); print v; exit }
+    ' "$PROJECT_ROOT/versions.yaml" 2>/dev/null
+}
+
+# Every CSV name in a channel, one per line, from the same catalog layouts get_channel_head reads.
+get_channel_entries() {
+    local catalog_dir="$1" package="$2" channel="$3"
+    local dir="$catalog_dir/configs/$package" f names
+    [[ -d "$dir" ]] || return 1
+    for f in "$dir/$channel.json" "$dir/channels/$channel.json" "$dir/channels.json" \
+             "$dir/channel.json" "$dir/catalog.json"; do
+        [[ -f "$f" ]] || continue
+        names=$(jq -s -r --arg ch "$channel" '
+            [.[] | select(.schema == "olm.channel" and .name == $ch)] | .[0] // empty
+            | (.entries // [])[] | .name' "$f" 2>/dev/null)
+        [[ -n "$names" ]] && { echo "$names"; return 0; }
+    done
+    if [[ -f "$dir/catalog.yaml" ]]; then
+        names=$(awk -v ch="$channel" '
+            /^---$/ { doc=""; next }
+            { doc = doc $0 "\n" }
+            /^schema: olm.channel$/ {
+                if (doc ~ ("\nname: " ch "\n") || doc ~ ("^name: " ch "\n")) { print doc; exit }
+            }' "$dir/catalog.yaml" 2>/dev/null | awk '/^- name: / { print $3 }')
+        [[ -n "$names" ]] && { echo "$names"; return 0; }
+    fi
+    return 1
+}
+
+# The newest CSV in a channel whose version is below a hold. A CSV name carries its version after
+# the last ".v", as in cloudnative-pg.v1.31.2.
+get_newest_below() {
+    local catalog_dir="$1" package="$2" channel="$3" below="$4" name ver best="" best_ver=""
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        ver="${name##*.v}"
+        [[ "$ver" == "$name" ]] && continue
+        # Below the hold: different from it and sorting first.
+        [[ "$ver" == "$below" ]] && continue
+        [[ "$(printf '%s\n%s\n' "$ver" "$below" | sort -V | head -1)" == "$ver" ]] || continue
+        if [[ -z "$best_ver" || "$(printf '%s\n%s\n' "$ver" "$best_ver" | sort -V | tail -1)" == "$ver" ]]; then
+            best="$name"; best_ver="$ver"
+        fi
+    done < <(get_channel_entries "$catalog_dir" "$package" "$channel" || true)
+    [[ -n "$best" ]] && { echo "$best"; return 0; }
+    return 1
+}
+
 # Read the configured <label>-version pin, if any, from the same files get_current_channel scans.
 get_current_version() {
     local label="$1" file cur
@@ -1043,16 +1097,24 @@ main() {
         # contradiction missed 27 of 33 operators, because a bare `stable` channel has no version
         # to contradict and a rolling stable-v1 matches v1.15.1 on its first component.
         # Consumers keep their own values files and are unaffected.
-        local eff_channel="$current_channel" pin head
+        local eff_channel="$current_channel" pin head hold
         [[ "$current_channel" == "-" ]] && eff_channel="$best_channel"
         if is_newer_channel "$current_channel" "$best_channel"; then eff_channel="$best_channel"; fi
         pin=$(get_current_version "$label")
+        hold=$(get_version_hold "$label")
         if [[ -n "$pin" ]]; then
-            head=$(get_channel_head "$catalog_dir" "$package" "$eff_channel" || true)
+            # A held operator moves to the newest CSV below the hold in versions.yaml instead.
+            if [[ -n "$hold" ]]; then
+                head=$(get_newest_below "$catalog_dir" "$package" "$eff_channel" "$hold" || true)
+            else
+                head=$(get_channel_head "$catalog_dir" "$package" "$eff_channel" || true)
+            fi
             if [[ -z "$head" ]]; then
-                printf "  %-33s %-20s %-20s %s\n" "  version pin" "${pin:0:20}" "-" "${YELLOW}head unresolved for ${eff_channel}${NC}"
+                printf "  %-33s %-20s %-20s %s\n" "  version pin" "${pin:0:20}" "-" "${YELLOW}head unresolved for ${eff_channel}${hold:+ below $hold}${NC}"
             elif [[ "$head" != "$pin" ]]; then
-                printf "  %-33s %-20s %-20s %s\n" "  version pin" "${pin:0:20}" "${head:0:20}" "${YELLOW}-> channel head${NC}"
+                local target="channel head"
+                [[ -n "$hold" ]] && target="newest below $hold"
+                printf "  %-33s %-20s %-20s %s\n" "  version pin" "${pin:0:20}" "${head:0:20}" "${YELLOW}-> ${target}${NC}"
                 updates_available=1
                 if ! $CHECK_ONLY; then
                     update_autoshift_version "$label" "$head" || true

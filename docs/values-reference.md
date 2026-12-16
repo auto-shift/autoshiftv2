@@ -1094,7 +1094,7 @@ and optionally provisions its databases through CloudNativePG.
 | `tls.certificate.dnsNames` | list | | Optional. Defaults to the registry route host |
 | `config` | map | | Extra `config.yaml` keys, merged after the preceding fields. Non-sensitive values only |
 | `configSecretRef` | map | | `{name, namespace, key}` of a Secret holding sensitive `config.yaml` keys. AutoShift copies its `extra_ca_cert_*` keys into the config bundle as files, and layers its `clair-config.yaml` over the Clair configuration in every mode. In `managed` mode the CloudNativePG connection wins. See [Clair settings](../policies/stable/quay/README.md#clair-settings) |
-| `dbBackupSchedule` | string | `0 4 * * *` | Cron schedule for database backups |
+| `dbBackupSchedule` | string | `0 4 * * *` | Cron schedule for CloudNativePG base backups. A standard five-field crontab runs at that time; AutoShift adds the leading seconds field that CloudNativePG requires. A six-field value is used as written |
 | `dbBackupRetention` | string | `30d` | Backup retention period |
 | `dbImage` | string | | `quay-db-mode` `managed` only. PostgreSQL image for `quay-db` and `clair-db`. Empty means the CloudNativePG Operator default |
 | `dbPrimaryUpdate` | string | `unsupervised` | `quay-db-mode` `managed` only. `supervised` updates the replicas and waits for a manual switchover of the primary. Needs two or more instances |

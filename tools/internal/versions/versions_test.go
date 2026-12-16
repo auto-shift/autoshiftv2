@@ -6,12 +6,14 @@
 package versions
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/Masterminds/semver/v3"
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,8 +30,16 @@ type pin struct {
 	Locations   []location `yaml:"locations"`
 }
 
+type hold struct {
+	Label  string `yaml:"label"`
+	Below  string `yaml:"below"`
+	Reason string `yaml:"reason"`
+	Issue  string `yaml:"issue"`
+}
+
 type manifest struct {
 	Inputs map[string]string `yaml:"inputs"`
+	Holds  []hold            `yaml:"holds"`
 	Pins   []pin             `yaml:"pins"`
 }
 
@@ -150,5 +160,79 @@ func TestInputsAreReferenced(t *testing.T) {
 			t.Errorf("pin %q derives from %q, which is neither an input nor another pin",
 				p.Name, p.DerivedFrom)
 		}
+	}
+}
+
+// TestVersionHolds fails a values file that would let a held operator reach the held version:
+// one that pins <label>-version at or above the hold, or that subscribes to the operator's channel
+// without pinning a version at all, which lets OLM follow the channel past the hold.
+func TestVersionHolds(t *testing.T) {
+	root := repoRoot(t)
+	m := loadManifest(t, root)
+
+	var files []string
+	valuesDir := filepath.Join(root, "autoshift", "values")
+	err := filepath.WalkDir(valuesDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(path, ".yaml") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", valuesDir, err)
+	}
+
+	for _, h := range m.Holds {
+		t.Run(h.Label, func(t *testing.T) {
+			if h.Reason == "" || h.Issue == "" {
+				t.Errorf("hold %q needs a reason and an issue, so whoever lifts it knows why it exists", h.Label)
+			}
+			below, err := semver.NewVersion(h.Below)
+			if err != nil {
+				t.Fatalf("hold %q: below %q is not a version: %v", h.Label, h.Below, err)
+			}
+			label := regexp.QuoteMeta(h.Label)
+			channelRe := regexp.MustCompile(`(?m)^\s*` + label + `-channel:`)
+			versionRe := regexp.MustCompile(`(?m)^\s*#?\s*` + label + `-version:\s*['"]?([^'"#\s]+)`)
+			pinned := 0
+			for _, f := range files {
+				body, err := os.ReadFile(f)
+				if err != nil {
+					t.Fatalf("read %s: %v", f, err)
+				}
+				rel, _ := filepath.Rel(root, f)
+				versions := versionRe.FindAllStringSubmatch(string(body), -1)
+				if channelRe.Match(body) && len(versions) == 0 {
+					t.Errorf(`%s: sets %s-channel without %s-version.
+	       Unpinned, OLM follows the channel to %s and later. Pin a version below %s (%s).`,
+						rel, h.Label, h.Label, h.Below, h.Below, h.Issue)
+				}
+				for _, v := range versions {
+					pinned++
+					csv := v[1]
+					raw := csv
+					if i := strings.LastIndex(csv, ".v"); i >= 0 {
+						raw = csv[i+2:]
+					}
+					got, err := semver.NewVersion(raw)
+					if err != nil {
+						t.Errorf("%s: %s-version %q carries no version", rel, h.Label, csv)
+						continue
+					}
+					if !got.LessThan(below) {
+						t.Errorf(`%s: %s-version is %s, at or above the hold at %s.
+	       %s
+	       Lift the hold in versions.yaml once %s is resolved.`,
+							rel, h.Label, got, h.Below, strings.TrimSpace(h.Reason), h.Issue)
+					}
+				}
+			}
+			if pinned == 0 {
+				t.Errorf("hold %q matches no %s-version pin in autoshift/values, so it holds nothing", h.Label, h.Label)
+			}
+		})
 	}
 }

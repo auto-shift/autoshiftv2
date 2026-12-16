@@ -14,6 +14,23 @@ object-templates-raw: |
   {{- $bucketPort := (index $obcCMData "BUCKET_PORT" | default "443") }}
   {{- $retention := "{{hub index $jfrogCfg "dbBackupRetention" | default "30d" hub}}" }}
   {{- $schedule := "{{hub index $jfrogCfg "dbBackupSchedule" | default "0 3 * * *" hub}}" }}
+  {{- /* CNPG reads six cron fields, seconds first, so a standard five-field crontab such as
+       "0 2 * * *" would run hourly. A five-field value gains a leading seconds field. */}}
+  {{- $schedule = (regexReplaceAll " +" (trim $schedule) " ") }}
+  {{- if eq (len (splitList " " $schedule)) 5 }}
+  {{- $schedule = (printf "0 %s" $schedule) }}
+  {{- end }}
+  {{- /* CloudNativePG 1.32 removes the in-tree Barman Cloud backup configured below. Fail rather
+       than report Compliant while nothing is archived. */}}
+  {{- $cnpgVersion := "" }}
+  {{- range $csv := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "openshift-operators" "").items }}
+  {{- if hasPrefix "cloudnative-pg.v" $csv.metadata.name }}
+  {{- $cnpgVersion = $csv.spec.version }}
+  {{- end }}
+  {{- end }}
+  {{- if and $cnpgVersion (semverCompare ">=1.32.0-0" $cnpgVersion) }}
+  {{- fail (printf "CloudNativePG %s no longer supports the in-tree Barman Cloud backup this policy configures. Pin cloudnative-pg-version below 1.32 (AutoShift issue 456)" $cnpgVersion) }}
+  {{- end }}
   {{- $caCM := (lookup "v1" "ConfigMap" "jfrog-system" "openshift-service-ca") | default dict }}
   {{- $caCert := (index ($caCM.data | default dict) "service-ca.crt" | default "") }}
   {{- if and (not (empty $accessKey)) (not (empty $bucketName)) }}
@@ -51,7 +68,7 @@ object-templates-raw: |
         namespace: jfrog-system
       spec:
         backup:
-          retentionPolicy: {{ $retention }}
+          retentionPolicy: '{{ $retention }}'
           barmanObjectStore:
             destinationPath: s3://{{ $bucketName }}/
             endpointURL: https://{{ $bucketHost }}:{{ $bucketPort }}
@@ -78,7 +95,7 @@ object-templates-raw: |
         name: artifactory-db-scheduled-backup
         namespace: jfrog-system
       spec:
-        schedule: {{ $schedule }}
+        schedule: '{{ $schedule }}'
         backupOwnerReference: cluster
         cluster:
           name: artifactory-db

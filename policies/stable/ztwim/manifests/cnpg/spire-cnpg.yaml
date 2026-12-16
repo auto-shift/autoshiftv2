@@ -23,8 +23,9 @@
 #   BACKUP. The SPIRE datastore holds the trust domain's root CA and every registration entry, and
 #   with SQLite on a PersistentVolumeClaim there is no backup path at all. Losing that volume
 #   invalidates every identity in the domain, and because persistence is immutable, an operator
-#   cannot even resize it without destroying the CA. CNPG gives scheduled backup and point-in-time
-#   recovery for the one piece of state that cannot be reconstructed.
+#   cannot even resize it without destroying the CA. CNPG supports scheduled backup and point-in-time
+#   recovery for the one piece of state that cannot be reconstructed, but this policy configures
+#   neither: back spire-db up yourself.
 #
 #   HIGH AVAILABILITY. SPIRE scales horizontally by running several servers against ONE shared
 #   datastore. The servers are not meant to share signing keys: each mints its own CA, and the

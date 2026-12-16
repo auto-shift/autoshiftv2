@@ -150,7 +150,7 @@ hubClusterSets:
   hub:
     config:
       gitlab:
-        dbBackupSchedule: '0 2 * * *'              # Cron schedule for CNPG base backups
+        dbBackupSchedule: '0 2 * * *'              # Standard five-field cron for CNPG base backups
         dbBackupRetention: '30d'                   # Backup retention period
         dbImage: ''                                # PostgreSQL image; empty = CloudNativePG Operator default
         dbPoolerImage: ''                          # PgBouncer image for both Poolers; empty = Operator default
