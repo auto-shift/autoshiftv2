@@ -4,22 +4,9 @@
 #
 # Two QuayRegistry instances exercise both branches: one top-level, which the enforce policy
 # deletes, and one owned by a kind of the same operator, which only the inform barrier waits for.
-apiVersion: apiextensions.k8s.io/v1
-kind: CustomResourceDefinition
-metadata:
-  name: quayregistries.quay.redhat.com
-  labels:
-    operators.coreos.com/quay-operator.quay-operator: ''
-spec:
-  group: quay.redhat.com
-  names:
-    kind: QuayRegistry
-    plural: quayregistries
-  scope: Namespaced
-  versions:
-    - name: v1
-      served: true
-      storage: true
+#
+# The QuayRegistry CRD itself, with the OLM label the teardown lists by, is in quay-crd.yaml. The
+# fake cluster loads every stub, so a second copy here fails with "already exists".
 ---
 apiVersion: operators.coreos.com/v1alpha1
 kind: Subscription
