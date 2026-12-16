@@ -89,6 +89,11 @@ object-templates-raw: |
               compression: gzip
             data:
               compression: gzip
+  {{- /* CloudNativePG fails an immediate backup that it sees before the Cluster's backup section, and
+       the database then has no base backup until the next scheduled run. Create the ScheduledBackup
+       once the live Cluster carries the section; the lookup re-evaluates the policy when it does. */}}
+  {{- $liveCluster := (lookup "postgresql.cnpg.io/v1" "Cluster" "quay-enterprise" $db) | default dict }}
+  {{- if (dig "spec" "backup" "barmanObjectStore" "destinationPath" "" $liveCluster) }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: postgresql.cnpg.io/v1
@@ -104,5 +109,6 @@ object-templates-raw: |
         method: barmanObjectStore
         target: prefer-standby
         immediate: true
+  {{- end }}
   {{- end }}
   {{- end }}

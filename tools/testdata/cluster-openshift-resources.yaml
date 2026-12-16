@@ -543,6 +543,30 @@ metadata:
 spec:
   instances: 1
 ---
+# Database Clusters that already carry their backup section, so the backup policies render the
+# ScheduledBackup they create only once the live Cluster has it.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: gitlab-db
+  namespace: gitlab-system
+spec:
+  instances: 1
+  backup:
+    barmanObjectStore:
+      destinationPath: s3://gitlab-db-backup-fake-0001/
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: artifactory-db
+  namespace: jfrog-system
+spec:
+  instances: 1
+  backup:
+    barmanObjectStore:
+      destinationPath: s3://artifactory-db-backup-fake-0001/
+---
 # LokiStack — registers logging.openshift.io/v1 LokiStack
 apiVersion: logging.openshift.io/v1
 kind: LokiStack
