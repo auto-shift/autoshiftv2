@@ -265,19 +265,19 @@ func TestPinsInOneFileValidatedOnTheirOwnChannels(t *testing.T) {
 	}
 }
 
-// With aap-cluster-scoped: 'true', the Operator subscribes to <aap-channel>-cluster-scoped. That
-// channel is the one mirrored, and the pin, which only that channel carries, is validated on it.
-func TestAAPClusterScopedMirrorsAndPinsTheClusterScopedChannel(t *testing.T) {
-	log, set, err := generate(t, nil, "cluster-aap-cluster-scoped.yaml")
+// One values file alone whose entries subscribe to different channels of one package: each entry's
+// channel is mirrored and its pin validated there, not only the first channel the file names.
+func TestOneFileMirrorsEachEntrysChannel(t *testing.T) {
+	log, set, err := generate(t, nil, "cluster-two-channel-pins.yaml")
 	if err != nil {
 		t.Fatalf("generation failed: %v\n%s", err, log)
 	}
 	got := channels(t, set)
-	if _, ok := got["ansible-automation-platform-operator/stable-2.6-cluster-scoped"]; !ok {
-		t.Errorf("stable-2.6-cluster-scoped is not mirrored; got %v", got)
+	if c := got["quay-operator/stable-3.17"]; c.MinVersion != "3.17.2" {
+		t.Errorf("quay-operator/stable-3.17 minVersion = %q, want 3.17.2", c.MinVersion)
 	}
-	if _, ok := got["ansible-automation-platform-operator/stable-2.6"]; ok {
-		t.Errorf("the namespaced stable-2.6 channel is mirrored for a cluster-scoped install")
+	if c := got["quay-operator/stable-3.18"]; c.MinVersion != "3.18.1" {
+		t.Errorf("quay-operator/stable-3.18 minVersion = %q, want 3.18.1 (the second entry's channel and pin)", c.MinVersion)
 	}
 }
 

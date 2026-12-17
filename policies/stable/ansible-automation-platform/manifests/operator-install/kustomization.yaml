@@ -11,6 +11,9 @@ helmCharts:
       namespace: ansible-automation-platform
       targetNamespaces:
         - ansible-automation-platform
+      # aap-cluster-scoped: 'true' drops targetNamespaces, so the Operator watches every namespace.
+      # A cluster-scoped install also names a cluster-scoped channel in aap-channel.
+      clusterScopedLabel: autoshift.io/aap-cluster-scoped
       remediation: ${REMEDIATION}
       subscription:
         name: '{{hub index .ManagedClusterLabels "autoshift.io/aap-subscription-name" | default "ansible-automation-platform-operator" hub}}'

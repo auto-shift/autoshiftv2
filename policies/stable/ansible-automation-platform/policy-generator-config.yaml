@@ -33,12 +33,6 @@ policies:
   - name: policy-aap-operator-install
     manifests:
       - path: manifests/operator-install
-  # Cluster-scoped Operator install, placed instead of the namespaced one by aap-cluster-scoped.
-  - name: policy-aap-cluster-scoped-install
-    placement:
-      placementPath: placement-cluster-scoped-install.yaml
-    manifests:
-      - path: manifests/operator-install-cluster-scoped
   # Readiness for either install mode: the AnsibleAutomationPlatform CRD is established. Everything that
   # needs the Operator waits on this, not on an install policy that may not be placed.
   - name: policy-aap-operator-ready

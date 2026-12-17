@@ -13,17 +13,27 @@ Labels in your clusterset values file (for example, `autoshift/values/clusterset
 ## Install mode
 
 By default the Operator is installed namespaced: its OperatorGroup targets
-`ansible-automation-platform`, and `policy-aap-operator-install` uses the channel in `aap-channel`.
+`ansible-automation-platform`.
 
-With `aap-cluster-scoped: 'true'`, `policy-aap-cluster-scoped-install` is placed instead. Its
-OperatorGroup has no target namespaces, so the Operator watches every namespace, and it uses the
-cluster-scoped variant of `aap-channel`: `stable-2.7` becomes `stable-2.7-cluster-scoped`, and a
-channel that already ends in `-cluster-scoped` is used as it is. Platforms that create
-`AnsibleAutomationPlatform` resources in their own namespaces, such as OSAC, need this mode. Choose the
-mode before the first install: the policies do not move a running Operator from one mode to the other.
+A cluster-scoped install sets two labels:
+
+```yaml
+aap-cluster-scoped: 'true'
+aap-channel: stable-2.7-cluster-scoped
+```
+
+`aap-cluster-scoped: 'true'` drops the OperatorGroup's target namespaces, so the Operator watches
+every namespace. The channel is not derived from it: name the cluster-scoped channel in
+`aap-channel`, which is also the channel the image set configuration mirrors. A namespaced channel
+with `aap-cluster-scoped: 'true'` fails to install, and Operator Lifecycle Manager reports the
+OperatorGroup as unsupported. Platforms that create `AnsibleAutomationPlatform` resources in their own
+namespaces, such as OSAC, need this mode. Choose the mode before the first install.
+
+The switch is the generic `clusterScopedLabel` setting of `components/operator-install`, so any
+operator install can offer the same label.
 
 Everything that needs the Operator waits on `policy-aap-operator-ready`, an inform policy that reports
-the `AnsibleAutomationPlatform` resource type as established, so it works with either install.
+the `AnsibleAutomationPlatform` resource type as established.
 
 ## Operator only
 
