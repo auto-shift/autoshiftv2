@@ -112,6 +112,8 @@ policies:
       placementPath: placement-backup.yaml
     manifests:
       - path: manifests/backup
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   # 8) CNPG PgBouncer poolers (rw + ro). Shares the CNPG placement predicate.
   - name: policy-cnpg-gitlab-pooler
     dependencies:

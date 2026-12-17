@@ -16,7 +16,7 @@ object-templates-raw: |
   {{- $schedule := "{{hub index $gitlabCfg "dbBackupSchedule" | default "0 2 * * *" hub}}" }}
   {{- /* CNPG reads six cron fields, seconds first, so a standard five-field crontab such as
        "0 2 * * *" would run hourly. A five-field value gains a leading seconds field. */}}
-  {{- $schedule = (regexReplaceAll " +" (trim $schedule) " ") }}
+  {{- $schedule = (regexReplaceAll "[[:space:]]+" (trim $schedule) " ") }}
   {{- if eq (len (splitList " " $schedule)) 5 }}
   {{- $schedule = (printf "0 %s" $schedule) }}
   {{- end }}

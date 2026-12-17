@@ -144,6 +144,8 @@ policies:
       placementPath: placement-backup.yaml
     manifests:
       - path: manifests/backup
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   # ---- Teardown. Runs only when autoshift.io/quay reads 'uninstall' or 'uninstall-operands' ----
   # Operands first, while the operator is alive to clear their finalizers, then the operator.
   # Deleting a QuayRegistry deletes the registry it runs, including its database.
