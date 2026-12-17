@@ -40,3 +40,35 @@ policies:
   - name: policy-{{POLICY_COMPONENT}}-operator-install
     manifests:
       - path: manifests/operator-install
+  # ---- Teardown. Runs only when autoshift.io/{{LABEL_PREFIX}} reads 'uninstall' or 'uninstall-operands' ----
+  # Operands first, while the operator is alive to clear their finalizers, then the operator.
+  - name: policy-{{POLICY_COMPONENT}}-remove-operands
+    placement:
+      placementPath: placement-remove-operands.yaml
+    manifests:
+      - path: manifests/remove-operands
+    customMessage:
+      compliant: >-
+        Every top-level {{COMPONENT_NAME}} operand has been deleted, or none exist. This reports the
+        delete calls, not completion: policy-{{POLICY_COMPONENT}}-operands-gone says when they are gone.
+  # The barrier. enforce mustnothave reports Compliant once the delete call returns, so an inform
+  # copy that issues no call is what truthfully says the operands are gone.
+  - name: policy-{{POLICY_COMPONENT}}-operands-gone
+    remediationAction: inform
+    placement:
+      placementPath: placement-operands-gone.yaml
+    manifests:
+      - path: manifests/operands-gone
+    customMessage:
+      compliant: >-
+        No {{COMPONENT_NAME}} operand remains on this cluster.
+      noncompliant: >-
+        {{COMPONENT_NAME}} operands are still present, most often Terminating while the operator
+        clears their finalizers. The operator is not removed until this is Compliant.
+  - name: policy-{{POLICY_COMPONENT}}-remove-operator
+    dependencies:
+      - name: policy-{{POLICY_COMPONENT}}-operands-gone
+    placement:
+      placementPath: placement-remove-operator.yaml
+    manifests:
+      - path: manifests/remove-operator

@@ -260,7 +260,7 @@ Collects all errors and reports them together.
 {{- $validCiKeys := list "createCluster" "platform" "baseDomain" "openshiftVersion" "cpuArch" "clusterImageSet" "openshiftChannel" "controlPlaneAgents" "workerAgents" "apiVip" "ingressVip" "mastersSchedulable" "cpuPartitioning" "fips" "installAttemptsLimit" "pullSecretRef" "bmcCredentialRef" "bmcEndpoint" "secretSourceNamespace" "sshPublicKey" "sshPublicKeyRef" "ntpSources" "klusterletAddons" "diskPartitions" }}
 {{- $validHostKeys := list "role" "bmcIP" "bmcPrefix" "bmcEndpoint" "bmcCredentialRef" "bootMACAddress" "primaryMac" "rootDeviceHints" "interfaces" "networking" }}
 {{- $validNetworkingKeys := list "clusterNetwork" "machineNetwork" "serviceNetwork" "interfaces" "routes" "dns" "ovsBridges" "ovnMappings" "nodeSelector" }}
-{{- $validInterfaceKeys := list "type" "name" "state" "mode" "mtu" "mac" "miimon" "ports" "ipv4" "ipv6" "id" "base" "ethtool" "stp" "mcastSnooping" "options" }}
+{{- $validInterfaceKeys := list "type" "name" "state" "mode" "mtu" "mac" "miimon" "ports" "ipv4" "ipv6" "id" "base" "ethtool" "stp" "mcastSnooping" "options" "promiscuous" }}
 {{- $validRouteKeys := list "destination" "gateway" "interface" "metric" "tableId" }}
 {{- $validSshRefKeys := list "name" "key" "namespace" }}
 {{- $validAwsKeys := list "region" "credentialRef" "sshPrivateKeyRef" "sshPublicKey" "sshKeyRef" "fips" "networkType" "zones" "controlPlane" "workers" }}
@@ -692,7 +692,7 @@ Collects all errors and reports them together.
     {{/* Valid modes */}}
     {{- $validIpv4 := list "disabled" "dhcp" "static" }}
     {{- $validIpv6 := list "disabled" "dhcp" "autoconf" "static" }}
-    {{- $validTypes := list "bond" "vlan" "ethernet" "linux-bridge" }}
+    {{- $validTypes := list "bond" "vlan" "ethernet" "linux-bridge" "mac-vlan" }}
 
     {{/* Build map of interface names for VLAN base validation */}}
     {{- $ifaceNames := dict }}
@@ -743,9 +743,9 @@ Collects all errors and reports them together.
     {{/* Validate each interface */}}
     {{- range $ifaceId, $iface := $netInterfaces }}
       {{- if not $iface.type }}
-        {{- $errors = append $errors (printf "%s interface %s: type is required (bond, vlan, ethernet, linux-bridge)" $path $ifaceId) }}
+        {{- $errors = append $errors (printf "%s interface %s: type is required (bond, vlan, ethernet, linux-bridge, mac-vlan)" $path $ifaceId) }}
       {{- else if not (has (toString $iface.type) $validTypes) }}
-        {{- $errors = append $errors (printf "%s interface %s: type must be one of: bond, vlan, ethernet, linux-bridge (got: %s)" $path $ifaceId $iface.type) }}
+        {{- $errors = append $errors (printf "%s interface %s: type must be one of: bond, vlan, ethernet, linux-bridge, mac-vlan (got: %s)" $path $ifaceId $iface.type) }}
       {{- end }}
       {{- if not $iface.name }}
         {{- $errors = append $errors (printf "%s interface %s: name is required" $path $ifaceId) }}
@@ -782,6 +782,13 @@ Collects all errors and reports them together.
           {{- $errors = append $errors (printf "%s interface %s: base is required for vlan type" $path $ifaceId) }}
         {{- else if not (hasKey $ifaceNames (toString $iface.base)) }}
           {{- $errors = append $errors (printf "%s interface %s: base '%s' does not match any interface name in the topology" $path $ifaceId $iface.base) }}
+        {{- end }}
+      {{- end }}
+
+      {{/* MAC VLAN-specific validation */}}
+      {{- if eq (toString ($iface.type | default "")) "mac-vlan" }}
+        {{- if not $iface.base }}
+          {{- $errors = append $errors (printf "%s interface %s: base is required for mac-vlan type" $path $ifaceId) }}
         {{- end }}
       {{- end }}
 

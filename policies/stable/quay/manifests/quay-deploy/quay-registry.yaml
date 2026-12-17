@@ -192,6 +192,16 @@ object-templates-raw: |
        does not happen while every policy still reports Compliant. Verified on a live cluster.
        mustonlyhave replaces the list wholesale. Every field the Operator autofills into spec (it
        autofills exactly this component list) must therefore be emitted here. */}}
+  {{/* Quay 5.0 adds the cache component and autofills it, so it must be emitted too, but only where
+       the installed CRD accepts it: the 3.18 CRD rejects the kind, and a cluster runs that CRD until
+       its Operator upgrades. Unset, cache follows redis, as the Operator sets it on upgrade. */}}
+  {{- $qrCrd := (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "quayregistries.quay.redhat.com") }}
+  {{- $cacheAccepted := false }}
+  {{- range $v := (dig "spec" "versions" (list) $qrCrd) }}
+  {{- if has "cache" (dig "schema" "openAPIV3Schema" "properties" "spec" "properties" "components" "items" "properties" "kind" "enum" (list) $v) }}
+  {{- $cacheAccepted = true }}
+  {{- end }}
+  {{- end }}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: quay.redhat.com/v1
@@ -235,5 +245,16 @@ object-templates-raw: |
           {{- if $tlsSecretReady }}
             secretRef:
               name: {{ $tlsSecretName }}
+          {{- end }}
+        {{hub- $cacheManaged := true hub}}
+        {{hub- if hasKey $components "redis" hub}}
+        {{hub- $cacheManaged = index $components "redis" hub}}
+        {{hub- end hub}}
+        {{hub- if hasKey $components "cache" hub}}
+        {{hub- $cacheManaged = index $components "cache" hub}}
+        {{hub- end hub}}
+          {{- if $cacheAccepted }}
+          - kind: cache
+            managed: {{hub $cacheManaged hub}}
           {{- end }}
   {{- end }}

@@ -1,0 +1,10 @@
+# Registers the StorageCluster kind for the Multus guard in the StorageCluster template, which
+# looks up openshift-storage/ocs-storagecluster and fails if it exists without Multus. Named so it
+# does not match: the scenarios model a fresh install, where the StorageCluster does not exist yet.
+# A scenario can add ocs-storagecluster through its cluster/ directory.
+apiVersion: ocs.openshift.io/v1
+kind: StorageCluster
+metadata:
+  name: kind-registration-stub
+  namespace: openshift-storage
+spec: {}

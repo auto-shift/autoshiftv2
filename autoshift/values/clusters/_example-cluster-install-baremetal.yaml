@@ -137,6 +137,16 @@ clusters:
               group-forward-mask: 0
             ports:
               - eno3
+          # A mac-vlan is a day-2 node shim, such as the ODF Multus public network shim: siteconfig
+          # leaves it out of the install-time NMStateConfig and the nmstate policy creates it.
+          node-shim:
+            type: mac-vlan
+            name: odf-pub-shim
+            base: bond0                  # parent interface (required)
+            mode: bridge                 # default: bridge
+            promiscuous: true            # default: true
+            ipv4: disabled
+            ipv6: disabled
 
         # Static routes — map keyed by user-chosen ID
         routes:

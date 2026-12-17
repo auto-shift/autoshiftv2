@@ -1,0 +1,16 @@
+# worker-node-config owns evictionHard on the worker pool when memoryAvailable is set.
+# policy-kubelet-eviction must stop asserting autoshift-eviction-worker (no automatic delete)
+# and must keep asserting master, because master-nodes stays off.
+clusters:
+  wn-evict-owner:
+    labels:
+      # The synthetic cluster turns master-nodes on. Turn it off so this scenario
+      # proves the worker hand-off leaves the master pool on policy-kubelet-eviction.
+      master-nodes: 'false'
+      worker-node-config: 'true'
+      manual-remediations: 'true'
+      manual-remediations-kubelet-eviction: 'true'
+    config:
+      workerNodes:
+        evictionHard:
+          memoryAvailable: '500Mi'
