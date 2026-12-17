@@ -1,0 +1,36 @@
+# ODF on Multus with an ipvlan public network and a cluster network given as a raw CNI config map.
+# Guards the ipvlan branch (mode defaults to l2, mtu is copied) and the raw config branch, which
+# replaces the structured keys: the master and ipam _example.yaml merges into the cluster entry
+# must not reach its NAD.
+#
+# _example.yaml declares config.odf.networks and config merges map by map, so keys it sets that
+# this deployment does not want are set to null or replaced.
+clusters:
+  odf-multus-ipvlan:
+    labels:
+      odf: 'true'
+      odf-multi-cloud-gateway: 'standard'
+      odf-multus: 'true'
+    config:
+      odf:
+        networks:
+          public:
+            type: 'ipvlan'
+            master: 'eno8403'
+            mode: null
+            mtu: 9000
+            ipam:
+              range: '10.10.40.0/24'
+              exclude:
+                - '10.10.40.0/26'
+              routes:
+                - dst: '10.10.40.0/26'
+          cluster:
+            config:
+              cniVersion: '0.4.0'
+              type: macvlan
+              master: ens9
+              mode: private
+              ipam:
+                type: whereabouts
+                range: '10.10.41.0/24'

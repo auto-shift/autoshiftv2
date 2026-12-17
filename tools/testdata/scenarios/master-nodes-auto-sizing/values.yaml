@@ -1,0 +1,23 @@
+# autoSizingReserved on spec, without systemReserved/kubeReserved. Clears the clusterset
+# reserved values and the deprecated reserved labels that deep-merge / label fallback would
+# otherwise combine (MCO rejects that pair with autoSizingReserved).
+clusters:
+  master-auto-sizing:
+    labels:
+      master-nodes: 'true'
+      master-system-reserved-memory: ''
+      master-system-reserved-cpu: ''
+      master-kube-reserved-memory: ''
+      master-kube-reserved-cpu: ''
+    config:
+      masterNodes:
+        maxPods: 500
+        autoSizingReserved: true
+        systemReserved:
+          memory: ''
+          cpu: ''
+        kubeReserved:
+          memory: ''
+          cpu: ''
+        evictionHard:
+          memoryAvailable: ''

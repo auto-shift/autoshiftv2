@@ -36,7 +36,7 @@ hubClusterSets:
         postgresRetention: 18m
     labels:
       global-hub: 'true'
-      global-hub-channel: release-1.8
+      global-hub-channel: release-5.0
 ```
 
 Then import each managed hub by setting `global-hub-deploy-mode` on its own clusterset:
@@ -77,7 +77,7 @@ explicitly, on the global hub:
 oc label managedcluster <hub> global-hub.open-cluster-management.io/deploy-mode-
 ```
 
-Red Hat does not document a detach procedure for global hub 1.8. Check that the global hub agent
+Red Hat does not document a detach procedure for global hub. Check that the global hub agent
 add-on is removed from the hub afterwards, with
 `oc get managedclusteraddon -n <hub> | grep global-hub`.
 
@@ -104,7 +104,7 @@ rather than creating the instance from defaults. So does a boolean setting that 
 |---|---|---|
 | `global-hub` | `false` | Install global hub on this hub |
 | `global-hub-subscription-name` | `multicluster-global-hub-operator-rh` | Operator package |
-| `global-hub-channel` | `release-1.8` | Operator channel |
+| `global-hub-channel` | `release-5.0` | Operator channel |
 | `global-hub-source`, `global-hub-source-namespace` | `redhat-operators`, `openshift-marketplace` | Catalog source |
 | `global-hub-version` | Unset | Pin a CSV, which sets manual approval |
 | `global-hub-deploy-mode` | Unset | On a managed hub clusterset: `default` imports it |
@@ -147,5 +147,5 @@ limit to at least 512M.
 ## Resources
 
 - [Hub of hubs](../../../docs/hub-of-hubs.md)
-- [Red Hat: multicluster global hub](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.17/html/multicluster_global_hub/index)
+- [Red Hat: multicluster global hub](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html/multicluster_global_hub/index)
 - [Developer guide](../../../docs/developer-guide.md)

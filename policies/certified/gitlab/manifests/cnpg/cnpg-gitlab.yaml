@@ -1,6 +1,8 @@
-# No imageName by default, so the Operator runs its built-in PostgreSQL image and records it in the
-# Cluster at creation: an Operator upgrade does not move an existing database. config.gitlab.dbImage
-# names another image; change it in a maintenance window. A minor change rolls the replicas, then the
+# A new gitlab-db needs config.gitlab.dbImage. GitLab supports PostgreSQL 17 and 18, and the
+# Operator's built-in image is PostgreSQL 19 from CloudNativePG 1.31; the Operator exposes that default
+# nowhere a policy can read, so the policy fails rather than create the database on it. An existing
+# Cluster keeps the image recorded at its creation, so an Operator upgrade does not move it.
+# config.gitlab.dbImage names another image; change it in a maintenance window. A minor change rolls the replicas, then the
 # primary; a higher major is an offline in-place upgrade, and a lower one is rejected. Removing the key
 # leaves the last image in place (musthave never removes a field).
 #
@@ -23,6 +25,10 @@ object-templates-raw: |
         instances: '{{hub index .ManagedClusterLabels "autoshift.io/gitlab-db-instances" | default "2" | toInt hub}}'
         {{hub- if $dbImage hub}}
         imageName: '{{hub $dbImage hub}}'
+        {{hub- else hub}}
+        {{- if not (lookup "postgresql.cnpg.io/v1" "Cluster" "gitlab-system" "gitlab-db") }}
+        {{- fail "config.gitlab.dbImage is required for a new gitlab-db: GitLab supports PostgreSQL 17 and 18, and CloudNativePG 1.31 and later create PostgreSQL 19 by default. Set it, for example to ghcr.io/cloudnative-pg/postgresql:18-system-trixie" }}
+        {{- end }}
         {{hub- end hub}}
         primaryUpdateStrategy: '{{hub $dbPrimaryUpdate hub}}'
         postgresql:

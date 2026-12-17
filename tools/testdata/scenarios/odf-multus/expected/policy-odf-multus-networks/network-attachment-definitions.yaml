@@ -1,0 +1,37 @@
+# One NAD per network, in openshift-storage. spec.config is the CNI JSON, compared by key: macvlan in
+# bridge mode on the storage NIC, whereabouts filled in as the IPAM type, and the public network's
+# route to the node shims, which ODF requires. The cluster network keeps its own name and no route.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: public-net
+  namespace: openshift-storage
+spec:
+  config:
+    cniVersion: 0.3.1
+    type: macvlan
+    master: ens3f0
+    mode: bridge
+    mtu: 9000
+    ipam:
+      type: whereabouts
+      range: 10.10.30.0/24
+      exclude:
+        - 10.10.30.0/26
+      routes:
+        - dst: 10.10.30.0/26
+---
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: ceph-cluster
+  namespace: openshift-storage
+spec:
+  config:
+    type: macvlan
+    master: ens3f0
+    mode: bridge
+    ipam:
+      type: whereabouts
+      range: 10.10.31.0/24
+      routes: null
