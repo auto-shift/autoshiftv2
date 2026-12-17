@@ -687,9 +687,10 @@ object-templates-raw: |
       {{- end }}
       {{- range $ifaceId, $topoIface := $netInterfaces }}
         {{- $ifaceType := (index $topoIface "type" | default "ethernet") }}
-        {{- /* linux-bridge interfaces are day-2 VM networks, created by the nmstate policy with their
-              bridge settings; the install-time network only needs host connectivity. */}}
-        {{- if ne $ifaceType "linux-bridge" }}
+        {{- /* linux-bridge and mac-vlan interfaces are day-2 interfaces created by the nmstate policy: VM
+              network bridges, and node shims such as the ODF Multus public network shim. The
+              install-time network only needs host connectivity. */}}
+        {{- if not (has $ifaceType (list "linux-bridge" "mac-vlan")) }}
         {{- $ifaceName := (index $topoIface "name" | default "") }}
         {{- $ifaceState := (index $topoIface "state" | default "up") }}
         {{- $ifaceMtu := (index $topoIface "mtu" | default "") }}

@@ -154,7 +154,7 @@ oc get scrapeconfig platform-metrics-kubevirt -n open-cluster-management-observa
 
 Raw per virtual machine metrics scale with virtual machine count multiplied by disks and network
 interfaces, so prefer a recording rule for anything per virtual machine. Red Hat Advanced Cluster
-Management 2.17 also ships RightSizingRecommendation guides, including a variant for virtualization
+Management also ships RightSizingRecommendation guides, including a variant for virtualization
 workloads, which package this aggregation pattern already.
 
 ## Storage
@@ -255,5 +255,5 @@ guide inside OpenShift Container Platform:
 - [Configuring performance and scalability for user workload monitoring][ocp-uwm], which covers
   unbound metrics attributes, scrape sample limits and the alerts that warn before a limit is hit
 
-[acm-obs]: https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.17/html/observability/observing-environments-intro
+[acm-obs]: https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html/observability/observing-environments-intro
 [ocp-uwm]: https://docs.redhat.com/en/documentation/monitoring_stack_for_red_hat_openshift/4.22/html/configuring_user_workload_monitoring/configuring-performance-and-scalability-uwm

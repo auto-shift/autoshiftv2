@@ -1,0 +1,21 @@
+# Without tool authorization, the mcp-internal listener must still authenticate callers: every
+# server HTTPRoute attaches to it, and the broker reaches the servers through it. The rules must
+# match the public listener's, here a TokenReview, because the example's auth.type is
+# kubernetes.
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-gateway-internal
+  namespace: openshift-ingress
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: mcp-gateway
+    sectionName: mcp-internal
+  rules:
+    authentication:
+      kubernetes:
+        kubernetesTokenReview:
+          audiences:
+            - https://kubernetes.default.svc

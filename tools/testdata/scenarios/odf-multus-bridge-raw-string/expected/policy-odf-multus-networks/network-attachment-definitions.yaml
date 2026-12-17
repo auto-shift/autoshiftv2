@@ -1,0 +1,32 @@
+# bridge: the host bridge is named, and the master and mode of macvlan and ipvlan are not set.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: public-net
+  namespace: openshift-storage
+spec:
+  config:
+    cniVersion: 0.3.1
+    type: bridge
+    bridge: br-storage
+    master: null
+    mode: null
+    ipam:
+      type: whereabouts
+      range: 10.10.50.0/24
+---
+# The raw config string, passed through unchanged.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: cluster-net
+  namespace: openshift-storage
+spec:
+  config:
+    cniVersion: 0.3.1
+    type: macvlan
+    master: ens9
+    mode: bridge
+    ipam:
+      type: whereabouts
+      range: 10.10.51.0/24

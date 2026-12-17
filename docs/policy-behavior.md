@@ -71,7 +71,7 @@ and existence assertions in the policy directory's `test/` subdirectory as their
 
 Every `ConfigurationPolicy` carries an `evaluationInterval` block with both a `compliant` and a
 `noncompliant` value. The AutoShift default for both is `watch`, which is the Red Hat Advanced
-Cluster Management 2.17 default and replaces polling with event-driven Kubernetes API watches.
+Cluster Management default and replaces polling with event-driven Kubernetes API watches.
 
 `watch` tracks the dependencies of `lookup`, `fromConfigMap`, and `fromSecret` calls, so it is safe
 for the template-heavy policies in this repository and it lowers config-policy-controller load
@@ -164,6 +164,81 @@ guidance below as the target rather than a description of the current codebase.
 - **An empty result is not always an error.** An inform policy that reports findings, such as
   `policy-quota-guard`, is legitimately empty when there is nothing to report. The rule is to fail
   on missing input, not on empty output.
+
+## Removing an operator
+
+Turning an operator's label to `false` stops managing it and removes nothing. Removal is a
+separate, explicit request, made with two more values of the same `autoshift.io/<component>` label:
+
+| Value | Result |
+|---|---|
+| `true` | Install and configure the operator |
+| `false`, or not set | Leave whatever is on the cluster alone |
+| `uninstall-operands` | Delete the operator's top-level custom resource instances and wait for their children to go. The operator stays installed, unmanaged |
+| `uninstall` | Delete the operands, wait until they are gone, then remove the operator |
+
+Order matters. Most operators put a finalizer on the objects they manage and remove it during
+cleanup. Remove the operator first and those objects stay Terminating forever, along with their
+namespaces. The teardown therefore runs as three policies, rendered from the shared
+`components/operator-uninstall` chart:
+
+| Policy | Remediation | Does |
+|---|---|---|
+| `policy-<component>-remove-operands` | enforce | `mustnothave` on every top-level instance of the operator's kinds |
+| `policy-<component>-operands-gone` | inform | `mustnothave` on every top-level instance and on every child that one of the operator's own kinds owns |
+| `policy-<component>-remove-operator` | enforce | `OperatorPolicy` `mustnothave`, dependent on `operands-gone` |
+
+**Why a separate inform policy.** An enforcing `mustnothave` reports Compliant as soon as the delete
+call returns, while the object is still Terminating. A dependency on it would release the operator
+removal too early. The inform copy issues no delete, so it stays NonCompliant until every instance
+it covers, top level and child, is actually gone, and that is the policy the operator removal waits for.
+
+**How the operands are found.** Operator Lifecycle Manager labels every custom resource definition
+that an operator's cluster service version owns with `operators.coreos.com/<package>.<namespace>`,
+and the label stays after the operator is removed. The policies list the definitions by that label
+on the managed cluster and then every instance of each kind, so no operator needs a hand-written
+list. Each instance falls into one of three classes:
+
+- **Top level**: no owner reference, and no `app.kubernetes.io/managed-by` label other than Helm.
+  The enforce policy deletes it, and the inform policy waits for it.
+- **Child**: every owner is an object of one of this operator's kinds. The parent's deletion
+  removes it, so only the inform policy waits for it.
+- **Foreign**: owned or managed by something else, such as a dashboard object another operator
+  creates from these kinds. An object with one owner from this operator and another from elsewhere
+  is foreign too, because garbage collection keeps it while the other owner exists. Neither policy
+  touches it.
+
+**What stays.** The custom resource definitions stay. A `mustnothave` against a kind whose
+definition is gone reports NonCompliant forever, and other operators can depend on the definitions.
+Objects that other policies created for the operator, such as Secrets and namespaces, also stay.
+An OperatorGroup stays while another operator in the namespace still uses it, and the one in
+`openshift-operators` always stays.
+
+**Dry run.** With `autoshift.dryRun` set, all three policies are inform and nothing is deleted.
+`remove-operands` lists the operands it would delete, which makes a dry run a safe preview.
+`remove-operator` stays Pending, because the operands it waits for never go away.
+
+**After the teardown.** The teardown policies stay placed, and stay Compliant, until the label
+changes again. Set it to `false` once the operator is gone. Setting it back to `true` installs the
+operator again.
+
+Three cautions:
+
+- **Deleting an operand deletes what it runs.** Removing a `QuayRegistry`, a storage cluster or a
+  database custom resource removes the data behind it. Back it up first.
+- **An operator that recreates its own defaults.** Some operators create default objects when they
+  start, and the enforce policy deletes them again within seconds. If the operator restarts in the
+  moment before it is removed, a recreated object with a finalizer can be left Terminating. Remove
+  the finalizer by hand. An operator that recreates objects continuously holds the barrier
+  NonCompliant; leave those kinds out with the chart's `excludeKinds` value. Write each entry as
+  `<plural>.<group>`, such as `scansettings.compliance.openshift.io`; a kind name such as
+  `ScanSetting` matches nothing and is ignored. An excluded kind is neither deleted nor waited for,
+  so its instances, and the objects they own, can remain after the operator is removed. Set the
+  same `excludeKinds` in both the `remove-operands` and `operands-gone` kustomizations.
+- **Not every operator can take this.** OpenShift GitOps owns the Argo CD Applications that deploy
+  AutoShift itself, and Red Hat Advanced Cluster Management and its global hub run the policies
+  and the hub that the teardown depends on. Their policies carry no teardown, and the generator
+  refuses to add one.
 
 ## Recovering a stuck policy
 
