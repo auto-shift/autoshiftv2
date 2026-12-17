@@ -205,10 +205,13 @@ AutoShift generates two things from it:
   bridges from the bond cuts the node off the network.
 
 These rules apply to the merged configuration: an entry inherited from the clusterset or the global
-`config` counts as much as one in the cluster's own file. The Helm chart rejects a configuration that
-breaks any of them, has fewer than two ports, leaves a bond port out of `hosts.<name>.interfaces`, or
-uses `static` without a `gateway` or without addresses on every host. The nmstate policy also fails
-rather than build an interface or bridge that breaks the third rule.
+`config` counts as much as one in the cluster's own file. The Helm chart checks the global `config`
+and the cluster's own values, and rejects a configuration that breaks any of the rules, has fewer
+than two ports, leaves a bond port out of `hosts.<name>.interfaces`, or uses `static` without a
+`gateway` or without addresses on every host. It does not check clusterset values, because which
+clusterset a cluster joins is not always set in Git. The nmstate policy checks the merged
+configuration at runtime and fails rather than build an interface or bridge that breaks the third
+rule.
 
 This is install-time only. A host added after installation needs its own file added to the
 `MachineConfig` on the cluster. Each file is named for the node's short hostname: the first label of

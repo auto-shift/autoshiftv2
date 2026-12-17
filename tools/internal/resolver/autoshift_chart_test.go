@@ -203,32 +203,13 @@ clusters:
 		}
 	})
 
-	// The nmstate policy builds every interface and OVS bridge in the merged config. On a brEx
-	// cluster, one inherited from the clusterset or global config that takes a bond port, br-ex or
-	// br-phy cuts the node off, so the validator must check the merged networking, not only the
-	// cluster's own. The base is the ovs-bond example, whose cluster joins clusterset "managed".
+	// On a brEx cluster, an interface or OVS bridge that takes a bond port, br-ex or br-phy cuts the
+	// node off. The validator checks the global config and the cluster's own values. The base is the
+	// ovs-bond example.
 	ovsBond := filepath.Join(root, "autoshift", "values", "clusters", "_example-cluster-install-baremetal-ovs-bond.yaml")
 	brExRefused := []struct {
 		name, values, want string
 	}{
-		{
-			name: "clusterset-bond-on-brex-ports",
-			values: `
-managedClusterSets:
-  managed:
-    config:
-      networking:
-        interfaces:
-          mgmt:
-            type: bond
-            name: bond0
-            mode: active-backup
-            ports:
-              - enp1s0
-              - enp7s0
-`,
-			want: "networking.brEx port enp1s0 is also used by networking.interfaces.mgmt (from clusterset managed)",
-		},
 		{
 			name: "global-ovs-bridge-on-br-ex",
 			values: `
@@ -269,37 +250,6 @@ clusters:
 			want: "host ctrl-0: networking.interfaces.data uses enp7s0, which networking.brEx owns",
 		},
 		{
-			name: "clusterset-hostnames-share-a-short-name",
-			values: `
-managedClusterSets:
-  managed:
-    config:
-      hosts:
-        ctrl-0:
-          hostname: node.rack-a.example.com
-        ctrl-1:
-          hostname: node.rack-b.example.com
-`,
-			want: "short hostname node is also used by host",
-		},
-		{
-			name: "clusterset-host-route-on-br-ex",
-			values: `
-managedClusterSets:
-  managed:
-    config:
-      hosts:
-        ctrl-0:
-          networking:
-            routes:
-              storage:
-                destination: 10.30.0.0/24
-                gateway: 10.20.0.1
-                interface: br-ex
-`,
-			want: "host ctrl-0 route storage: interface br-ex does not exist on the install network",
-		},
-		{
 			name: "ovs-bridge-on-host-vlan",
 			values: `
 clusters:
@@ -328,21 +278,22 @@ clusters:
 		})
 	}
 
-	// An interface on other NICs is fine alongside brEx, wherever it is set.
-	t.Run("brex/clusterset-bond-on-other-nics", func(t *testing.T) {
+	// Clusterset membership is not always set in git, so the validator does not check clusterset
+	// values against a cluster's brEx. The nmstate policy refuses them at runtime instead.
+	t.Run("brex/clusterset-values-not-checked", func(t *testing.T) {
 		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
 managedClusterSets:
   managed:
     config:
       networking:
         interfaces:
-          data:
+          mgmt:
             type: bond
-            name: bond1
+            name: bond0
             mode: active-backup
             ports:
-              - eno3
-              - eno4
+              - enp1s0
+              - enp7s0
 `)
 		renderChart(t, chartDir, globalValues, ovsBond, vf)
 	})

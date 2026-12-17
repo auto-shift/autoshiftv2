@@ -903,22 +903,10 @@ Collects all errors and reports them together.
           {{- end }}
         {{- end }}
       {{- end }}
-      {{- $csName := (dig "config" "clusterSet" "" $cluster | toString) }}
-      {{- $cs := (index ($.Values.managedClusterSets | default dict) $csName) | default (index ($.Values.hubClusterSets | default dict) $csName) | default dict }}
-      {{/* Host records as the rendered config merges them: the cluster's own over its clusterset's
-           over the global config. A hostname or route inherited from a clusterset counts. */}}
-      {{- $effHosts := dict }}
-      {{- range $layer := (list (dig "hosts" dict ($.Values.config | default dict)) (dig "config" "hosts" dict $cs) $hosts) }}
-        {{- range $hn, $h := $layer }}
-          {{- if kindIs "map" $h }}
-            {{- $_ := set $effHosts $hn (merge (deepCopy $h) (index $effHosts $hn | default dict)) }}
-          {{- end }}
-        {{- end }}
-      {{- end }}
       {{/* The first-boot br-ex state is one file per role, named for the node's short hostname, so
            two hosts of one role with the same short name would share a file. */}}
       {{- $shortSeen := dict }}
-      {{- range $hostname, $host := $effHosts }}
+      {{- range $hostname, $host := $hosts }}
         {{- $short := (toString ($host.hostname | default $hostname) | splitList "." | first) }}
         {{- $seenKey := printf "%s/%s" (toString ($host.role | default "master")) $short }}
         {{- if hasKey $shortSeen $seenKey }}
@@ -1009,10 +997,12 @@ Collects all errors and reports them together.
           {{- end }}
         {{- end }}
       {{- end }}
-      {{/* The nmstate policy builds every interface and OVS bridge in the rendered config, which
-           deep-merges global config, the cluster's clusterset and the cluster. One on a bond port,
-           br-ex or br-phy takes it from br-ex and cuts the node off, wherever it was set. */}}
-      {{- $netLayers := list (list "global config" (dig "networking" dict ($.Values.config | default dict))) (list (printf "clusterset %s" $csName) (dig "config" "networking" dict $cs)) (list "" $networking) }}
+      {{/* The nmstate policy builds every interface and OVS bridge in the rendered config. One on a
+           bond port, br-ex or br-phy takes it from br-ex and cuts the node off. This checks the
+           global config and the cluster's own values. Clusterset membership is not always set in
+           git, so inherited clusterset values are left to the nmstate policy, which refuses them at
+           runtime on the merged config. */}}
+      {{- $netLayers := list (list "global config" (dig "networking" dict ($.Values.config | default dict))) (list "" $networking) }}
       {{- $mergedIfaces := dict }}
       {{- $mergedBridges := dict }}
       {{- range $layer := $netLayers }}
@@ -1093,7 +1083,7 @@ Collects all errors and reports them together.
           {{- end }}
         {{- end }}
         {{- $hostOverrides := dict }}
-        {{- range $layer := (list (dig "hosts" $hostname "networking" "interfaces" dict ($.Values.config | default dict)) (dig "config" "hosts" $hostname "networking" "interfaces" dict $cs) (dig "networking" "interfaces" dict $host)) }}
+        {{- range $layer := (list (dig "hosts" $hostname "networking" "interfaces" dict ($.Values.config | default dict)) (dig "networking" "interfaces" dict $host)) }}
           {{- range $ifaceId, $override := $layer }}
             {{- $_ := set $hostOverrides $ifaceId (merge (deepCopy $override) (index $hostOverrides $ifaceId | default dict)) }}
           {{- end }}
@@ -1128,7 +1118,7 @@ Collects all errors and reports them together.
             {{- end }}
           {{- end }}
         {{- end }}
-        {{- range $routeId, $route := (dig $hostname "networking" "routes" dict $effHosts) }}
+        {{- range $routeId, $route := (dig "networking" "routes" dict $host) }}
           {{- if eq (toString ($route.interface | default "")) "br-ex" }}
             {{- $errors = append $errors (printf "%s host %s route %s: interface br-ex does not exist on the install network; networking.brEx.gateway sets the default route on br-ex" $path $hostname $routeId) }}
           {{- end }}
