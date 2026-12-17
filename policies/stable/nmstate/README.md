@@ -60,6 +60,7 @@ config:
         miimon: 100                  # MII monitoring interval (optional)
         options:                     # other bond options, passed through (optional)
           xmit_hash_policy: layer3+4
+          ad_actor_system: '00:00:00:00:00:01'   # quote MAC-like values so YAML reads a string
         mac: 'aa:bb:cc:dd:ee:ff'     # optional — sets MAC and adds identifier: mac-address
         ports:                       # bond member interfaces (required for bonds)
           - eno1
@@ -249,6 +250,8 @@ Applied to all cluster-wide NNCPs:
 ## Per-Host Overrides
 
 Each host can override interface properties from the topology. Per-host overrides reference **topology interface IDs**.
+A per-host override of a bond can change its `ports` and addresses, but the bond's `mode`, `miimon`
+and `options` always come from the topology.
 
 ```yaml
   hosts:

@@ -85,7 +85,7 @@ object-templates-raw: |
         {{hub- range $optKey, $optVal := (index $iface "options" | default dict) hub}}
         {{hub- $_ := set $bondOptions $optKey $optVal hub}}
         {{hub- end hub}}
-        {{hub- if and (index $iface "miimon") (not (hasKey $bondOptions "miimon")) hub}}
+        {{hub- if and (hasKey $iface "miimon") (not (hasKey $bondOptions "miimon")) hub}}
         {{hub- $_ := set $bondOptions "miimon" (index $iface "miimon") hub}}
         {{hub- end hub}}
         {{hub- $bondPorts := (index $iface "ports" | default list) hub}}
@@ -355,7 +355,7 @@ object-templates-raw: |
           {{hub- range $optKey, $optVal := (index $topoIface "options" | default dict) hub}}
           {{hub- $_ := set $bondOptions $optKey $optVal hub}}
           {{hub- end hub}}
-          {{hub- if and (index $topoIface "miimon") (not (hasKey $bondOptions "miimon")) hub}}
+          {{hub- if and (hasKey $topoIface "miimon") (not (hasKey $bondOptions "miimon")) hub}}
           {{hub- $_ := set $bondOptions "miimon" (index $topoIface "miimon") hub}}
           {{hub- end hub}}
               link-aggregation:

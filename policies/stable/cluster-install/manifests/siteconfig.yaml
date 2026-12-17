@@ -509,7 +509,7 @@ object-templates-raw: |
           {{- range $optKey, $optVal := (index $topoIface "options" | default dict) }}
             {{- $_ := set $bondOptions $optKey $optVal }}
           {{- end }}
-          {{- if and (index $topoIface "miimon") (not (hasKey $bondOptions "miimon")) }}
+          {{- if and (hasKey $topoIface "miimon") (not (hasKey $bondOptions "miimon")) }}
             {{- $_ := set $bondOptions "miimon" (index $topoIface "miimon") }}
           {{- end }}
           {{- $ports := $hostPorts }}

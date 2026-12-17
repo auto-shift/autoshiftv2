@@ -203,6 +203,53 @@ clusters:
 		}
 	})
 
+	// Bond options must be single, non-empty values, and only bonds and Linux bridges render them.
+	baremetal := filepath.Join(root, "autoshift", "values", "clusters", "_example-cluster-install-baremetal.yaml")
+	optionsRefused := []struct {
+		name, values, want string
+	}{
+		{
+			name: "empty-value",
+			values: `
+clusters:
+  my-cluster:
+    config:
+      networking:
+        interfaces:
+          mgmt:
+            options:
+              lacp_rate:
+`,
+			want: "options.lacp_rate must not be empty",
+		},
+		{
+			name: "on-a-vlan",
+			values: `
+clusters:
+  my-cluster:
+    config:
+      networking:
+        interfaces:
+          mgmt-vlan:
+            options:
+              xmit_hash_policy: layer3+4
+`,
+			want: "options applies only to bond and linux-bridge interfaces (type: vlan)",
+		},
+	}
+	for _, tc := range optionsRefused {
+		t.Run("bond-options/"+tc.name, func(t *testing.T) {
+			vf := mustWriteFile(t, t.TempDir(), "values.yaml", tc.values)
+			_, err := HelmTemplate(chartDir, globalValues, baremetal, vf)
+			if err == nil {
+				t.Fatal("helm template succeeded; want the validator to refuse the bond options")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("helm template error does not contain %q:\n%v", tc.want, err)
+			}
+		})
+	}
+
 	// An empty label value is valid and meaningful, so it renders even without config.clusterSet.
 	t.Run("project-onboarding/empty-label-without-clusterset", func(t *testing.T) {
 		vf := mustWriteFile(t, t.TempDir(), "values.yaml", `
