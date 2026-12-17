@@ -1,0 +1,24 @@
+# The Gateway's generated Service must be ClusterIP: the controller's default is LoadBalancer,
+# which on a cloud cluster exposes the plain-HTTP listener port to the internet beside the TLS
+# Route. The Gateway points at the options ConfigMap, and the ConfigMap sets the Service type.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: mcp-gateway
+  namespace: openshift-ingress
+spec:
+  infrastructure:
+    parametersRef:
+      group: ''
+      kind: ConfigMap
+      name: mcp-gateway-options
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-gateway-options
+  namespace: openshift-ingress
+data:
+  service: |
+    spec:
+      type: ClusterIP

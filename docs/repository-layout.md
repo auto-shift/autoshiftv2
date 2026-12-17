@@ -19,6 +19,7 @@ to build a policy once you know where it goes, read the [Developer guide](develo
 | Change how policies are discovered or what values reach them | `autoshift/templates/autoshift-app-set.yaml` |
 | Change how an operator gets installed, for every policy | `components/operator-install/` |
 | Change how component-owned ExternalSecrets are emitted | `components/eso-secret/` |
+| Change how an operator gets removed, for every policy | `components/operator-uninstall/` |
 | Change what bootstrap installs before AutoShift exists | `advanced-cluster-management/` or `openshift-gitops/` |
 | Change validation, or add a stub for a hub resource | `tools/internal/resolver/`, `tools/testdata/` |
 | Change a generator or release step | `scripts/`, `Makefile` |

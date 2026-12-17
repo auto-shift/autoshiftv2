@@ -1,0 +1,9 @@
+apiVersion: machineconfiguration.openshift.io/v1
+kind: KubeletConfig
+metadata:
+  name: worker-node-config
+spec:
+  kubeletConfig:
+    evictionHard:
+      memory.available: '500Mi'
+      nodefs.available: '10%'
