@@ -1,0 +1,17 @@
+# The passthrough spec, with provider and the public selector filled in where the user's network
+# block left them unset. The user's own connections setting is kept as written.
+apiVersion: ocs.openshift.io/v1
+kind: StorageCluster
+metadata:
+  name: ocs-storagecluster
+  namespace: openshift-storage
+spec:
+  monDataDirHostPath: /var/lib/rook
+  network:
+    provider: multus
+    selectors:
+      public: openshift-storage/storage-public
+      cluster: null
+    connections:
+      encryption:
+        enabled: false
