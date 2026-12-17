@@ -195,7 +195,6 @@ func TestVersionHolds(t *testing.T) {
 				t.Fatalf("hold %q: below %q is not a version: %v", h.Label, h.Below, err)
 			}
 			label := regexp.QuoteMeta(h.Label)
-			channelRe := regexp.MustCompile(`(?m)^\s*` + label + `-channel:`)
 			versionRe := regexp.MustCompile(`(?m)^\s*(#?)\s*` + label + `-version:\s*['"]?([^'"#\s]+)`)
 			// checkCSV fails a CSV name whose version is at or above the hold.
 			checkCSV := func(rel, field, csv string) {
@@ -232,19 +231,21 @@ func TestVersionHolds(t *testing.T) {
 					checkCSV(rel, h.Label+"-version", v[2])
 				}
 				pinned += live
-				if channelRe.Match(body) && live == 0 {
-					t.Errorf(`%s: sets %s-channel without %s-version.
+				// Each cluster set or cluster that subscribes to the channel needs its own pin: the
+				// labels of one entry never reach another, so a pin elsewhere in the file holds
+				// nothing for it. config.<label>.versions takes precedence over the label, so its
+				// entries and startingCSV are held too.
+				for _, e := range heldEntities(t, rel, body, h.Label) {
+					if e.Channel && e.Version == "" && len(e.Config.Versions) == 0 {
+						t.Errorf(`%s: %s sets %s-channel without %s-version or config.%s.versions.
 	       Unpinned, OLM follows the channel to %s and later. Pin a version below %s (%s).`,
-						rel, h.Label, h.Label, h.Below, h.Below, h.Issue)
-				}
-				// config.<label>.versions takes precedence over the label, so its entries and
-				// startingCSV are held too.
-				for _, cfg := range heldConfigs(t, rel, body, h.Label) {
-					for _, csv := range cfg.Versions {
-						checkCSV(rel, "config."+h.Label+".versions entry", csv)
+							rel, e.Where, h.Label, h.Label, h.Label, h.Below, h.Below, h.Issue)
 					}
-					if cfg.StartingCSV != "" {
-						checkCSV(rel, "config."+h.Label+".startingCSV", cfg.StartingCSV)
+					for _, csv := range e.Config.Versions {
+						checkCSV(rel, e.Where+" config."+h.Label+".versions entry", csv)
+					}
+					if e.Config.StartingCSV != "" {
+						checkCSV(rel, e.Where+" config."+h.Label+".startingCSV", e.Config.StartingCSV)
 					}
 				}
 			}
@@ -260,11 +261,20 @@ type heldConfig struct {
 	StartingCSV string   `yaml:"startingCSV"`
 }
 
-// heldConfigs returns every config.<label> block in a values file's hubClusterSets,
-// managedClusterSets and clusters.
-func heldConfigs(t *testing.T, rel string, body []byte, label string) []heldConfig {
+// heldEntity is one cluster set or cluster entry in a values file, as it bears on a held label.
+type heldEntity struct {
+	Where   string // section/name
+	Channel bool   // sets <label>-channel
+	Version string // its <label>-version label
+	Config  heldConfig
+}
+
+// heldEntities returns every hubClusterSets, managedClusterSets and clusters entry in a values
+// file, with its own <label>-channel, <label>-version and config.<label>.
+func heldEntities(t *testing.T, rel string, body []byte, label string) []heldEntity {
 	t.Helper()
 	type entity struct {
+		Labels map[string]any       `yaml:"labels"`
 		Config map[string]yaml.Node `yaml:"config"`
 	}
 	var doc struct {
@@ -276,19 +286,25 @@ func heldConfigs(t *testing.T, rel string, body []byte, label string) []heldConf
 		t.Errorf("%s: %v", rel, err)
 		return nil
 	}
-	var out []heldConfig
-	for _, entities := range []map[string]entity{doc.HubClusterSets, doc.ManagedClusterSets, doc.Clusters} {
-		for name, e := range entities {
-			node, ok := e.Config[label]
-			if !ok {
-				continue
+	var out []heldEntity
+	for _, section := range []struct {
+		name     string
+		entities map[string]entity
+	}{
+		{"hubClusterSets", doc.HubClusterSets},
+		{"managedClusterSets", doc.ManagedClusterSets},
+		{"clusters", doc.Clusters},
+	} {
+		for name, e := range section.entities {
+			he := heldEntity{Where: section.name + "." + name}
+			_, he.Channel = e.Labels[label+"-channel"]
+			he.Version, _ = e.Labels[label+"-version"].(string)
+			if node, ok := e.Config[label]; ok {
+				if err := node.Decode(&he.Config); err != nil {
+					t.Errorf("%s: %s config.%s: %v", rel, he.Where, label, err)
+				}
 			}
-			var cfg heldConfig
-			if err := node.Decode(&cfg); err != nil {
-				t.Errorf("%s: %s config.%s: %v", rel, name, label, err)
-				continue
-			}
-			out = append(out, cfg)
+			out = append(out, he)
 		}
 	}
 	return out

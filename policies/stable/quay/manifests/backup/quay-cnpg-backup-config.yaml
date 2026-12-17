@@ -1,6 +1,6 @@
 # Scheduled CNPG backups for both Quay databases to the NooBaa bucket provisioned by
-# quay-cnpg-backup-bucket.yaml. Gate-closed: emits nothing until the OBC has actually produced its
-# credentials Secret and ConfigMap, so a slow bucket does not park the policy in violation.
+# quay-cnpg-backup-bucket.yaml. Until the OBC has produced its credentials Secret and ConfigMap the
+# policy fails with a message saying so, rather than reporting Compliant with no backup configured.
 # The Quay Operator does not back up its own managed database — this only exists in db-mode managed.
 object-templates-raw: |
   {{hub- $rcmConfig := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
@@ -30,7 +30,10 @@ object-templates-raw: |
   {{- $cnpgVersion := "" }}
   {{- range $csv := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "openshift-operators" "").items }}
   {{- if hasPrefix "cloudnative-pg.v" $csv.metadata.name }}
+  {{- /* Keep the highest: during an upgrade the old and new CSVs are both listed. */}}
+  {{- if or (not $cnpgVersion) (semverCompare (printf ">%s" $cnpgVersion) $csv.spec.version) }}
   {{- $cnpgVersion = $csv.spec.version }}
+  {{- end }}
   {{- end }}
   {{- end }}
   {{- if and $cnpgVersion (semverCompare ">=1.32.0-0" $cnpgVersion) }}
@@ -38,7 +41,9 @@ object-templates-raw: |
   {{- end }}
   {{- $caCM := (lookup "v1" "ConfigMap" "quay-enterprise" "openshift-service-ca") | default dict }}
   {{- $caCert := (index ($caCM.data | default dict) "service-ca.crt" | default "") }}
-  {{- if and (not (empty $accessKey)) (not (empty $bucketName)) }}
+  {{- if or (empty $accessKey) (empty $bucketName) }}
+  {{- fail "ObjectBucketClaim quay-enterprise/quay-db-backup has not provisioned its Secret and ConfigMap yet; the database backup is configured once the bucket exists" }}
+  {{- end }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -109,6 +114,5 @@ object-templates-raw: |
         method: barmanObjectStore
         target: prefer-standby
         immediate: true
-  {{- end }}
   {{- end }}
   {{- end }}

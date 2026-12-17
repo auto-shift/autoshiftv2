@@ -25,7 +25,10 @@ object-templates-raw: |
   {{- $cnpgVersion := "" }}
   {{- range $csv := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "openshift-operators" "").items }}
   {{- if hasPrefix "cloudnative-pg.v" $csv.metadata.name }}
+  {{- /* Keep the highest: during an upgrade the old and new CSVs are both listed. */}}
+  {{- if or (not $cnpgVersion) (semverCompare (printf ">%s" $cnpgVersion) $csv.spec.version) }}
   {{- $cnpgVersion = $csv.spec.version }}
+  {{- end }}
   {{- end }}
   {{- end }}
   {{- if and $cnpgVersion (semverCompare ">=1.32.0-0" $cnpgVersion) }}
@@ -33,7 +36,9 @@ object-templates-raw: |
   {{- end }}
   {{- $caCM := (lookup "v1" "ConfigMap" "jfrog-system" "openshift-service-ca") | default dict }}
   {{- $caCert := (index ($caCM.data | default dict) "service-ca.crt" | default "") }}
-  {{- if and (not (empty $accessKey)) (not (empty $bucketName)) }}
+  {{- if or (empty $accessKey) (empty $bucketName) }}
+  {{- fail "ObjectBucketClaim jfrog-system/artifactory-db-backup has not provisioned its Secret and ConfigMap yet; the database backup is configured once the bucket exists" }}
+  {{- end }}
   # Create S3 endpoint CA secret for barman (CNPG endpointCA requires a Secret)
   - complianceType: musthave
     objectDefinition:
@@ -107,5 +112,4 @@ object-templates-raw: |
         method: barmanObjectStore
         target: prefer-standby
         immediate: true
-  {{- end }}
   {{- end }}
