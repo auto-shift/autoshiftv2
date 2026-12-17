@@ -2,6 +2,9 @@
 hubClusterSets:
   hub:
     config:
+      acm:
+        search:
+          storageClass: 'ocs-storagecluster-ceph-rbd' # odf-default-storageclass on this profile
       # Master kubelet overrides (label master-nodes: 'true' enables the policy).
       # Carry the full reserved block: mustonlyhave drops live reserved values that are
       # omitted here, which shrinks the reservation and rolls every master.

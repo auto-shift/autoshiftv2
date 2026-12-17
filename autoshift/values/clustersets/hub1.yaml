@@ -2,6 +2,9 @@
 hubClusterSets:
   hub1:
     config:
+      acm:
+        search:
+          storageClass: 'gp3-csi' # loki-storageclass on this profile
       # AutoShift deployed ONTO this managed hub. The managed-autoshift policy creates an Argo CD
       # Application in this cluster's OWN Argo CD pointing at itself, which is the per-hub shape.
       # This hub then runs its own AutoShift, configuring only ITS spokes; it cannot target

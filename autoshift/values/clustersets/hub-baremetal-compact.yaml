@@ -11,6 +11,9 @@ excludePolicies:
 hubClusterSets:
   hub:
     config:
+      acm:
+        search:
+          storageClass: 'ocs-storagecluster-ceph-rbd' # loki-storageclass on this profile
       # Images for AutoShift's own helper Jobs, which need only the oc command.
       # Blank is the right value on bare metal: each Job resolves its image from
       # this cluster's openshift/cli ImageStream, a digest against the release

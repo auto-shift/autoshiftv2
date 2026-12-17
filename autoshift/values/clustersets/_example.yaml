@@ -509,7 +509,9 @@ hubClusterSets:
         # one storageClass, then one block per pod. database.storageClass overrides
         # the shared class. resources accepts requests and limits, and those accept
         # cpu and memory. Any other field fails the policy. Removing a pod's resources
-        # block removes that map, so the operator defaults apply again.
+        # block removes that map, so the operator defaults apply again. limits.cpu, and
+        # the memory limits on indexer, collector, and queryapi, are accepted keys the
+        # operator does not set.
         search:
           storageClass: 'gp3-csi'
           database:
@@ -520,22 +522,32 @@ hubClusterSets:
                 cpu: '25m'
                 memory: '1Gi'
               limits:
+                cpu: '1'
                 memory: '4Gi'
           indexer:
             resources:
               requests:
                 cpu: '10m'
                 memory: '32Mi'
+              limits:
+                cpu: '100m'
+                memory: '128Mi'
           collector:
             resources:
               requests:
                 cpu: '25m'
                 memory: '128Mi'
+              limits:
+                cpu: '200m'
+                memory: '256Mi'
           queryapi:
             resources:
               requests:
                 cpu: '10m'
                 memory: '512Mi'
+              limits:
+                cpu: '500m'
+                memory: '1Gi'
 
       # =======================================================================
       # Data protection - policy: oadp
