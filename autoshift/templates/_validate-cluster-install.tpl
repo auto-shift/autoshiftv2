@@ -903,10 +903,22 @@ Collects all errors and reports them together.
           {{- end }}
         {{- end }}
       {{- end }}
+      {{- $csName := (dig "config" "clusterSet" "" $cluster | toString) }}
+      {{- $cs := (index ($.Values.managedClusterSets | default dict) $csName) | default (index ($.Values.hubClusterSets | default dict) $csName) | default dict }}
+      {{/* Host records as the rendered config merges them: the cluster's own over its clusterset's
+           over the global config. A hostname or route inherited from a clusterset counts. */}}
+      {{- $effHosts := dict }}
+      {{- range $layer := (list (dig "hosts" dict ($.Values.config | default dict)) (dig "config" "hosts" dict $cs) $hosts) }}
+        {{- range $hn, $h := $layer }}
+          {{- if kindIs "map" $h }}
+            {{- $_ := set $effHosts $hn (merge (deepCopy $h) (index $effHosts $hn | default dict)) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
       {{/* The first-boot br-ex state is one file per role, named for the node's short hostname, so
            two hosts of one role with the same short name would share a file. */}}
       {{- $shortSeen := dict }}
-      {{- range $hostname, $host := $hosts }}
+      {{- range $hostname, $host := $effHosts }}
         {{- $short := (toString ($host.hostname | default $hostname) | splitList "." | first) }}
         {{- $seenKey := printf "%s/%s" (toString ($host.role | default "master")) $short }}
         {{- if hasKey $shortSeen $seenKey }}
@@ -1000,8 +1012,6 @@ Collects all errors and reports them together.
       {{/* The nmstate policy builds every interface and OVS bridge in the rendered config, which
            deep-merges global config, the cluster's clusterset and the cluster. One on a bond port,
            br-ex or br-phy takes it from br-ex and cuts the node off, wherever it was set. */}}
-      {{- $csName := (dig "config" "clusterSet" "" $cluster | toString) }}
-      {{- $cs := (index ($.Values.managedClusterSets | default dict) $csName) | default (index ($.Values.hubClusterSets | default dict) $csName) | default dict }}
       {{- $netLayers := list (list "global config" (dig "networking" dict ($.Values.config | default dict))) (list (printf "clusterset %s" $csName) (dig "config" "networking" dict $cs)) (list "" $networking) }}
       {{- $mergedIfaces := dict }}
       {{- $mergedBridges := dict }}
@@ -1026,7 +1036,17 @@ Collects all errors and reports them together.
       {{- range $p := ($brEx.ports | default list) }}
         {{- $brOwned = append $brOwned (toString $p) }}
       {{- end }}
+      {{- if kindIs "map" ($brEx.hostVlans | default dict) }}
+        {{- range $vn, $_ := ($brEx.hostVlans | default dict) }}
+          {{- $brOwned = append $brOwned (toString $vn) }}
+        {{- end }}
+      {{- end }}
       {{- range $hostname, $host := $hosts }}
+        {{- if kindIs "map" (dig "networking" "brEx" "hostVlans" dict $host) }}
+          {{- range $vn, $_ := (dig "networking" "brEx" "hostVlans" dict $host) }}
+            {{- $brOwned = append $brOwned (toString $vn) }}
+          {{- end }}
+        {{- end }}
         {{- range $p := (dig "networking" "brEx" "ports" list $host) }}
           {{- $brOwned = append $brOwned (toString $p) }}
         {{- end }}
@@ -1108,7 +1128,7 @@ Collects all errors and reports them together.
             {{- end }}
           {{- end }}
         {{- end }}
-        {{- range $routeId, $route := (dig "networking" "routes" dict $host) }}
+        {{- range $routeId, $route := (dig $hostname "networking" "routes" dict $effHosts) }}
           {{- if eq (toString ($route.interface | default "")) "br-ex" }}
             {{- $errors = append $errors (printf "%s host %s route %s: interface br-ex does not exist on the install network; networking.brEx.gateway sets the default route on br-ex" $path $hostname $routeId) }}
           {{- end }}

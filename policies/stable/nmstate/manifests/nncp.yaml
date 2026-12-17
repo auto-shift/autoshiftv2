@@ -19,9 +19,15 @@ object-templates-raw: |
     {{hub- range $p := (index $brEx "ports" | default list) hub}}
       {{hub- $_ := set $brOwned (toString $p) "networking.brEx.ports" hub}}
     {{hub- end hub}}
+    {{hub- range $vn, $_ := (index $brEx "hostVlans" | default dict) hub}}
+      {{hub- $_ := set $brOwned (toString $vn) "networking.brEx.hostVlans" hub}}
+    {{hub- end hub}}
     {{hub- range $h, $host := $hosts hub}}
       {{hub- range $p := (dig "networking" "brEx" "ports" list $host) hub}}
         {{hub- $_ := set $brOwned (toString $p) (printf "hosts.%s.networking.brEx.ports" $h) hub}}
+      {{hub- end hub}}
+      {{hub- range $vn, $_ := (dig "networking" "brEx" "hostVlans" dict $host) hub}}
+        {{hub- $_ := set $brOwned (toString $vn) (printf "hosts.%s.networking.brEx.hostVlans" $h) hub}}
       {{hub- end hub}}
     {{hub- end hub}}
     {{hub- $conflicts := list hub}}
@@ -321,11 +327,11 @@ object-templates-raw: |
       spec:
         nodeSelector:
         {{hub- if $hostOverrideHostname hub}}
-          kubernetes.io/hostname: {{hub $hostOverrideHostname hub}}
+          kubernetes.io/hostname: '{{hub $hostOverrideHostname hub}}'
         {{hub- else if eq $hostnameFormat "short" hub}}
-          kubernetes.io/hostname: {{hub $hostname hub}}
+          kubernetes.io/hostname: '{{hub $hostname hub}}'
         {{hub- else hub}}
-          kubernetes.io/hostname: {{hub $hostname hub}}.{{ $clusterDomain }}
+          kubernetes.io/hostname: '{{hub $hostname hub}}.{{ $clusterDomain }}'
         {{hub- end hub}}
         desiredState:
       {{hub- if (gt (len (keys $hostIfaces)) 0) hub}}

@@ -330,7 +330,9 @@ object-templates-raw: |
       {{- end }}
       {{- if or $extraManifests $brExFiles }}
   {{- /* Install-time manifests from config, such as MachineConfigs that must be in place before
-         the first boot. mustonlyhave, so a manifest removed from config also leaves the ConfigMap. */}}
+         the first boot. mustonlyhave, so a manifest removed from config also leaves the ConfigMap.
+         With none left, the ClusterInstance stops referencing the ConfigMap, so its old data never
+         reaches the installer. */}}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: v1

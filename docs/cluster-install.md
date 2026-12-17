@@ -199,7 +199,8 @@ AutoShift generates two things from it:
 
 - do not list a bond port under `networking.interfaces`
 - do not route through `br-ex` in `networking.routes`; `gateway` is the default route
-- do not name `br-ex`, `br-phy` or a bond port in `networking.interfaces` or `networking.ovsBridges`.
+- do not name `br-ex`, `br-phy`, a bond port or a `hostVlans` interface in `networking.interfaces` or
+  `networking.ovsBridges`.
   The nmstate policy builds every entry there after installation, and one that takes those ports or
   bridges from the bond cuts the node off the network.
 

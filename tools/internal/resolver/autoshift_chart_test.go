@@ -268,6 +268,52 @@ clusters:
 `,
 			want: "host ctrl-0: networking.interfaces.data uses enp7s0, which networking.brEx owns",
 		},
+		{
+			name: "clusterset-hostnames-share-a-short-name",
+			values: `
+managedClusterSets:
+  managed:
+    config:
+      hosts:
+        ctrl-0:
+          hostname: node.rack-a.example.com
+        ctrl-1:
+          hostname: node.rack-b.example.com
+`,
+			want: "short hostname node is also used by host",
+		},
+		{
+			name: "clusterset-host-route-on-br-ex",
+			values: `
+managedClusterSets:
+  managed:
+    config:
+      hosts:
+        ctrl-0:
+          networking:
+            routes:
+              storage:
+                destination: 10.30.0.0/24
+                gateway: 10.20.0.1
+                interface: br-ex
+`,
+			want: "host ctrl-0 route storage: interface br-ex does not exist on the install network",
+		},
+		{
+			name: "ovs-bridge-on-host-vlan",
+			values: `
+clusters:
+  my-ovs-bond-cluster:
+    config:
+      networking:
+        ovsBridges:
+          storage:
+            name: br-storage
+            ports:
+              - storage-a
+`,
+			want: "networking.ovsBridges.storage uses storage-a, which networking.brEx owns",
+		},
 	}
 	for _, tc := range brExRefused {
 		t.Run("brex/"+tc.name, func(t *testing.T) {
