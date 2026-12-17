@@ -1,0 +1,34 @@
+# ipvlan: mode defaults to l2 rather than macvlan's bridge, and mtu is copied.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: public-net
+  namespace: openshift-storage
+spec:
+  config:
+    cniVersion: 0.3.1
+    type: ipvlan
+    master: eno8403
+    mode: l2
+    mtu: 9000
+    ipam:
+      type: whereabouts
+      range: 10.10.40.0/24
+      exclude:
+        - 10.10.40.0/26
+---
+# The raw config map, as written: none of the structured keys merged from _example.yaml.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: cluster-net
+  namespace: openshift-storage
+spec:
+  config:
+    cniVersion: 0.4.0
+    type: macvlan
+    master: ens9
+    mode: private
+    ipam:
+      type: whereabouts
+      range: 10.10.41.0/24
