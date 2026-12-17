@@ -1845,8 +1845,9 @@ hubClusterSets:
         #     matchLabels:
         #       example.com/vm-backup: 'true'
         # Any HyperConverged spec field, merged over AutoShift's defaults: maps merge key by key,
-        # lists are replaced whole. Removing a key here removes it from the cluster. Changed Block
-        # Tracking is set by virt-cbt and cbt above, not here.
+        # lists are replaced whole. Removing a key here returns it to AutoShift's default, or removes it
+        # from the cluster where AutoShift sets none. Changed Block Tracking is set by virt-cbt and cbt
+        # above, not here.
         hyperconverged:
           # Unset leaves the operator's default for the topology (None on a single-node cluster);
           # LiveMigrate there blocks node drains.

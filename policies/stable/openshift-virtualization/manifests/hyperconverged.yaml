@@ -1,10 +1,10 @@
 # HyperConverged custom resource, enforced with mustonlyhave. The spec is AutoShift's defaults below
 # with config.virt.hyperconverged merged over them (any HyperConverged spec field: maps merge key by
 # key and config wins, lists are replaced whole), then Changed Block Tracking from the virt-cbt
-# label and config.virt.cbt. The live spec is not read back, so removing a key from config removes
-# it from the cluster, and fields nobody sets fall back to the operator's defaults: the custom
-# resource definition fills most of them in and the operator's webhook sets evictionStrategy for the
-# topology on every update.
+# label and config.virt.cbt. The live spec is not read back, so removing a key from config returns
+# it to AutoShift's default below where there is one, and otherwise removes it from the cluster, where
+# the operator's default applies: the custom resource definition fills most of them in and the
+# operator's webhook sets evictionStrategy for the topology on every update.
 #
 # Changed Block Tracking (the incrementalBackup feature gate) is Developer Preview in OpenShift
 # Virtualization 4.22. Its fields exist from operator 4.22 on and earlier custom resource
@@ -18,9 +18,13 @@ object-templates-raw: |
   {{hub- end hub}}
   {{hub- $cfg := ($raw | fromYaml | default dict) hub}}
   {{hub- $virt := (index $cfg "virt" | default dict) hub}}
-  {{hub- $overlay := (index $virt "hyperconverged" | default dict) hub}}
-  {{hub- if not (kindIs "map" $overlay) hub}}
+  {{hub- $overlay := dict hub}}
+  {{hub- if hasKey $virt "hyperconverged" hub}}
+  {{hub- $overlay = (index $virt "hyperconverged") hub}}
+  {{hub- if not (or (kindIs "invalid" $overlay) (kindIs "map" $overlay)) hub}}
   {{hub- fail "openshift-virtualization: config.virt.hyperconverged must be a map of HyperConverged spec fields" hub}}
+  {{hub- end hub}}
+  {{hub- $overlay = ($overlay | default dict) hub}}
   {{hub- end hub}}
   {{hub- if or (hasKey $overlay "changedBlockTrackingLabelSelectors") (hasKey (dig "featureGates" (dict) $overlay) "incrementalBackup") hub}}
   {{hub- fail "openshift-virtualization: set Changed Block Tracking with the virt-cbt label and config.virt.cbt, not in config.virt.hyperconverged" hub}}
@@ -36,8 +40,9 @@ object-templates-raw: |
   {{hub- if not $cbtSel hub}}
   {{hub- $_ := set $cbtSel "virtualMachineLabelSelector" (dict "matchLabels" (dict "changedBlockTracking" "true")) hub}}
   {{hub- end hub}}
-  {{- $overlay := fromJson `{{hub $overlay | toJson hub}}` }}
-  {{- $cbtSel := fromJson `{{hub $cbtSel | toJson hub}}` }}
+  {{- /* Quoted rather than in backticks, so a backtick in an annotation value cannot end the string. */}}
+  {{- $overlay := fromJson {{hub $overlay | toJson | printf "%q" hub}} }}
+  {{- $cbtSel := fromJson {{hub $cbtSel | toJson | printf "%q" hub}} }}
   {{- $hco := (lookup "hco.kubevirt.io/v1beta1" "HyperConverged" "openshift-cnv" "kubevirt-hyperconverged" | default dict) }}
   {{- $operatorVersion := "" }}
   {{- range $v := (dig "status" "versions" (list) $hco) }}

@@ -1176,7 +1176,7 @@ no interactive administrator until you either configure OpenID Connect and list 
 
 | Config key | Type | Notes |
 |------------|------|-------|
-| `virt.hyperconverged` | map | Any `HyperConverged` spec field, such as `evictionStrategy`, `liveMigrationConfig`, `featureGates`, `dataImportCronTemplates` or `permittedHostDevices`. Merged over the AutoShift defaults: maps merge key by key and this value wins, lists are replaced whole. Removing a key removes it from the cluster, and the field returns to the operator default. Must not set `changedBlockTrackingLabelSelectors` or `featureGates.incrementalBackup` |
+| `virt.hyperconverged` | map | Any `HyperConverged` spec field, such as `evictionStrategy`, `liveMigrationConfig`, `featureGates`, `dataImportCronTemplates` or `permittedHostDevices`. Merged over the AutoShift defaults: maps merge key by key and this value wins, lists are replaced whole. Removing a key returns the field to the AutoShift default where one is set, such as `liveMigrationConfig.parallelMigrationsPerCluster: 5`, and otherwise removes it from the cluster, where the operator default applies. Must not set `changedBlockTrackingLabelSelectors` or `featureGates.incrementalBackup` |
 | `virt.cbt.virtualMachineLabelSelector` | map | Virtual machines that get Changed Block Tracking when `virt-cbt` is `'true'`. Defaults to `changedBlockTracking: 'true'` when neither selector is set |
 | `virt.cbt.namespaceLabelSelector` | map | Namespaces whose virtual machines get Changed Block Tracking |
 
