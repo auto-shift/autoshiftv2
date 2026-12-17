@@ -1163,10 +1163,15 @@ no interactive administrator until you either configure OpenID Connect and list 
 
 ### OpenShift virtualization
 
+`config.networking.cudn` holds `physicalNetworkName`, `mtu` and a `vlans` list of `id`, `name`,
+`selectorKey`, `physicalNetworkName`, `mtu`, and the optional strings `env` and `subnet`. See the
+[openshift-virtualization README](../policies/stable/openshift-virtualization/README.md#virtual-machine-networks).
+
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `virt`                            | bool              |                           | If not set OpenShift Virtualization will not be managed |
 | `virt-br-data`                    | string            |                           | `present` keeps the legacy `br-data` bridge on `bond0`. `absent` removes the bridge and keeps the `NodeNetworkConfigurationPolicy`. `remove` deletes that object after `absent` has applied. `false` or unset does not place the policy. Refused as `present` when `networking.brEx` is set. Also needs `virt` and `nmstate` |
+| `virt-networks`                   | bool              | `false`                   | Localnet `ClusterUserDefinedNetwork` objects for virtual machines from `config.networking.cudn`. Needs `virt` |
 | `virt-channel`                    | string            | `stable`                  | KubeVirt-based virtualization platform for running VMs on OpenShift |
 | `virt-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `virt-source`                     | string            | `redhat-operators`        |       |

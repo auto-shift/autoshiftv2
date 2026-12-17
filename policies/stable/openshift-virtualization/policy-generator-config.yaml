@@ -24,10 +24,27 @@ policyDefaults:
   controls:
     - CM-2 Baseline Configuration
   # Operator install and HyperConverged share placement.yaml (predicate autoshift.io/virt).
-  # The br-data policy overrides it.
+  # The br-data and networks policies override it.
   placement:
     placementPath: placement.yaml
 policies:
+  # Localnet ClusterUserDefinedNetworks from config.networking.cudn.vlans, the secondary networks
+  # virtual machines attach to. Opt-in: placed only where virt-networks is also 'true'. No
+  # dependency: a ClusterUserDefinedNetwork needs OVN-Kubernetes, not the operator, and the
+  # bridge mapping it names comes from the nmstate policy.
+  - name: policy-virtualization-networks
+    manifests:
+      - path: manifests/networks.yaml
+    placement:
+      placementPath: placement-virt-networks.yaml
+  # inform: each configured ClusterUserDefinedNetwork reports NetworkCreated. A separate policy,
+  # because a root remediationAction overrides its children.
+  - name: policy-virtualization-networks-ready
+    remediationAction: inform
+    manifests:
+      - path: test/networks-ready.yaml
+    placement:
+      placementPath: placement-virt-networks.yaml
   # Legacy bond0 br-data bridge. present keeps the NodeNetworkConfigurationPolicy production
   # already has. absent sets br-data to state absent, which removes the bridge; the object stays.
   # remove deletes that object after absent has applied. Deleting it sooner leaves the bridge.
