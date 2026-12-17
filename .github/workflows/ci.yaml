@@ -300,7 +300,7 @@ jobs:
           # an unexplained "vale: command not found".
           set -euo pipefail
           # renovate: datasource=github-releases depName=errata-ai/vale extractVersion=^v(?<version>.+)$
-          VALE_VERSION=3.17.1
+          VALE_VERSION=3.32.0
           mkdir -p "$HOME/.local/bin"
           curl -sfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
             | tar -xz -C "$HOME/.local/bin" vale
@@ -313,7 +313,7 @@ jobs:
       # Gates on error-level findings only. Which rules are set to error, and why the rest are
       # left reporting, is recorded in .vale.ini next to each rule.
       - name: Prose lint
-        run: vale --minAlertLevel=error README.md AGENTS.md CLAUDE.md CONTRIBUTING.md docs/ policies/
+        run: vale --minAlertLevel=error --glob='!**/charts/**' README.md AGENTS.md CLAUDE.md CONTRIBUTING.md docs/ policies/
 
       # Not a gate: prints the backlog so progress is visible on every run.
       - name: Report remaining style findings

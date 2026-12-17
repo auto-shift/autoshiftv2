@@ -1,0 +1,20 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: placement-policy-{{POLICY_COMPONENT}}-remove-operator
+  namespace: ${POLICY_NAMESPACE}
+spec:
+  # Operator removal runs only on 'uninstall'. 'uninstall-operands' keeps the operator installed.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: 'autoshift.io/{{LABEL_PREFIX}}'
+              operator: In
+              values:
+                - 'uninstall'
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists

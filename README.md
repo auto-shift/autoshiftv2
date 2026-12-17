@@ -5,7 +5,7 @@
 [![Documentation](https://img.shields.io/badge/docs-auto--shift.github.io-1D4174?logo=materialformkdocs&logoColor=white)](https://auto-shift.github.io/autoshiftv2/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/auto-shift/autoshiftv2/blob/main/LICENSE)
 ![OpenShift Version](https://img.shields.io/badge/OpenShift-4.22-red?logo=redhatopenshift&logoColor=white)
-![Red Hat Advanced Cluster Management Version](https://img.shields.io/badge/Advanced_Cluster_Management-2.17-blue?logo=redhat&logoColor=white)
+![Red Hat Advanced Cluster Management Version](https://img.shields.io/badge/Advanced_Cluster_Management-5.0-blue?logo=redhat&logoColor=white)
 ![Red Hat OpenShift GitOps Version](https://img.shields.io/badge/OpenShift_GitOps-1.22-green?logo=argo&logoColor=white)
 
 AutoShiftv2 is an opinionated [Infrastructure-as-Code (IaC)](https://martinfowler.com/bliki/InfrastructureAsCode.html)
@@ -40,12 +40,12 @@ inside the range Red Hat OpenShift GitOps 1.22 supports.
 | Product | Version | Components | Supported OpenShift Container Platform |
 |---|---|---|---|
 | Red Hat OpenShift GitOps | 1.22 | Argo CD 3.5.3, Helm 4.2.4, Kustomize 5.8.1 | 4.18-4.22 |
-| Red Hat Advanced Cluster Management | 2.17 | multicluster engine 2.17 | See the support matrix |
+| Red Hat Advanced Cluster Management | 5.0 | multicluster engine 5.0 | See the support matrix |
 
 Red Hat publishes both, and they are the source for the rows above:
 
 - [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/1.22/html/release_notes/gitops-release-notes)
-- [Red Hat Advanced Cluster Management 2.17 support matrix](https://access.redhat.com/articles/7142376)
+- [Red Hat Advanced Cluster Management 5.0 support matrix](https://access.redhat.com/articles/7149098)
 
 AutoShift pins its own tooling to match what those products run, because the Red Hat OpenShift
 GitOps repository server renders the charts that reach a cluster and Red Hat Advanced Cluster
@@ -56,9 +56,9 @@ is how local output starts to diverge from the cluster.
 |---|---|---|
 | Helm | 4.2.4 | Red Hat OpenShift GitOps 1.22 |
 | Kustomize | 5.8.1 | Red Hat OpenShift GitOps 1.22 |
-| go-template-utils | 7.2.0 | Red Hat Advanced Cluster Management 2.17 |
+| go-template-utils | 7.3.0 | Red Hat Advanced Cluster Management 5.0 |
 | PolicyGenerator plugin | 1.19.0 | Pinned so rendered output cannot change without a change here |
-| Go | 1.27.4 | Floor set by go-template-utils, read from `tools/go.mod` |
+| Go | 1.27.5 | Floor set by go-template-utils, read from `tools/go.mod` |
 
 These are compatibility pins, not currency pins: move one when the channel it derives from moves,
 not when upstream releases. Every value lives in `versions.yaml`, which lists each file that must

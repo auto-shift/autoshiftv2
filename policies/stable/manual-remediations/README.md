@@ -29,6 +29,14 @@ only; there is no `enabled` flag, because the label is the switch.
 `policy-reject-unsigned-images` rolls every node and stops unsigned image pulls, so read it before
 enabling it.
 
+When `master-nodes` takes over master `evictionHard` through
+`config.masterNodes.evictionHard.memoryAvailable`, `policy-kubelet-eviction` stops asserting
+`autoshift-eviction-master` but does not delete an object that is already on the cluster. Finish the
+hand-off with the operator steps in
+[values-reference.md](../../../docs/values-reference.md#ownership-transfer-for-master-evictionhard).
+`worker-node-config` does the same for the worker pool through
+`config.workerNodes.evictionHard.memoryAvailable` and `autoshift-eviction-worker`.
+
 Quotas and network policies for application namespaces are not here. Both are per-application
 decisions, and one platform-wide value for either breaks operator namespaces. `policy-project-template`
 sets what a new project is born with, `policy-quota-guard` reports a quota that will reject pods, and

@@ -1,0 +1,32 @@
+# Local Storage Operator claiming exact disks by path through config.localStorage.localVolumes,
+# with one identical disk per node left free for another consumer (for example LVM Storage).
+# Guards the LocalVolume branch of policy-local-volume-set and that the default
+# nvme-localvolumeset, which would claim the disk meant to stay free, is not rendered. A second
+# entry covers the Filesystem branch: fsType, its own StorageClass, nodeSelector and tolerations.
+hubClusterSets:
+  hub:
+    labels:
+      local-storage: 'true'
+    config:
+      localStorage:
+        localVolumes:
+          odf:
+            devicePaths:
+              - /dev/disk/by-path/pci-0000:01:00.0-nvme-1
+              - /dev/disk/by-path/pci-0000:02:00.0-nvme-1
+              - /dev/disk/by-path/pci-0000:03:00.0-nvme-1
+          logs:
+            storageClassName: local-fs
+            volumeMode: Filesystem
+            fsType: xfs
+            devicePaths:
+              - /dev/disk/by-id/wwn-0x5000c500a0000001
+            nodeSelector:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: node-role.kubernetes.io/infra
+                      operator: Exists
+            tolerations:
+              - effect: NoSchedule
+                key: node-role.kubernetes.io/infra
+                operator: Exists
