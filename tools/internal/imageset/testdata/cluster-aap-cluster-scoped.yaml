@@ -1,0 +1,13 @@
+# A cluster-scoped Ansible Automation Platform install subscribes to <aap-channel>-cluster-scoped.
+# The pin exists only on that channel, so it must be validated and mirrored there, not on the
+# namespaced aap-channel the label names.
+clusters:
+  aap-cluster:
+    labels:
+      aap: 'true'
+      aap-subscription-name: ansible-automation-platform-operator
+      aap-channel: stable-2.6
+      aap-cluster-scoped: 'true'
+      aap-source: redhat-operators
+      aap-source-namespace: openshift-marketplace
+      aap-version: 'aap-operator.v2.6.0-0.200'

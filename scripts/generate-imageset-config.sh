@@ -385,6 +385,8 @@ validate_catalog_channels() {
 # the operator policies resolve it: the config list wins over the label for the same key. The channel is the
 # <label>-channel label of the same entry that carries the pin, so two entries in one file on different
 # channels keep their own channels.
+# An entry with aap-cluster-scoped: 'true' pins on <aap-channel>-cluster-scoped, the channel
+# extract_operators mirrors for it.
 extract_version_pins() {
     local values_file="$1"
     local raw
@@ -397,10 +399,10 @@ extract_version_pins() {
         ($e.config // {} | to_entries | .[] | select(.value | tag == "!!map") | .key as $k | .value as $v |
           select(($v.versions // []) | tag == "!!seq" and length > 0) |
           (($v.versions | .[]), ($v.startingCSV // "")) | select(. != null and . != "") |
-          "cfg|" + $id + "|" + $k + "|" + (. | tostring) + "|" + (($e.labels[$k + "-channel"] // "") | tostring)),
+          "cfg|" + $id + "|" + $k + "|" + (. | tostring) + "|" + (($e.labels[$k + "-channel"] // "") | tostring) + "|" + (($e.labels["aap-cluster-scoped"] // "") | tostring)),
         ($e.labels // {} | to_entries | .[] | select(.key | test("-version$")) | select((.value // "") != "") |
           (.key | sub("-version$"; "")) as $base |
-          "lbl|" + $id + "|" + $base + "|" + (.value | tostring) + "|" + (($e.labels[$base + "-channel"] // "") | tostring))
+          "lbl|" + $id + "|" + $base + "|" + (.value | tostring) + "|" + (($e.labels[$base + "-channel"] // "") | tostring) + "|" + (($e.labels["aap-cluster-scoped"] // "") | tostring))
       )' "$values_file" 2>&1); then
         log_error "$(basename "$values_file"): cannot read version pins: $raw" >&2
         return 1
@@ -408,7 +410,9 @@ extract_version_pins() {
     [[ -z "$raw" ]] && return 0
     awk -F'|' '{ k = $2 "|" $3; if ($1 == "cfg") cfg[k] = 1; line[NR] = $0 }
         END { for (i = 1; i <= NR; i++) { split(line[i], f, "|"); k = f[2] "|" f[3]
-              if (f[1] == "cfg" || !(k in cfg)) print f[3] "|" f[4] "|" f[5] } }' <<< "$raw" | sort -u
+              ch = f[5]
+              if (f[3] == "aap" && f[6] == "true" && ch != "" && ch !~ /-cluster-scoped$/) ch = ch "-cluster-scoped"
+              if (f[1] == "cfg" || !(k in cfg)) print f[3] "|" f[4] "|" ch } }' <<< "$raw" | sort -u
 }
 
 # Write PINS_FILE ("package|csv|channel" lines) for the operators being mirrored. Only labels that

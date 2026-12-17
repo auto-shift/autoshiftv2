@@ -265,6 +265,22 @@ func TestPinsInOneFileValidatedOnTheirOwnChannels(t *testing.T) {
 	}
 }
 
+// With aap-cluster-scoped: 'true', the Operator subscribes to <aap-channel>-cluster-scoped. That
+// channel is the one mirrored, and the pin, which only that channel carries, is validated on it.
+func TestAAPClusterScopedMirrorsAndPinsTheClusterScopedChannel(t *testing.T) {
+	log, set, err := generate(t, nil, "cluster-aap-cluster-scoped.yaml")
+	if err != nil {
+		t.Fatalf("generation failed: %v\n%s", err, log)
+	}
+	got := channels(t, set)
+	if _, ok := got["ansible-automation-platform-operator/stable-2.6-cluster-scoped"]; !ok {
+		t.Errorf("stable-2.6-cluster-scoped is not mirrored; got %v", got)
+	}
+	if _, ok := got["ansible-automation-platform-operator/stable-2.6"]; ok {
+		t.Errorf("the namespaced stable-2.6 channel is mirrored for a cluster-scoped install")
+	}
+}
+
 func TestPinMissingFromCatalogFails(t *testing.T) {
 	log, _, err := generate(t, nil, "clusterset.yaml", "cluster-bad-pin.yaml")
 	if err == nil {

@@ -1,0 +1,55 @@
+{
+  "schema": "olm.package",
+  "name": "ansible-automation-platform-operator",
+  "defaultChannel": "stable-2.6"
+}
+{
+  "schema": "olm.channel",
+  "name": "stable-2.6",
+  "package": "ansible-automation-platform-operator",
+  "entries": [
+    {
+      "name": "aap-operator.v2.6.0-0.100"
+    }
+  ]
+}
+{
+  "schema": "olm.channel",
+  "name": "stable-2.6-cluster-scoped",
+  "package": "ansible-automation-platform-operator",
+  "entries": [
+    {
+      "name": "aap-operator.v2.6.0-0.200"
+    }
+  ]
+}
+{
+  "schema": "olm.bundle",
+  "name": "aap-operator.v2.6.0-0.100",
+  "package": "ansible-automation-platform-operator",
+  "image": "registry.example.com/aap-operator-bundle@sha256:0000000000000000000000000000000000000000000000000000000000000001",
+  "properties": [
+    {
+      "type": "olm.package",
+      "value": {
+        "packageName": "ansible-automation-platform-operator",
+        "version": "2.6.0+0.100"
+      }
+    }
+  ]
+}
+{
+  "schema": "olm.bundle",
+  "name": "aap-operator.v2.6.0-0.200",
+  "package": "ansible-automation-platform-operator",
+  "image": "registry.example.com/aap-operator-bundle@sha256:0000000000000000000000000000000000000000000000000000000000000002",
+  "properties": [
+    {
+      "type": "olm.package",
+      "value": {
+        "packageName": "ansible-automation-platform-operator",
+        "version": "2.6.0+0.200"
+      }
+    }
+  ]
+}
