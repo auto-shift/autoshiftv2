@@ -1,0 +1,177 @@
+---
+# ArgoCD Application Example
+# This example shows how to deploy the cluster chart using ArgoCD
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: compact-cluster-cluster
+  namespace: argocd
+spec:
+  # Project the application belongs to
+  project: default
+
+  # Source configuration
+  source:
+    # Git repository containing the Helm chart
+    repoURL: https://github.com/your-org/your-repo.git
+    targetRevision: main
+    path: components/cluster-install
+
+    # Helm-specific configuration
+    helm:
+      # Values file to use (optional - can use inline values instead)
+      valueFiles:
+        - values.yaml
+
+      # Inline values (alternative to valueFiles)
+      # Uncomment and customize as needed
+      # values: |
+      #   clusterName: my-cluster
+      #   namespace: my-cluster
+      #   baseDomain: example.com
+      #   pullSecret:
+      #     dockerconfigjson: "..."
+      #   # ... rest of values
+
+  # Destination cluster and namespace
+  destination:
+    # Target cluster (in-cluster or named cluster)
+    server: https://kubernetes.default.svc
+    # MUST equal the chart's `namespace` value: with CreateNamespace=true ArgoCD creates this
+    # namespace before the reset-bmcs PreSync hook runs (the hook's resources live in it)
+    namespace: compact-cluster
+
+  # Sync policy configuration
+  syncPolicy:
+    # Automated sync configuration (optional)
+    automated:
+      # Automatically sync when git changes detected
+      prune: false  # Don't auto-delete resources (recommended for clusters)
+      selfHeal: true  # Auto-sync when cluster state drifts from git
+      # allowEmpty: false
+
+    # Sync options
+    syncOptions:
+      # REQUIRED when resetBMCs: "true" - the reset-bmcs PreSync hook runs before the chart's own
+      # Namespace object (wave -5) exists, so ArgoCD must create the namespace first
+      - CreateNamespace=true
+      # Respect the chart's resource policies
+      - PruneLast=true
+      # Respect sync waves for proper ordering
+      - RespectIgnoreDifferences=true
+
+    # Retry configuration for failed syncs
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  # Ignore differences in specific fields
+  ignoreDifferences:
+    # Ignore status fields managed by operators
+    - group: agent-install.openshift.io
+      kind: InfraEnv
+      jsonPointers:
+        - /status
+    - group: extensions.hive.openshift.io
+      kind: AgentClusterInstall
+      jsonPointers:
+        - /status
+        # Job-patched fields (required for selfHeal: true)
+        - /spec/holdInstallation
+        - /spec/manifestsConfigMapRefs
+    - group: hive.openshift.io
+      kind: ClusterDeployment
+      jsonPointers:
+        - /status
+    - group: metal3.io
+      kind: BareMetalHost
+      jsonPointers:
+        - /status
+        - /metadata/annotations/baremetalhost.metal3.io~1status
+        # Job-patched fields (required for selfHeal: true)
+        - /spec/image
+      jqPathExpressions:
+        - .metadata.annotations["baremetalhost.metal3.io/paused"]
+    # ManagedCluster labels/annotations added by ACM and policy frameworks
+    - group: cluster.open-cluster-management.io
+      kind: ManagedCluster
+      jsonPointers:
+        - /metadata/labels
+        - /metadata/annotations
+
+---
+# Alternative: Using Helm repository instead of Git
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: compact-cluster-cluster-helm
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    # Helm repository (if chart is published)
+    repoURL: https://charts.example.com
+    chart: cluster-installer
+    targetRevision: 0.1.0
+
+    helm:
+      valueFiles:
+        - values.yaml
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: compact-cluster
+
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      # PreSync hooks (reset-bmcs) need the namespace before the chart's Namespace resource syncs
+      - CreateNamespace=true
+      - PruneLast=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  # Ignore differences in specific fields
+  ignoreDifferences:
+    # Ignore status fields managed by operators
+    - group: agent-install.openshift.io
+      kind: InfraEnv
+      jsonPointers:
+        - /status
+    - group: extensions.hive.openshift.io
+      kind: AgentClusterInstall
+      jsonPointers:
+        - /status
+        # Job-patched fields (required for selfHeal: true)
+        - /spec/holdInstallation
+        - /spec/manifestsConfigMapRefs
+    - group: hive.openshift.io
+      kind: ClusterDeployment
+      jsonPointers:
+        - /status
+    - group: metal3.io
+      kind: BareMetalHost
+      jsonPointers:
+        - /status
+        - /metadata/annotations/baremetalhost.metal3.io~1status
+        # Job-patched fields (required for selfHeal: true)
+        - /spec/image
+      jqPathExpressions:
+        - .metadata.annotations["baremetalhost.metal3.io/paused"]
+    # ManagedCluster labels/annotations added by ACM and policy frameworks
+    - group: cluster.open-cluster-management.io
+      kind: ManagedCluster
+      jsonPointers:
+        - /metadata/labels
+        - /metadata/annotations

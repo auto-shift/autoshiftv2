@@ -254,14 +254,115 @@ Validate cluster-install config for clusters with createCluster: 'true'.
 Runs at Helm render time to catch config errors before they reach ACM.
 Collects all errors and reports them together.
 */}}
+{{/*
+Validation for clusterInstall.method: argocd. Call with (dict "path" $path "config" $mergedConfig).
+Prints one error per line.
+*/}}
+{{- define "autoshift.validate-cluster-install-argocd" -}}
+{{- $path := .path }}
+{{- $config := .config | default dict }}
+{{- $ci := $config.clusterInstall | default dict }}
+{{- $method := ($ci.method | default "siteconfig" | toString) }}
+{{- $validMethods := list "siteconfig" "argocd" }}
+{{- if not (has $method $validMethods) }}
+{{ printf "%s: clusterInstall.method must be one of: %s (got: %s)" $path (join ", " $validMethods) $method }}
+{{- end }}
+{{- if and (not (empty ($ci.argocd | default dict))) (ne $method "argocd") }}
+{{ printf "%s: clusterInstall.argocd is only used with clusterInstall.method: argocd" $path }}
+{{- end }}
+{{- if eq $method "argocd" }}
+{{- $ac := $ci.argocd | default dict }}
+{{- $hosts := $config.hosts | default dict }}
+{{- $validArgoKeys := list "registrationMode" "resetBMCs" "rebootBMCs" "cleanIronicNodes" "deployCertsToBMCs" "autoApproveHosts" "baremetalHostPaused" "inspection" "automatedCleaningMode" "bootMode" "baremetalHostResourcePolicy" "namespaceResourcePolicy" "kernelArguments" "clusterManifests" "clusterNetworkMTU" "capabilities" "proxy" "executionEnvironmentImage" "commonLabels" "addons" "secrets" "clusterCurator" "argocdAgent" "allowCascadeDelete" }}
+{{- range $key, $_ := $ac }}
+{{- if not (has $key $validArgoKeys) }}
+{{ printf "%s: clusterInstall.argocd.%s is not a recognized field (valid: %s)" $path $key (join ", " $validArgoKeys) }}
+{{- end }}
+{{- end }}
+{{- if ne ($ci.platform | default "baremetal" | toString) "baremetal" }}
+{{ printf "%s: clusterInstall.method: argocd requires platform: baremetal" $path }}
+{{- end }}
+{{- if not $ci.baseDomain }}
+{{ printf "%s: clusterInstall.baseDomain is required with method: argocd (it can't be read from the hub at ArgoCD render time)" $path }}
+{{- end }}
+{{- if not $ci.sshPublicKey }}
+{{ printf "%s: clusterInstall.sshPublicKey (inline) is required with method: argocd" $path }}
+{{- end }}
+{{- if $ci.sshPublicKeyRef }}
+{{ printf "%s: clusterInstall.sshPublicKeyRef is not supported with method: argocd; set sshPublicKey inline" $path }}
+{{- end }}
+{{- if dig "disconnected" "mirrorRegistry" "caRef" nil $config }}
+{{ printf "%s: disconnected.mirrorRegistry.caRef is not supported with method: argocd; set mirrorRegistry.ca inline" $path }}
+{{- end }}
+{{- $mode := ($ac.registrationMode | default "push" | toString) }}
+{{- if not (has $mode (list "push" "pull")) }}
+{{ printf "%s: clusterInstall.argocd.registrationMode must be push or pull (got: %s)" $path $mode }}
+{{- end }}
+{{- range $flag := (list "resetBMCs" "rebootBMCs" "cleanIronicNodes" "deployCertsToBMCs" "autoApproveHosts" "baremetalHostPaused" "inspection" "allowCascadeDelete") }}
+{{- if hasKey $ac $flag }}
+{{- if not (has (index $ac $flag | toString) (list "true" "false")) }}
+{{ printf "%s: clusterInstall.argocd.%s must be true or false (got: %v)" $path $flag (index $ac $flag) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and (or (eq (toString $ac.rebootBMCs) "true") (eq (toString $ac.cleanIronicNodes) "true")) (ne (toString $ac.resetBMCs) "true") }}
+{{ printf "%s: clusterInstall.argocd.rebootBMCs and cleanIronicNodes need resetBMCs: true" $path }}
+{{- end }}
+{{- if eq (toString $ac.autoApproveHosts) "true" }}
+{{- range $hostname, $host := $hosts }}
+{{- if empty ($host.rootDeviceHints | default dict) }}
+{{ printf "%s host %s: rootDeviceHints is required with clusterInstall.argocd.autoApproveHosts (the auto-approve Job pins the install disk from them)" $path $hostname }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $hostname, $host := $hosts }}
+{{- if and (or (eq (toString $ac.resetBMCs) "true") (eq (toString $ac.deployCertsToBMCs) "true")) (not $host.bmcIP) }}
+{{ printf "%s host %s: bmcIP is required when resetBMCs or deployCertsToBMCs is enabled" $path $hostname }}
+{{- end }}
+{{- if and $host.bootMode (not (has (toString $host.bootMode) (list "UEFI" "UEFISecureBoot" "legacy"))) }}
+{{ printf "%s host %s: bootMode must be UEFI, UEFISecureBoot or legacy (got: %s)" $path $hostname $host.bootMode }}
+{{- end }}
+{{- end }}
+{{- $secrets := $ac.secrets | default dict }}
+{{- range $key, $_ := $secrets }}
+{{- if not (has $key (list "source" "eso")) }}
+{{ printf "%s: clusterInstall.argocd.secrets.%s is not a recognized field (valid: source, eso)" $path $key }}
+{{- end }}
+{{- end }}
+{{- $source := ($secrets.source | default "policy" | toString) }}
+{{- if not (has $source (list "policy" "eso")) }}
+{{ printf "%s: clusterInstall.argocd.secrets.source must be policy or eso (got: %s)" $path $source }}
+{{- end }}
+{{- if eq $source "eso" }}
+{{- $eso := $secrets.eso | default dict }}
+{{- if not (dig "secretStoreRef" "name" "" $eso) }}
+{{ printf "%s: clusterInstall.argocd.secrets.eso.secretStoreRef.name is required with secrets.source: eso" $path }}
+{{- end }}
+{{- if not (dig "pullSecret" "key" "" $eso) }}
+{{ printf "%s: clusterInstall.argocd.secrets.eso.pullSecret.key is required with secrets.source: eso" $path }}
+{{- end }}
+{{- if not (dig "bmc" "key" "" $eso) }}
+{{- range $hostname, $host := $hosts }}
+{{- if and $host.bmcIP (not (dig "bmcCredentialRef" "name" "" $host)) }}
+{{ printf "%s host %s: secrets.eso.bmc.key or hosts.%s.bmcCredentialRef.name (the remote key) is required with secrets.source: eso" $path $hostname $hostname }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $ac.argocdAgent }}
+{{ printf "%s: clusterInstall.argocd.argocdAgent is not used by AutoShift. Enroll the cluster in the hub's Argo CD agent with the gitops-infra label (for example gitops-infra: 'agent-autonomous'); see docs/gitops-agent.md" $path }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "autoshift.validate-cluster-install" -}}
 
 {{/* ===== Valid key lists — add new fields here ===== */}}
-{{- $validCiKeys := list "createCluster" "platform" "baseDomain" "openshiftVersion" "cpuArch" "clusterImageSet" "openshiftChannel" "controlPlaneAgents" "workerAgents" "apiVip" "ingressVip" "mastersSchedulable" "cpuPartitioning" "fips" "installAttemptsLimit" "pullSecretRef" "bmcCredentialRef" "bmcEndpoint" "secretSourceNamespace" "sshPublicKey" "sshPublicKeyRef" "ntpSources" "klusterletAddons" "diskPartitions" }}
-{{- $validHostKeys := list "role" "bmcIP" "bmcPrefix" "bmcEndpoint" "bmcCredentialRef" "bootMACAddress" "primaryMac" "rootDeviceHints" "interfaces" "networking" }}
+{{- $validCiKeys := list "createCluster" "platform" "baseDomain" "openshiftVersion" "cpuArch" "clusterImageSet" "openshiftChannel" "controlPlaneAgents" "workerAgents" "apiVip" "ingressVip" "mastersSchedulable" "cpuPartitioning" "fips" "installAttemptsLimit" "pullSecretRef" "bmcCredentialRef" "bmcEndpoint" "secretSourceNamespace" "sshPublicKey" "sshPublicKeyRef" "ntpSources" "klusterletAddons" "diskPartitions" "method" "argocd" "fencing" }}
+{{- $validHostKeys := list "role" "bmcIP" "bmcPrefix" "bmcEndpoint" "bmcCredentialRef" "bootMACAddress" "primaryMac" "rootDeviceHints" "interfaces" "networking" "bootMode" }}
 {{- $validNetworkingKeys := list "clusterNetwork" "machineNetwork" "serviceNetwork" "interfaces" "routes" "dns" "ovsBridges" "ovnMappings" "nodeSelector" }}
-{{- $validInterfaceKeys := list "type" "name" "state" "mode" "mtu" "mac" "miimon" "ports" "ipv4" "ipv6" "id" "base" "ethtool" "stp" "mcastSnooping" "options" }}
-{{- $validRouteKeys := list "destination" "gateway" "interface" "metric" "tableId" }}
+{{- $validInterfaceKeys := list "type" "name" "state" "mode" "mtu" "mac" "miimon" "ports" "ipv4" "ipv6" "id" "base" "ethtool" "stp" "mcastSnooping" "options" "day2" }}
+{{- $validRouteKeys := list "destination" "gateway" "interface" "metric" "tableId" "day2" }}
 {{- $validSshRefKeys := list "name" "key" "namespace" }}
 {{- $validAwsKeys := list "region" "credentialRef" "sshPrivateKeyRef" "sshPublicKey" "sshKeyRef" "fips" "networkType" "zones" "controlPlane" "workers" }}
 {{- $validAwsCpKeys := list "instanceType" "rootVolume" }}
@@ -276,6 +377,10 @@ Collects all errors and reports them together.
 {{- $validNetworkDeviceKeys := list "gateway" "ipAddrs" "nameservers" }}
 
 {{- range $clusterName, $cluster := ($.Values.clusters | default dict) }}
+  {{- /* Validate what the hub will actually render: the cluster config merged over its clusterset's
+       config and the top-level config (same merge as the cluster-config-maps policy). */}}
+  {{- $merged := (include "autoshift.clusterInstall.merged" (dict "root" $ "cluster" $cluster) | fromYaml) }}
+  {{- $cluster = (dict "config" $merged.config "labels" $merged.labels) }}
   {{- $ci := (dig "config" "clusterInstall" dict $cluster) }}
   {{- if eq (toString ($ci.createCluster | default "")) "true" }}
     {{- $networking := (dig "config" "networking" dict $cluster) }}
@@ -412,8 +517,18 @@ Collects all errors and reports them together.
     {{- end }}
 
     {{/* Required secret references */}}
-    {{- if not $ci.pullSecretRef }}
+    {{- $mergedCi := $ci }}
+    {{- $esoSecrets := and (eq (toString $mergedCi.method) "argocd") (eq (dig "argocd" "secrets" "source" "policy" $mergedCi | toString) "eso") }}
+    {{- if and (not $ci.pullSecretRef) (not $esoSecrets) }}
       {{- $errors = append $errors (printf "%s: clusterInstall.pullSecretRef is required" $path) }}
+    {{- end }}
+
+    {{/* ===== method: argocd (validated on the merged cluster > clusterset > default config) ===== */}}
+    {{- $argoErrorStr := (include "autoshift.validate-cluster-install-argocd" (dict "path" $path "config" $merged.config "labels" $merged.labels)) | trim }}
+    {{- if $argoErrorStr }}
+      {{- range splitList "\n" $argoErrorStr }}
+        {{- $errors = append $errors . }}
+      {{- end }}
     {{- end }}
 
     {{/* ===== AWS-specific validations ===== */}}
@@ -687,6 +802,39 @@ Collects all errors and reports them together.
       {{- if and (eq $cpCount 1) (gt $hostCount 1) }}
         {{- $errors = append $errors (printf "%s: SNO (controlPlaneAgents: 1) must have exactly 1 host, got %d" $path $hostCount) }}
       {{- end }}
+      {{/* Two-node topologies (docs/cluster-install.md, "Two-node topologies") */}}
+      {{- $arbiterHosts := 0 }}
+      {{- $masterHosts := 0 }}
+      {{- $workerHosts := 0 }}
+      {{- range $_, $h := $hosts }}
+        {{- $r := ($h.role | default "master" | toString) }}
+        {{- if eq $r "arbiter" }}{{ $arbiterHosts = add1 $arbiterHosts }}{{ else if eq $r "worker" }}{{ $workerHosts = add1 $workerHosts }}{{ else }}{{ $masterHosts = add1 $masterHosts }}{{ end }}
+      {{- end }}
+      {{- $ocpVer := (toString ($ci.openshiftVersion | default "")) }}
+      {{- if gt $arbiterHosts 0 }}
+        {{- if ne $cpCount 2 }}
+          {{- $errors = append $errors (printf "%s: arbiter hosts (two-node arbiter) need controlPlaneAgents: 2 (got: %d); other layouts are not supported" $path $cpCount) }}
+        {{- end }}
+        {{- if or (ne $arbiterHosts 1) (ne $masterHosts 2) }}
+          {{- $errors = append $errors (printf "%s: two-node arbiter needs exactly 2 master hosts and 1 arbiter host (got: %d master, %d arbiter)" $path $masterHosts $arbiterHosts) }}
+        {{- end }}
+        {{- if and $ocpVer (not (semverCompare ">=4.19.0-0" $ocpVer)) }}
+          {{- $errors = append $errors (printf "%s: two-node arbiter needs openshiftVersion 4.19 or later (got: %s)" $path $ocpVer) }}
+        {{- end }}
+      {{- end }}
+      {{- if eq (toString ($ci.fencing | default false)) "true" }}
+        {{- if or (ne $cpCount 2) (ne $masterHosts 2) (gt $arbiterHosts 0) (gt $workerHosts 0) }}
+          {{- $errors = append $errors (printf "%s: clusterInstall.fencing (two-node fencing) needs controlPlaneAgents: 2 and exactly 2 master hosts, with no arbiter or worker hosts" $path) }}
+        {{- end }}
+        {{- if and $ocpVer (not (semverCompare ">=4.20.0-0" $ocpVer)) }}
+          {{- $errors = append $errors (printf "%s: two-node fencing needs openshiftVersion 4.20 or later (got: %s; 4.20-4.21 install as TechPreviewNoUpgrade)" $path $ocpVer) }}
+        {{- end }}
+        {{- range $hn, $h := $hosts }}
+          {{- if not (contains "redfish" (toString ($h.bmcPrefix | default ""))) }}
+            {{- $errors = append $errors (printf "%s host %s: two-node fencing needs a Redfish BMC (bmcPrefix containing redfish; IPMI is not supported)" $path $hn) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
     {{- end }}
 
     {{/* Valid modes */}}
@@ -834,10 +982,10 @@ Collects all errors and reports them together.
       {{- end }}
 
       {{/* Validate role */}}
-      {{- $validRoles := list "master" "worker" }}
+      {{- $validRoles := list "master" "worker" "arbiter" }}
       {{- $role := ($host.role | default "master" | toString) }}
       {{- if not (has $role $validRoles) }}
-        {{- $errors = append $errors (printf "%s host %s: role must be 'master' or 'worker' (got: %s)" $path $hostname $role) }}
+        {{- $errors = append $errors (printf "%s host %s: role must be 'master', 'worker' or 'arbiter' (got: %s)" $path $hostname $role) }}
       {{- end }}
 
       {{/* Validate rootDeviceHints keys */}}

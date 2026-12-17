@@ -1,0 +1,298 @@
+---
+- name: Reset BMCs to Clean State
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    _bmc_hosts: "{{ lookup('env', 'BMC_HOSTS') | from_json }}"
+  tasks:
+    # ArgoCD re-sync guard: PreSync hooks run on every sync, but a BMC reset is only safe before the
+    # install starts. SKIP_IF_INSTALL_STARTED is set by the chart in ArgoCD mode.
+    - name: Check whether this cluster's install has already started
+      kubernetes.core.k8s_info:
+        api_version: extensions.hive.openshift.io/v1beta1
+        kind: AgentClusterInstall
+        name: "{{ lookup('env', 'CLUSTER_NAME') }}"
+        namespace: "{{ lookup('env', 'CLUSTER_NAMESPACE') }}"
+      register: _existing_aci
+      when: lookup('env', 'SKIP_IF_INSTALL_STARTED') | default('false', true) | bool
+
+    - name: Report skipped BMC reset
+      ansible.builtin.debug:
+        msg: >-
+          AgentClusterInstall {{ lookup('env', 'CLUSTER_NAMESPACE') }}/{{ lookup('env', 'CLUSTER_NAME') }}
+          already exists, so the install has started. Skipping the BMC reset.
+      when: (_existing_aci.resources | default([]) | length) > 0
+
+    - name: End the play when the install has already started
+      ansible.builtin.meta: end_host
+      when: (_existing_aci.resources | default([]) | length) > 0
+
+    # Hosts carrying credentialsSecret/credentialsNamespace (createSecrets: "false") get their
+    # username/password from the pre-created <node>-bmc Secret instead of the environment.
+    - name: Read BMC credentials from Secrets
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Secret
+        name: "{{ item.credentialsSecret }}"
+        namespace: "{{ item.credentialsNamespace }}"
+      loop: "{{ _bmc_hosts | selectattr('credentialsSecret', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: _bmc_secret_lookup
+      no_log: true
+
+    - name: Fail if a BMC credentials Secret is missing or incomplete
+      ansible.builtin.fail:
+        msg: >-
+          Secret {{ item.item.credentialsNamespace }}/{{ item.item.credentialsSecret }} for {{ item.item.name }}
+          must exist with keys 'username' and 'password' (createSecrets is "false").
+      when: >-
+        (item.resources | length == 0) or
+        ('username' not in item.resources[0].data) or ('password' not in item.resources[0].data)
+      loop: "{{ _bmc_secret_lookup.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Merge Secret credentials into the host list
+      ansible.builtin.set_fact:
+        _bmc_hosts_resolved: >-
+          {{ (_bmc_hosts_resolved | default(_bmc_hosts | rejectattr('credentialsSecret', 'defined') | list))
+             + [item.item | combine({'username': item.resources[0].data.username | b64decode | trim,
+                                     'password': item.resources[0].data.password | b64decode | trim})] }}
+      loop: "{{ _bmc_secret_lookup.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      no_log: true
+
+    - name: Use the resolved host list
+      ansible.builtin.set_fact:
+        _bmc_hosts: "{{ _bmc_hosts_resolved }}"
+      when: _bmc_hosts_resolved is defined
+      no_log: true
+
+    - name: Discover Redfish manager endpoint
+      ansible.builtin.uri:
+        url: "https://{{ item.address }}/redfish/v1/Managers"
+        method: GET
+        user: "{{ item.username }}"
+        password: "{{ item.password }}"
+        force_basic_auth: true
+        validate_certs: false
+      register: _managers_discovery
+      loop: "{{ _bmc_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Discover Redfish system endpoint
+      ansible.builtin.uri:
+        url: "https://{{ item.address }}/redfish/v1/Systems"
+        method: GET
+        user: "{{ item.username }}"
+        password: "{{ item.password }}"
+        force_basic_auth: true
+        validate_certs: false
+      register: _systems_discovery
+      loop: "{{ _bmc_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Enrich host inventory with discovered Redfish paths
+      ansible.builtin.set_fact:
+        _bmc_hosts_discovered: "{{ (_bmc_hosts_discovered | default([])) + [_host] }}"
+      vars:
+        _host: >-
+          {{ _bmc_hosts[idx] | combine({
+            'manager_path': _managers_discovery.results[idx].json.Members[0]['@odata.id'],
+            'system_path': _systems_discovery.results[idx].json.Members[0]['@odata.id']
+          }) }}
+      loop: "{{ range(_bmc_hosts | length) | list }}"
+      loop_control:
+        loop_var: idx
+        label: "{{ _bmc_hosts[idx].name }}"
+
+    - name: Update host inventory with discovered paths
+      ansible.builtin.set_fact:
+        _bmc_hosts: "{{ _bmc_hosts_discovered }}"
+
+    - name: Discover virtual media collection
+      ansible.builtin.uri:
+        url: "https://{{ item.address }}{{ item.manager_path }}/VirtualMedia"
+        method: GET
+        user: "{{ item.username }}"
+        password: "{{ item.password }}"
+        force_basic_auth: true
+        validate_certs: false
+      register: _vmedia_discovery
+      loop: "{{ _bmc_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Enrich host inventory with virtual media members
+      ansible.builtin.set_fact:
+        _bmc_hosts_vmedia: "{{ (_bmc_hosts_vmedia | default([])) + [_host] }}"
+      vars:
+        _host: >-
+          {{ _bmc_hosts[idx] | combine({
+            'vmedia_members': _vmedia_discovery.results[idx].json.Members
+          }) }}
+      loop: "{{ range(_bmc_hosts | length) | list }}"
+      loop_control:
+        loop_var: idx
+        label: "{{ _bmc_hosts[idx].name }}"
+
+    - name: Update host inventory with virtual media members
+      ansible.builtin.set_fact:
+        _bmc_hosts: "{{ _bmc_hosts_vmedia }}"
+
+    - name: Check if BMC reboot is enabled
+      ansible.builtin.set_fact:
+        _reboot_bmcs: "{{ lookup('env', 'REBOOT_BMCS') | default('false', true) }}"
+
+    - name: Reboot BMCs
+      ansible.builtin.uri:
+        url: "https://{{ item.address }}{{ item.manager_path }}/Actions/Manager.Reset"
+        method: POST
+        user: "{{ item.username }}"
+        password: "{{ item.password }}"
+        force_basic_auth: true
+        validate_certs: false
+        status_code: [200, 204]
+        body_format: json
+        body:
+          ResetType: "GracefulRestart"
+      loop: "{{ _bmc_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: _reboot_bmcs | bool
+
+    - name: Wait for BMCs to come back online
+      ansible.builtin.uri:
+        url: "https://{{ item.address }}{{ item.manager_path }}"
+        method: GET
+        user: "{{ item.username }}"
+        password: "{{ item.password }}"
+        force_basic_auth: true
+        validate_certs: false
+        status_code: [200]
+      register: _bmc_status
+      until: _bmc_status is not failed
+      retries: 60
+      delay: 5
+      loop: "{{ _bmc_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: _reboot_bmcs | bool
+
+    - name: Eject all virtual media
+      ansible.builtin.uri:
+        url: "https://{{ item.0.address }}{{ item.1['@odata.id'] }}/Actions/VirtualMedia.EjectMedia"
+        method: POST
+        user: "{{ item.0.username }}"
+        password: "{{ item.0.password }}"
+        force_basic_auth: true
+        validate_certs: false
+        status_code: [200, 204, 400, 500]
+        body_format: json
+        body: {}
+      loop: "{{ _bmc_hosts | subelements('vmedia_members') }}"
+      loop_control:
+        label: "{{ item.0.name }} - {{ item.1['@odata.id'].split('/')[-1] }}"
+
+    - name: Clear boot override
+      ansible.builtin.uri:
+        url: "https://{{ item.address }}{{ item.system_path }}"
+        method: PATCH
+        user: "{{ item.username }}"
+        password: "{{ item.password }}"
+        force_basic_auth: true
+        validate_certs: false
+        status_code: [200, 204]
+        body_format: json
+        body:
+          Boot:
+            BootSourceOverrideTarget: "None"
+            BootSourceOverrideEnabled: "Disabled"
+      loop: "{{ _bmc_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Check if Ironic cleanup is enabled
+      ansible.builtin.set_fact:
+        _clean_ironic: "{{ lookup('env', 'CLEAN_IRONIC_NODES') | default('false', true) }}"
+
+    - name: Build BMC address lookup set
+      ansible.builtin.set_fact:
+        _bmc_addresses: "{{ _bmc_hosts | map(attribute='address') | list }}"
+      when: _clean_ironic | bool
+
+    - name: Find metal3 pod
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: openshift-machine-api
+        label_selectors:
+          - baremetal.openshift.io/cluster-baremetal-operator=metal3-state
+        field_selectors:
+          - status.phase=Running
+      register: _metal3_pods
+      when: _clean_ironic | bool
+
+    - name: End Ironic cleanup if metal3 pod not found
+      ansible.builtin.debug:
+        msg: "metal3 pod not found, skipping Ironic node cleanup"
+      when: _clean_ironic | bool and (_metal3_pods.resources | default([]) | length) == 0
+
+    - name: Get Ironic node list
+      kubernetes.core.k8s_exec:
+        namespace: openshift-machine-api
+        pod: "{{ _metal3_pods.resources[0].metadata.name }}"
+        container: metal3-ironic
+        command: >-
+          curl -sf --unix-socket /shared/ironic.sock
+          http://localhost/v1/nodes/detail
+      register: _ironic_nodes
+      when: _clean_ironic | bool and (_metal3_pods.resources | default([]) | length) > 0
+
+    - name: Find stale Ironic nodes matching our BMC addresses
+      ansible.builtin.set_fact:
+        _stale_ironic_nodes: >-
+          {{
+            (_ironic_nodes.stdout | from_json).nodes
+            | selectattr('driver_info.redfish_address', 'defined')
+            | selectattr('driver_info.redfish_address', 'search', '(' + (_bmc_addresses | join('|')) + ')')
+            | map(attribute='uuid')
+            | list
+          }}
+      when: _clean_ironic | bool and _ironic_nodes.stdout is defined
+
+    - name: Delete stale Ironic nodes
+      kubernetes.core.k8s_exec:
+        namespace: openshift-machine-api
+        pod: "{{ _metal3_pods.resources[0].metadata.name }}"
+        container: metal3-ironic
+        command: >-
+          curl -sf --unix-socket /shared/ironic.sock
+          -X PUT -H 'Content-Type: application/json'
+          -d '{"reason":"reset-bmcs cleanup"}'
+          http://localhost/v1/nodes/{{ item }}/maintenance
+      loop: "{{ _stale_ironic_nodes | default([]) }}"
+      loop_control:
+        label: "{{ item }}"
+      ignore_errors: true
+      when: _clean_ironic | bool
+
+    - name: Confirm deletion of stale Ironic nodes
+      kubernetes.core.k8s_exec:
+        namespace: openshift-machine-api
+        pod: "{{ _metal3_pods.resources[0].metadata.name }}"
+        container: metal3-ironic
+        command: >-
+          curl -sf -w '\n' --unix-socket /shared/ironic.sock
+          -X DELETE
+          http://localhost/v1/nodes/{{ item }}
+      loop: "{{ _stale_ironic_nodes | default([]) }}"
+      loop_control:
+        label: "{{ item }}"
+      ignore_errors: true
+      when: _clean_ironic | bool

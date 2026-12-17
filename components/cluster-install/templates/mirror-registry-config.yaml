@@ -1,0 +1,26 @@
+{{- include "cluster.init" . }}
+{{- /* Install-time mirror registry config for the Assisted Installer: referenced by
+     AgentClusterInstall.spec.mirrorRegistryRef and InfraEnv.spec.mirrorRegistryRef.
+     mirrorRegistryConfig.registriesConf is a registries.conf (TOML) document;
+     mirrorRegistryConfig.caBundle is the mirror registry CA (PEM). */}}
+{{- with .Values.mirrorRegistryConfig }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name | default "mirror-registry-config" }}
+  namespace: {{ $.Values.namespace }}
+{{- if $.Values.commonLabels }}
+  labels:
+    {{- include "cluster.commonLabels" $ | nindent 4 }}
+{{- end }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "-2"
+data:
+  registries.conf: |
+    {{- .registriesConf | trim | nindent 4 }}
+{{- if .caBundle }}
+  ca-bundle.crt: |
+    {{- .caBundle | trim | nindent 4 }}
+{{- end }}
+{{- end }}

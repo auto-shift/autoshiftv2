@@ -1,0 +1,107 @@
+{{- include "cluster.init" . }}
+{{- $aci := .Values.agentClusterInstall }}
+{{- $ico := $aci.installConfigOverrides | default dict }}
+{{- /* install-config overrides: only keys that are set are rendered */}}
+{{- $overrides := dict }}
+{{- if $ico.cpuPartitioningMode }}
+{{- $_ := set $overrides "cpuPartitioningMode" $ico.cpuPartitioningMode }}
+{{- end }}
+{{- if $ico.capabilities }}
+{{- $caps := dict }}
+{{- if $ico.capabilities.baselineCapabilitySet }}
+{{- $_ := set $caps "baselineCapabilitySet" $ico.capabilities.baselineCapabilitySet }}
+{{- end }}
+{{- if hasKey $ico.capabilities "additionalEnabledCapabilities" }}
+{{- $_ := set $caps "additionalEnabledCapabilities" $ico.capabilities.additionalEnabledCapabilities }}
+{{- end }}
+{{- $_ := set $overrides "capabilities" $caps }}
+{{- end }}
+{{- if $ico.imageDigestSources }}
+{{- $sources := list }}
+{{- range $ico.imageDigestSources }}
+{{- $sources = append $sources (dict "source" .source "mirrors" .mirrors) }}
+{{- end }}
+{{- $_ := set $overrides "imageDigestSources" $sources }}
+{{- end }}
+{{- if $ico.additionalTrustBundle }}
+{{- $_ := set $overrides "additionalTrustBundle" $ico.additionalTrustBundle }}
+{{- end }}
+{{- if $ico.proxy }}
+{{- $_ := set $overrides "proxy" (dict "httpProxy" ($ico.proxy.httpProxy | default "") "httpsProxy" ($ico.proxy.httpsProxy | default "") "noProxy" ($ico.proxy.noProxy | default "")) }}
+{{- end }}
+{{- if eq (toString $ico.fips) "true" }}
+{{- $_ := set $overrides "fips" true }}
+{{- end }}
+---
+apiVersion: extensions.hive.openshift.io/v1beta1
+kind: AgentClusterInstall
+metadata:
+  name: {{ .Values.clusterName }}
+  namespace: {{ .Values.namespace }}
+{{- if .Values.commonLabels }}
+  labels:
+    {{- include "cluster.commonLabels" . | nindent 4 }}
+{{- end }}
+  annotations:
+    argocd.argoproj.io/ignore-differences: |
+      jsonPointers:
+        - /spec/holdInstallation
+        - /spec/manifestsConfigMapRefs
+{{- if $overrides }}
+    agent-install.openshift.io/install-config-overrides: |
+      {{- toPrettyJson $overrides | nindent 6 }}
+{{- end }}
+spec:
+{{- $totalAgents := add $aci.provisionRequirements.controlPlaneAgents $aci.provisionRequirements.workerAgents ($aci.provisionRequirements.arbiterAgents | default 0) }}
+{{- if gt $totalAgents 1 }}
+{{- if $aci.platformType }}
+  platformType: {{ $aci.platformType }}
+{{- end }}
+  apiVIP: {{ $aci.apiVIP | quote }}
+  ingressVIP: {{ $aci.ingressVIP | quote }}
+{{- end }}
+{{- if hasKey $aci "mastersSchedulable" }}
+  mastersSchedulable: {{ $aci.mastersSchedulable }}
+{{- end }}
+  clusterDeploymentRef:
+    name: {{ .Values.clusterName }}
+  imageSetRef:
+    name: {{ $aci.imageSetRef }}
+{{- if .Values.mirrorRegistryConfig }}
+  mirrorRegistryRef:
+    name: {{ .Values.mirrorRegistryConfig.name | default "mirror-registry-config" }}
+    namespace: {{ .Values.namespace }}
+{{- end }}
+{{- if or (eq .Values.registrationMode "pull") (and .Values.argocdAgent (eq (.Values.argocdAgent.enabled | default "false" | toString) "true")) }}
+  holdInstallation: true
+{{- end }}
+{{- if or (and .Values.clusterManifests (gt (len .Values.clusterManifests) 0)) $aci.networking.clusterNetworkMTU }}
+  manifestsConfigMapRefs:
+    - name: cluster-manifests
+{{- end }}
+  networking:
+    clusterNetwork:
+{{- range $aci.networking.clusterNetwork }}
+    - cidr: {{ .cidr }}
+      hostPrefix: {{ .hostPrefix }}
+{{- end }}
+{{- if $aci.networking.machineNetwork }}
+    machineNetwork:
+{{- range $aci.networking.machineNetwork }}
+    - cidr: {{ .cidr }}
+{{- end }}
+{{- end }}
+    serviceNetwork:
+{{- range $aci.networking.serviceNetwork }}
+    - {{ . }}
+{{- end }}
+{{- if $aci.networking.networkType }}
+    networkType: {{ $aci.networking.networkType }}
+{{- end }}
+  provisionRequirements:
+    controlPlaneAgents: {{ $aci.provisionRequirements.controlPlaneAgents }}
+    workerAgents: {{ $aci.provisionRequirements.workerAgents }}
+{{- if $aci.provisionRequirements.arbiterAgents }}
+    arbiterAgents: {{ $aci.provisionRequirements.arbiterAgents }}
+{{- end }}
+  sshPublicKey: {{ .Values.sshPublicKey | quote }}

@@ -1476,6 +1476,7 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `mcastSnooping` | bool | No | linux-bridge only. Multicast snooping; omit to keep the kernel default (on) |
 | `options` | map | No | linux-bridge only. Passed through to nmstate `bridge.options`; set `stp` and `mcastSnooping` with their own keys |
 | `ethtool` | map | No | Passed through verbatim to nmstate, for example `ring` and `coalesce`. A host's `ethtool` block replaces the topology block; an empty block removes it |
+| `day2` | bool | No | Day-2 NNCP rendering. The install uplink (the interface of the default route, its VLAN base and bond ports) is skipped because OVN moves it into `br-ex`; every other interface is rendered. `true` forces an interface in, `false` keeps it out. Routes take the same key, and `dns.day2: true` renders DNS when an uplink exists. See the nmstate policy README |
 
 #### NMState example: bond + VLAN with static IPs
 

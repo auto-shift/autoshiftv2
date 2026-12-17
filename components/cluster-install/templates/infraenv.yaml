@@ -1,0 +1,53 @@
+{{- include "cluster.init" . }}
+{{- $ie := .Values.infraEnv | default dict }}
+---
+apiVersion: agent-install.openshift.io/v1beta1
+kind: InfraEnv
+metadata:
+  name: {{ .Values.clusterName }}
+  namespace: {{ .Values.namespace }}
+{{- if .Values.commonLabels }}
+  labels:
+    {{- include "cluster.commonLabels" . | nindent 4 }}
+{{- end }}
+spec:
+  clusterRef:
+    name: {{ .Values.clusterName }}
+    namespace: {{ .Values.namespace }}
+  pullSecretRef:
+    name: {{ .Values.pullSecretName | default "pull-secret" }}
+  sshAuthorizedKey: {{ .Values.sshPublicKey | quote }}
+{{- if $ie.cpuArchitecture }}
+  cpuArchitecture: {{ $ie.cpuArchitecture }}
+{{- end }}
+{{- if $ie.kernelArguments }}
+  kernelArguments:
+{{- range $ie.kernelArguments }}
+      - operation: {{ .operation }}
+        value: {{ .value | quote }}
+{{- end }}
+{{- end }}
+{{- if $ie.additionalNTPSources }}
+  additionalNTPSources:
+{{- range $ie.additionalNTPSources }}
+    - {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- if .Values.mirrorRegistryConfig }}
+  mirrorRegistryRef:
+    name: {{ .Values.mirrorRegistryConfig.name | default "mirror-registry-config" }}
+    namespace: {{ .Values.namespace }}
+{{- end }}
+{{- if $ie.imageType }}
+  imageType: {{ $ie.imageType }}
+{{- end }}
+{{- if $ie.additionalTrustBundle }}
+  additionalTrustBundle: |
+    {{- $ie.additionalTrustBundle | trim | nindent 4 }}
+{{- end }}
+{{- if $ie.ignitionConfigOverride }}
+  ignitionConfigOverride: {{ $ie.ignitionConfigOverride | quote }}
+{{- end }}
+  nmStateConfigLabelSelector:
+    matchLabels:
+      infraenvs.agent-install.openshift.io: {{ .Values.clusterName | quote }}

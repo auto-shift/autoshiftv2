@@ -1,0 +1,109 @@
+{{- /*
+One ArgoCD Application per cluster with clusterInstall.method: argocd. Each one renders the
+components/cluster-install chart, which runs the sync-wave install flow (BMC jobs, pull-mode
+registration, argocd-agent enrollment) from the cluster's merged AutoShift config.
+
+prune is off and there is no resources-finalizer unless clusterInstall.argocd.allowCascadeDelete
+is true. Removing a cluster from values (or deleting the Application) then leaves the cluster's
+BareMetalHosts, ClusterDeployment and namespace in place. Teardown is deliberate: see
+docs/cluster-install.md.
+*/}}
+{{- if not (has "cluster-install" ((.Values).excludePolicies | default list)) }}
+{{- $gitopsNamespace := include "autoshift.gitopsNamespace" . }}
+{{- $suffix := include "autoshift.clusterSetSuffix" . }}
+{{- range $name := (include "autoshift.clusterInstall.argocdClusters" . | fromJsonArray) }}
+{{- $m := include "autoshift.clusterInstall.merged" (dict "root" $ "cluster" (index $.Values.clusters $name)) | fromYaml }}
+{{- $ac := dig "clusterInstall" "argocd" dict $m.config }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ printf "%s-install-%s" $.Release.Name $name }}
+  namespace: {{ $gitopsNamespace }}
+  labels:
+    app: "{{ $.Release.Name }}-cluster-install"
+    autoshift.io/cluster-install: {{ $name | quote }}
+    velero.io/exclude-from-backup: "true"
+{{- if eq (toString $ac.allowCascadeDelete) "true" }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+{{- end }}
+spec:
+  project: default
+  revisionHistoryLimit: {{ $.Values.revisionHistoryLimit | default 3 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $name }}
+  source:
+{{- if $.Values.autoshiftOciRegistry }}
+{{- /* components/cluster-install is published as "cluster-installer": policies/cluster-install is the policy */}}
+    repoURL: {{ $.Values.autoshiftOciRepo }}/cluster-installer
+    path: .
+    targetRevision: {{ required "autoshiftOciVersion is required in OCI mode" $.Values.autoshiftOciVersion }}
+{{- else }}
+    repoURL: {{ $.Values.autoshiftGitRepo }}
+    path: components/cluster-install
+    targetRevision: {{ $.Values.autoshiftGitBranchTag }}
+{{- end }}
+    helm:
+      releaseName: {{ $name }}
+      valuesObject:
+        autoshift:
+          clusterName: {{ $name }}
+          clusterSetSuffix: {{ $suffix | quote }}
+          owningNamespace: {{ printf "policies-%s" $.Release.Name }}
+          config:
+            {{- $m.config | toYaml | nindent 12 }}
+  syncPolicy:
+{{- if not (($.Values.autoshift).dryRun) }}
+    automated:
+      prune: false
+      selfHeal: true
+{{- end }}
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 20
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+  ignoreDifferences:
+    - group: agent-install.openshift.io
+      kind: InfraEnv
+      jsonPointers:
+        - /status
+    - group: extensions.hive.openshift.io
+      kind: AgentClusterInstall
+      jsonPointers:
+        - /status
+        - /spec/holdInstallation
+        - /spec/manifestsConfigMapRefs
+    - group: hive.openshift.io
+      kind: ClusterDeployment
+      jsonPointers:
+        - /status
+    - group: metal3.io
+      kind: BareMetalHost
+      jsonPointers:
+        - /status
+        - /spec/image
+        - /metadata/annotations/baremetalhost.metal3.io~1status
+      jqPathExpressions:
+        - .metadata.annotations["baremetalhost.metal3.io/paused"]
+    # Install-step Jobs: the pod template is immutable. Without this, any later chart change to a
+    # Job breaks every installed cluster's sync ("field is immutable"). With RespectIgnoreDifferences
+    # the live template is kept; delete a Job to re-run it with the new template.
+    - group: batch
+      kind: Job
+      jsonPointers:
+        - /spec/template
+        - /spec/selector
+    - group: cluster.open-cluster-management.io
+      kind: ManagedCluster
+      jsonPointers:
+        - /metadata/labels
+        - /metadata/annotations
+{{- end }}
+{{- end }}

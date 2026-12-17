@@ -1,0 +1,67 @@
+# AutoShift-mode render fixture: SNO on an LACP bond (port of the sno-01 lab build).
+# Rendered in CI with `helm template` and compared to the flat-values build of the same hardware.
+autoshift:
+  clusterName: sno-01
+  owningNamespace: policies-autoshift
+  config:
+    clusterSet: managed
+    networking:
+      clusterNetwork: { cidr: 10.128.0.0/14, hostPrefix: 23 }
+      serviceNetwork: [172.30.0.0/16]
+      interfaces:
+        enp4s0: { type: ethernet, name: enp4s0, mac: '52:54:00:00:00:04', mtu: 1500 }
+        enp5s0: { type: ethernet, name: enp5s0, mac: '52:54:00:00:00:05', mtu: 1500 }
+        bond: { type: bond, name: bond0, mode: 802.3ad, miimon: '100', options: { xmit_hash_policy: layer2+3 }, ports: [enp4s0, enp5s0], mtu: 1500, ipv4: static }
+      routes:
+        default: { destination: 0.0.0.0/0, gateway: 192.168.10.1, interface: bond0 }
+      dns:
+        servers: [192.168.10.1]
+    hosts:
+      node0:
+        role: master
+        bmcIP: 192.168.11.20
+        bmcPrefix: redfish-virtualmedia+https
+        bmcEndpoint: /redfish/v1/Systems/system
+        bootMACAddress: '52:54:00:00:00:04'
+        rootDeviceHints: { wwn: eui.0000000000000001 }
+        interfaces:
+          - { name: enp4s0, macAddress: '52:54:00:00:00:04' }
+          - { name: enp5s0, macAddress: '52:54:00:00:00:05' }
+        networking:
+          interfaces:
+            bond:
+              ipv4:
+                addresses: [{ ip: 192.168.10.200, prefixLength: 24 }]
+    clusterInstall:
+      createCluster: 'true'
+      method: argocd
+      baseDomain: example.com
+      openshiftVersion: '4.22.6'
+      controlPlaneAgents: 1
+      cpuPartitioning: AllNodes
+      sshPublicKey: 'ssh-ed25519 AAAA... user@host'
+      ntpSources: [time.cloudflare.com]
+      argocd:
+        registrationMode: pull
+        resetBMCs: true
+        rebootBMCs: true
+        cleanIronicNodes: true
+        deployCertsToBMCs: true
+        autoApproveHosts: true
+        baremetalHostResourcePolicy: delete
+        kernelArguments:
+          - { operation: append, value: 'console=ttyS0,115200n8' }
+        capabilities:
+          baselineCapabilitySet: None
+          additionalEnabledCapabilities: [baremetal, Console, Storage, Ingress, NodeTuning, OperatorLifecycleManager, marketplace, CSISnapshot]
+        clusterManifests:
+          99-master-kargs.yaml: |
+            apiVersion: machineconfiguration.openshift.io/v1
+            kind: MachineConfig
+            metadata:
+              labels:
+                machineconfiguration.openshift.io/role: "master"
+              name: 99-master-kargs
+            spec:
+              kernelArguments:
+                - console=ttyS0,115200n8

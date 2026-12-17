@@ -99,6 +99,8 @@ clusters:
             # mac: 'aa:bb:cc:dd:ee:ff'   # optional — adds identifier: mac-address to NNCP
             mtu: 9000
             miimon: 100
+            options:                     # optional extra link-aggregation options
+              xmit_hash_policy: layer2+3
             ports:                       # by name, by MAC, or mixed
               - eno1
               - eno2
@@ -136,12 +138,54 @@ clusters:
             ports:
               - eno3
 
+          # Storage network on a second bond. It is not the default-route uplink, so after install
+          # the nmstate policy keeps managing it. The uplink chain above (mgmt-vlan -> bond0 ->
+          # eno1/eno2), the default route and DNS are install-only: OVN owns them as br-ex. Force
+          # either way per item with day2: true / day2: false.
+          ens2f0:
+            type: ethernet
+            name: ens2f0
+            state: up
+            ipv4: disabled
+            ipv6: disabled
+          ens2f1:
+            type: ethernet
+            name: ens2f1
+            state: up
+            ipv4: disabled
+            ipv6: disabled
+          storage:
+            type: bond
+            name: bond1
+            state: up
+            mode: 802.3ad
+            mtu: 9000
+            miimon: 100
+            options:
+              xmit_hash_policy: layer3+4
+            ports:
+              - ens2f0
+              - ens2f1
+            ipv4: disabled
+            ipv6: disabled
+          storage-vlan:
+            type: vlan
+            name: bond1.200
+            state: up
+            id: 200
+            base: bond1
+            mtu: 9000
+            ipv4: static                 # per-host addresses in hosts below
+            ipv6: disabled
+            day2: true                   # nmstate renders it after install (the default off the uplink)
+
         # Static routes — map keyed by user-chosen ID
         routes:
           default:
             destination: 0.0.0.0/0
             gateway: '10.0.0.1'
             interface: bond0.100
+            day2: false                  # install-only (the default for a route via the uplink)
 
         # DNS
         dns:
@@ -149,6 +193,7 @@ clusters:
             - 10.0.0.53
           search:
             - example.com
+          day2: false                    # install-only (the default when there is an uplink)
 
       # =====================================================================
       # Hosts — per-host hardware config, shared with other policies
@@ -174,6 +219,10 @@ clusters:
               name: 'eno1'
             - macAddress: 'aa:bb:cc:dd:ee:02'
               name: 'eno2'
+            - macAddress: 'aa:bb:cc:dd:ee:03'
+              name: 'ens2f0'
+            - macAddress: 'aa:bb:cc:dd:ee:04'
+              name: 'ens2f1'
           networking:                                # per-host network overrides
             interfaces:
               mgmt-vlan:                             # references topology interface ID
@@ -181,6 +230,11 @@ clusters:
                   addresses:
                     - ip: 10.0.0.10
                       prefixLength: 25
+              storage-vlan:                          # day-2 storage network (clusterset example)
+                ipv4:
+                  addresses:
+                    - ip: 10.0.200.10
+                      prefixLength: 24
         master-1:
           role: master
           bmcIP: '192.168.1.11'
@@ -192,6 +246,10 @@ clusters:
               name: 'eno1'
             - macAddress: 'aa:bb:cc:dd:ee:12'
               name: 'eno2'
+            - macAddress: 'aa:bb:cc:dd:ee:13'
+              name: 'ens2f0'
+            - macAddress: 'aa:bb:cc:dd:ee:14'
+              name: 'ens2f1'
           networking:
             interfaces:
               mgmt-vlan:
@@ -199,6 +257,11 @@ clusters:
                   addresses:
                     - ip: 10.0.0.11
                       prefixLength: 25
+              storage-vlan:                          # day-2 storage network (clusterset example)
+                ipv4:
+                  addresses:
+                    - ip: 10.0.200.11
+                      prefixLength: 24
         master-2:
           role: master
           bmcIP: '192.168.1.12'
@@ -210,6 +273,10 @@ clusters:
               name: 'eno1'
             - macAddress: 'aa:bb:cc:dd:ee:22'
               name: 'eno2'
+            - macAddress: 'aa:bb:cc:dd:ee:23'
+              name: 'ens2f0'
+            - macAddress: 'aa:bb:cc:dd:ee:24'
+              name: 'ens2f1'
           networking:
             interfaces:
               mgmt-vlan:
@@ -217,6 +284,11 @@ clusters:
                   addresses:
                     - ip: 10.0.0.12
                       prefixLength: 25
+              storage-vlan:                          # day-2 storage network (clusterset example)
+                ipv4:
+                  addresses:
+                    - ip: 10.0.200.12
+                      prefixLength: 24
 
       # =====================================================================
       # Disconnected — shared with disconnected-mirror policy

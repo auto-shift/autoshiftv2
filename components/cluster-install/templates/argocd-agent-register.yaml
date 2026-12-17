@@ -1,0 +1,505 @@
+{{- include "cluster.init" . }}
+{{- if and .Values.argocdAgent (eq (.Values.argocdAgent.enabled | default "false" | toString) "true") }}
+{{- $agentName := .Values.argocdAgent.agentName | default .Values.clusterName }}
+{{- $principalNs := required "argocdAgent.principalNamespace is required when argocdAgent.enabled is true" .Values.argocdAgent.principalNamespace }}
+{{- $principalServer := required "argocdAgent.principalServer is required when argocdAgent.enabled is true" .Values.argocdAgent.principalServer }}
+{{- $agentMode := .Values.argocdAgent.agentMode | default "managed" }}
+{{- /* installOperator "false": something else (AutoShift's gitops policy) installs the GitOps operator */}}
+{{- $installOperator := ne (dig "installOperator" "true" .Values.argocdAgent | toString) "false" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.clusterName }}-argocd-agent
+  namespace: {{ .Values.namespace }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+---
+# Scoped to what the Job touches: the agent Secrets and Certificate in the principal namespace, the
+# manifests ConfigMap and ACI in the install namespace, and only namespaces cluster-wide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Values.clusterName }}-argocd-agent-principal
+  namespace: {{ $principalNs }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "patch", "update", "delete"]   # apply on re-runs; delete: needed to set ownerReferences
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Values.clusterName }}-argocd-agent-principal
+  namespace: {{ $principalNs }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Values.clusterName }}-argocd-agent-principal
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.clusterName }}-argocd-agent
+    namespace: {{ .Values.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Values.clusterName }}-argocd-agent
+  namespace: {{ .Values.namespace }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  - apiGroups: ["extensions.hive.openshift.io"]
+    resources: ["agentclusterinstalls"]
+    verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Values.clusterName }}-argocd-agent
+  namespace: {{ .Values.namespace }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Values.clusterName }}-argocd-agent
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.clusterName }}-argocd-agent
+    namespace: {{ .Values.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Values.clusterName }}-argocd-agent
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Values.clusterName }}-argocd-agent
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Values.clusterName }}-argocd-agent
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.clusterName }}-argocd-agent
+    namespace: {{ .Values.namespace }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $agentName }}-agent-client
+  namespace: {{ $principalNs }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "4"
+spec:
+  secretName: {{ $agentName }}-agent-client-tls
+  commonName: {{ $agentName | quote }}
+  duration: 8760h
+  renewBefore: 720h
+  usages: [client auth, digital signature, key encipherment]
+  privateKey:
+    algorithm: RSA
+    size: 4096
+    rotationPolicy: Always
+  issuerRef:
+    name: {{ dig "issuerRef" "name" "argocd-agent-ca" .Values.argocdAgent }}
+    kind: {{ dig "issuerRef" "kind" "Issuer" .Values.argocdAgent }}
+    group: cert-manager.io
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Values.clusterName }}-argocd-agent
+  namespace: {{ .Values.namespace }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      name: {{ .Values.clusterName }}-argocd-agent
+    spec:
+      serviceAccountName: {{ .Values.clusterName }}-argocd-agent
+      restartPolicy: Never
+      containers:
+        - name: argocd-agent-register
+          image: "registry.redhat.io/openshift4/ose-cli:latest"
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: AGENT_NAME
+              value: {{ $agentName | quote }}
+            - name: CLUSTER_NAME
+              value: {{ .Values.clusterName | quote }}
+            - name: CLUSTER_NAMESPACE
+              value: {{ .Values.namespace | quote }}
+            - name: PRINCIPAL_NAMESPACE
+              value: {{ $principalNs | quote }}
+            - name: PRINCIPAL_SERVER
+              value: {{ $principalServer | quote }}
+            - name: AGENT_MODE
+              value: {{ $agentMode | quote }}
+            - name: REGISTRATION_MODE
+              value: {{ .Values.registrationMode | default "push" | quote }}
+          command: ["/bin/bash"]
+          args:
+            - -ec
+            - |
+              echo "=== ArgoCD Agent Registration for $AGENT_NAME ==="
+
+              # --- Step 1: Wait for the client certificate (cert-manager, CN=$AGENT_NAME) ---
+              # Issued from the principal CA by the Certificate in this chart; the CA private key is never read.
+              # No xtrace in this script: it handles key material.
+              client_secret="$AGENT_NAME-agent-client-tls"
+              echo "Waiting for $client_secret in $PRINCIPAL_NAMESPACE..."
+              for i in $(seq 1 180); do
+                [ -n "$(oc get secret "$client_secret" -n "$PRINCIPAL_NAMESPACE" -o jsonpath='{.data.tls\.key}' 2>/dev/null)" ] && break
+                if [ "$i" = 180 ]; then
+                  echo "ERROR: cert-manager did not issue $client_secret in 30 min (check Certificate $AGENT_NAME-agent-client); the install stays held"
+                  exit 1
+                fi
+                sleep 10
+              done
+              ca_crt_b64="$(oc get secret "$client_secret" -n "$PRINCIPAL_NAMESPACE" -o jsonpath='{.data.ca\.crt}')"
+              client_crt_b64="$(oc get secret "$client_secret" -n "$PRINCIPAL_NAMESPACE" -o jsonpath='{.data.tls\.crt}')"
+              client_key_b64="$(oc get secret "$client_secret" -n "$PRINCIPAL_NAMESPACE" -o jsonpath='{.data.tls\.key}')"
+              if [ -z "$ca_crt_b64" ] || [ -z "$client_crt_b64" ]; then
+                echo "ERROR: $client_secret is missing ca.crt or tls.crt"
+                exit 1
+              fi
+              echo "Client certificate loaded"
+
+              # --- Step 3: Create agent namespace on hub ---
+              echo "Creating agent namespace $AGENT_NAME on hub..."
+              oc get namespace "$AGENT_NAME" >/dev/null 2>&1 || oc create namespace "$AGENT_NAME"
+
+              # --- Step 4: Create cluster secret in principal namespace ---
+              echo "Creating cluster secret cluster-$AGENT_NAME in $PRINCIPAL_NAMESPACE..."
+              # Same shape as argocd-agentctl: the principal maps an agent to this Secret by the agent-name
+              # label; the hub-side Argo reaches the agent through the principal's resource proxy using the
+              # client cert (any cert signed by the principal CA).
+              cluster_config="{\"tlsClientConfig\":{\"insecure\":false,\"certData\":\"$client_crt_b64\",\"keyData\":\"$client_key_b64\",\"caData\":\"$ca_crt_b64\"}}"
+              cat <<HUBEOF | oc apply -f-
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: cluster-$AGENT_NAME
+                namespace: $PRINCIPAL_NAMESPACE
+                labels:
+                  argocd.argoproj.io/secret-type: cluster
+                  argocd-agent.argoproj-labs.io/agent-name: "$AGENT_NAME"
+              type: Opaque
+              stringData:
+                name: "$AGENT_NAME"
+                server: "https://argocd-agent-principal-resource-proxy.$PRINCIPAL_NAMESPACE.svc:9090?agentName=$AGENT_NAME"
+                config: '$cluster_config'
+              HUBEOF
+
+              # Hub-side agent credentials must not outlive the cluster: make the client-cert Secret and the
+              # cluster Secret owned by this chart's Certificate, so deleting the Application cleans them up.
+              cert_uid="$(oc get certificate "$AGENT_NAME-agent-client" -n "$PRINCIPAL_NAMESPACE" -o jsonpath='{.metadata.uid}')"
+              owner="{\"metadata\":{\"ownerReferences\":[{\"apiVersion\":\"cert-manager.io/v1\",\"kind\":\"Certificate\",\"name\":\"$AGENT_NAME-agent-client\",\"uid\":\"$cert_uid\"}]}}"
+              # Retried, then fatal: an unowned Secret would outlive the cluster's teardown. A failed Job is
+              # retried (backoffLimit) and every step above is idempotent.
+              for s in "cluster-$AGENT_NAME" "$client_secret"; do
+                for i in 1 2 3 4 5; do
+                  oc patch secret "$s" -n "$PRINCIPAL_NAMESPACE" --type merge -p "$owner" >/dev/null && break
+                  if [ "$i" = 5 ]; then echo "ERROR: could not set ownerReference on $s"; exit 1; fi
+                  sleep 5
+                done
+              done
+
+              # --- Step 5: Build spoke-side manifests ConfigMap ---
+              echo "Building spoke-side manifests ConfigMap..."
+              OPENSHIFT_TOOLS_IMAGE="registry.redhat.io/openshift4/ose-cli:latest"
+
+              # Server-side apply: client-side apply would keep a copy of the client key in the
+              # last-applied-configuration annotation.
+              cat <<CMEOF | oc apply --server-side --force-conflicts -f-
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: ${CLUSTER_NAME}-argocd-agent-manifests
+                namespace: $CLUSTER_NAMESPACE
+              data:
+                argocd-agent-ns.yaml: |
+                  ---
+                  apiVersion: v1
+                  kind: Namespace
+                  metadata:
+                    name: $AGENT_NAME
+{{- if $installOperator }}
+                argocd-agent-subscription.yaml: |
+                  ---
+                  apiVersion: operators.coreos.com/v1alpha1
+                  kind: Subscription
+                  metadata:
+                    name: openshift-gitops-operator
+                    namespace: openshift-operators
+                  spec:
+                    channel: {{ dig "operatorChannel" "latest" .Values.argocdAgent }}
+                    installPlanApproval: Automatic
+                    name: openshift-gitops-operator
+                    source: redhat-operators
+                    sourceNamespace: openshift-marketplace
+                    config:
+                      env:
+                        # the agent needs cluster-scoped RBAC (it watches namespaces)
+                        - name: ARGOCD_CLUSTER_CONFIG_NAMESPACES
+                          value: "openshift-gitops,$AGENT_NAME"
+{{- end }}
+                argocd-agent-principal-ca.yaml: |
+                  ---
+                  # Not "argocd-agent-ca": the operator owns <instance>-ca for its own CA, and the spoke
+                  # instance is named argocd-agent. Certificate only, no key.
+                  apiVersion: v1
+                  kind: Secret
+                  metadata:
+                    name: argocd-agent-principal-ca
+                    namespace: $AGENT_NAME
+                  type: Opaque
+                  data:
+                    tls.crt: $ca_crt_b64
+                    ca.crt: $ca_crt_b64
+                argocd-agent-client-tls.yaml: |
+                  ---
+                  apiVersion: v1
+                  kind: Secret
+                  metadata:
+                    name: argocd-agent-client-tls
+                    namespace: $AGENT_NAME
+                  type: kubernetes.io/tls
+                  data:
+                    tls.crt: $client_crt_b64
+                    tls.key: $client_key_b64
+                argocd-agent-setup-sa.yaml: |
+                  ---
+                  apiVersion: v1
+                  kind: ServiceAccount
+                  metadata:
+                    name: argocd-agent-setup
+                    namespace: $AGENT_NAME
+                argocd-agent-setup-rbac.yaml: |
+                  ---
+                  apiVersion: rbac.authorization.k8s.io/v1
+                  kind: ClusterRoleBinding
+                  metadata:
+                    name: argocd-agent-setup
+                  roleRef:
+                    apiGroup: rbac.authorization.k8s.io
+                    kind: ClusterRole
+                    name: cluster-admin
+                  subjects:
+                  - kind: ServiceAccount
+                    name: argocd-agent-setup
+                    namespace: $AGENT_NAME
+                argocd-agent-controller-rbac.yaml: |
+                  ---
+                  # The agent's application controller deploys into any namespace (same grant AutoShift
+                  # gives its infra ArgoCD); the operator's cluster-scoped default role is read-only.
+                  apiVersion: rbac.authorization.k8s.io/v1
+                  kind: ClusterRoleBinding
+                  metadata:
+                    name: cluster-admin-$AGENT_NAME-argocd-agent-application-controller
+                  roleRef:
+                    apiGroup: rbac.authorization.k8s.io
+                    kind: ClusterRole
+                    name: cluster-admin
+                  subjects:
+                  - kind: ServiceAccount
+                    name: argocd-agent-argocd-application-controller
+                    namespace: $AGENT_NAME
+                argocd-agent-setup-config.yaml: |
+                  ---
+                  apiVersion: v1
+                  kind: ConfigMap
+                  metadata:
+                    name: argocd-agent-setup-config
+                    namespace: $AGENT_NAME
+                  data:
+                    agentName: "$AGENT_NAME"
+                    principalServer: "$PRINCIPAL_SERVER"
+                    agentMode: "$AGENT_MODE"
+                argocd-agent-setup-job.yaml: |
+                  ---
+                  apiVersion: batch/v1
+                  kind: Job
+                  metadata:
+                    name: argocd-agent-setup
+                    namespace: $AGENT_NAME
+                  spec:
+                    backoffLimit: 10
+                    template:
+                      spec:
+                        serviceAccount: argocd-agent-setup
+                        serviceAccountName: argocd-agent-setup
+                        restartPolicy: Never
+                        initContainers:
+                          - name: wait-for-gitops-operator
+                            image: $OPENSHIFT_TOOLS_IMAGE
+                            imagePullPolicy: IfNotPresent
+                            command: ["/bin/bash"]
+                            args:
+                              - -c
+                              - |
+                                echo "Waiting for openshift-gitops-operator CRDs..."
+                                for i in \$(seq 1 240); do
+                                  oc get crd argocds.argoproj.io >/dev/null 2>&1 && break
+                                  if [ "\$i" = 240 ]; then echo "ERROR: CRD argocds.argoproj.io did not appear in 60 min (is the GitOps operator installed?)"; exit 1; fi
+                                  sleep 15
+                                done
+                                echo "GitOps operator CRDs are available"
+                          - name: wait-for-operators
+                            image: $OPENSHIFT_TOOLS_IMAGE
+                            imagePullPolicy: IfNotPresent
+                            command: ["/bin/bash"]
+                            args:
+                              - -xc
+                              - oc wait --all --for=condition=Available=True --for=condition=Progressing=False --for=condition=Degraded=False clusteroperators.config.openshift.io --timeout=120m
+                        containers:
+                          - name: setup-agent
+                            image: $OPENSHIFT_TOOLS_IMAGE
+                            imagePullPolicy: IfNotPresent
+                            command: ["/bin/bash"]
+                            args:
+                              - -exc
+                              - |
+                                AGENT_NAME=\$(oc get configmap argocd-agent-setup-config -n \$AGENT_NS -o jsonpath='{.data.agentName}')
+                                PRINCIPAL_SERVER=\$(oc get configmap argocd-agent-setup-config -n \$AGENT_NS -o jsonpath='{.data.principalServer}')
+                                AGENT_MODE=\$(oc get configmap argocd-agent-setup-config -n \$AGENT_NS -o jsonpath='{.data.agentMode}')
+
+                                # principalServer may be a URL (https://host[:port]) or host[:port]; default port 443 (Route)
+                                PRINCIPAL_HOSTPORT=\${PRINCIPAL_SERVER#*://}
+                                PRINCIPAL_HOSTPORT=\${PRINCIPAL_HOSTPORT%%/*}
+                                PRINCIPAL_HOST=\${PRINCIPAL_HOSTPORT%%:*}
+                                PRINCIPAL_PORT=443
+                                if [ "\$PRINCIPAL_HOSTPORT" != "\$PRINCIPAL_HOST" ]; then PRINCIPAL_PORT=\${PRINCIPAL_HOSTPORT##*:}; fi
+
+                                echo "Creating ArgoCD instance for agent \$AGENT_NAME (\$AGENT_MODE -> \$PRINCIPAL_HOST:\$PRINCIPAL_PORT)..."
+                                cat <<ARGOEOF | oc apply -f-
+                                apiVersion: argoproj.io/v1beta1
+                                kind: ArgoCD
+                                metadata:
+                                  name: argocd-agent
+                                  namespace: \$AGENT_NAME
+                                spec:
+                                  server:
+                                    enabled: false
+                                  argoCDAgent:
+                                    agent:
+                                      enabled: true
+                                      creds: "mtls:any"
+                                      client:
+                                        principalServerAddress: "\$PRINCIPAL_HOST"
+                                        principalServerPort: "\$PRINCIPAL_PORT"
+                                        mode: "\$AGENT_MODE"
+                                      tls:
+                                        secretName: argocd-agent-client-tls
+                                        rootCASecretName: argocd-agent-principal-ca
+                                ARGOEOF
+
+                                echo "Waiting for ArgoCD Redis to be ready..."
+                                for i in \$(seq 1 360); do
+                                  oc get pod -n \$AGENT_NAME -l app.kubernetes.io/name=argocd-agent-redis --no-headers 2>/dev/null | grep -q Running && break
+                                  if [ "\$i" = 360 ]; then echo "ERROR: argocd-agent-redis not Running in 30 min"; exit 1; fi
+                                  sleep 5
+                                done
+
+                                echo "Creating NetworkPolicy for Redis..."
+                                cat <<NPEOF | oc apply -f-
+                                apiVersion: networking.k8s.io/v1
+                                kind: NetworkPolicy
+                                metadata:
+                                  name: argocd-agent-redis-policy
+                                  namespace: \$AGENT_NAME
+                                spec:
+                                  podSelector:
+                                    matchLabels:
+                                      app.kubernetes.io/name: argocd-agent-redis
+                                  ingress:
+                                    - ports:
+                                        - protocol: TCP
+                                          port: 6379
+                                      from:
+                                        - podSelector:
+                                            matchLabels:
+                                              app.kubernetes.io/name: argocd-agent-agent
+                                  policyTypes:
+                                    - Ingress
+                                NPEOF
+
+                                echo "ArgoCD agent setup complete for \$AGENT_NAME"
+                                # Setup is done: drop this Job's cluster-admin grant (the agent controller has its own binding).
+                                oc delete clusterrolebinding argocd-agent-setup --ignore-not-found
+                            env:
+                              - name: AGENT_NS
+                                valueFrom:
+                                  fieldRef:
+                                    fieldPath: metadata.namespace
+              CMEOF
+
+              # Re-run against an installed cluster: the key is no longer needed in the ConfigMap
+              # (the scrub-install-credentials Job removes it after a normal install).
+              acis="$(oc get agentclusterinstall -n "$CLUSTER_NAMESPACE" -oname)"
+              [ -n "$acis" ] || { echo "ERROR: no AgentClusterInstall in $CLUSTER_NAMESPACE"; exit 1; }
+              for aci in $acis; do
+                if [ "$(oc get "$aci" -n "$CLUSTER_NAMESPACE" -o jsonpath='{.status.conditions[?(@.type=="Completed")].status}')" = "True" ]; then
+                  ops='[{"op":"remove","path":"/data/argocd-agent-client-tls.yaml"}'
+                  if [ -n "$(oc get configmap "${CLUSTER_NAME}-argocd-agent-manifests" -n "$CLUSTER_NAMESPACE" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/last-applied-configuration}')" ]; then
+                    ops="$ops"',{"op":"remove","path":"/metadata/annotations/kubectl.kubernetes.io~1last-applied-configuration"}'
+                  fi
+                  oc patch configmap "${CLUSTER_NAME}-argocd-agent-manifests" -n "$CLUSTER_NAMESPACE" --type json -p "$ops]" >/dev/null
+                  echo "Cluster already installed: removed the client key from ${CLUSTER_NAME}-argocd-agent-manifests"
+                fi
+              done
+
+              # --- Step 6: Patch ACI to append manifests ConfigMap ---
+              echo "Patching AgentClusterInstall to add argocd-agent manifests..."
+              for aci in $acis; do
+                existing_refs="$(oc get "$aci" -n "$CLUSTER_NAMESPACE" -ojsonpath='{.spec.manifestsConfigMapRefs[*].name}')"
+                configmap_name="${CLUSTER_NAME}-argocd-agent-manifests"
+
+                if [[ " $existing_refs " =~ " $configmap_name " ]]; then
+                  echo "$aci already references $configmap_name, skipping patch"
+                else
+                  # JSON-patch "add .../-" fails when the list doesn't exist yet: create it instead
+                  if [ -n "$existing_refs" ]; then
+                    add_ref='{"op": "add", "path": "/spec/manifestsConfigMapRefs/-", "value": {"name": "'$configmap_name'"}}'
+                  else
+                    add_ref='{"op": "add", "path": "/spec/manifestsConfigMapRefs", "value": [{"name": "'$configmap_name'"}]}'
+                  fi
+                  # In push mode (no pull-mode update-manifests Job), also release holdInstallation
+                  if [ "$REGISTRATION_MODE" != "pull" ]; then
+                    oc patch "$aci" -n "$CLUSTER_NAMESPACE" --type=json -p '['"$add_ref"',
+                      {"op": "replace", "path": "/spec/holdInstallation", "value": false}
+                    ]'
+                    echo "Successfully patched $aci (added manifests + released holdInstallation)"
+                  else
+                    oc patch "$aci" -n "$CLUSTER_NAMESPACE" --type=json -p '['"$add_ref"']'
+                    echo "Successfully patched $aci (added manifests, holdInstallation managed by update-manifests)"
+                  fi
+                fi
+              done
+
+              echo "=== ArgoCD agent registration complete ==="
+{{- end }}

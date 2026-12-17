@@ -1,0 +1,197 @@
+{{- include "cluster.init" . }}
+{{- if eq ($.Values.autoApproveHosts | default "false") "true" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.clusterName }}-auto-approve
+  namespace: {{ .Values.namespace }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Values.clusterName }}-auto-approve
+  namespace: {{ .Values.namespace }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+rules:
+  - apiGroups: ["agent-install.openshift.io"]
+    resources: ["agents"]
+    verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Values.clusterName }}-auto-approve
+  namespace: {{ .Values.namespace }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Values.clusterName }}-auto-approve
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.clusterName }}-auto-approve
+    namespace: {{ .Values.namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Values.clusterName }}-auto-approve
+  namespace: {{ .Values.namespace }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "5"
+spec:
+  backoffLimit: 30
+  template:
+    metadata:
+      name: {{ .Values.clusterName }}-auto-approve
+    spec:
+      serviceAccountName: {{ .Values.clusterName }}-auto-approve
+      restartPolicy: Never
+      containers:
+        - name: auto-approve
+          image: "registry.redhat.io/openshift4/ose-cli:latest"
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash"]
+          args:
+            - -exc
+            - |
+              cluster_name="{{ .Values.clusterName }}"
+              ns="{{ .Values.namespace }}"
+              expected={{ add ($.Values.agentClusterInstall.provisionRequirements.controlPlaneAgents | default 0) ($.Values.agentClusterInstall.provisionRequirements.workerAgents | default 0) ($.Values.agentClusterInstall.provisionRequirements.arbiterAgents | default 0) }}
+
+              echo "Waiting for $expected agent(s) to register..."
+              while true; do
+                count=$(oc get agents -n "$ns" --no-headers 2>/dev/null | wc -l)
+                echo "  $count / $expected agents found"
+                [ "$count" -ge "$expected" ] && break
+                sleep 15
+              done
+
+              # ── Root device hints → Agent installation disk ───────────────────────────
+              # This chart does not hand BareMetalHosts to BMAC (no infraenvs.agent-install
+              # label), so BMH.spec.rootDeviceHints never reach the Agent and the installer
+              # would pick a disk on its own. Apply the hints here, BEFORE approval: exactly
+              # one inventory disk must match, otherwise fail loudly and approve nothing.
+              # Hints are rendered per node, keyed by lower-cased bootMACAddress.
+              declare -A HINTS=()
+{{- range .Values.nodes }}
+{{- $node := .name }}
+{{- $hints := dict }}
+{{- if .rootDeviceHints }}
+{{- $hints = .rootDeviceHints }}
+{{- else if .rootDeviceWWN }}
+{{- $hints = dict "wwn" .rootDeviceWWN }}
+{{- else if .rootDeviceByPath }}
+{{- $hints = dict "deviceName" .rootDeviceByPath }}
+{{- end }}
+{{- if and $hints (not .bootMACAddress) }}
+{{- fail (printf "nodes[%s]: a root device setting (rootDeviceHints, rootDeviceWWN or rootDeviceByPath) needs bootMACAddress with autoApproveHosts, to match the node to its Agent" $node) }}
+{{- end }}
+{{- if $hints }}
+{{- $mac := lower .bootMACAddress }}
+              HINTS[{{ printf "%s|_node" $mac | squote }}]={{ $node | squote }}
+{{- range $k, $v := $hints }}
+{{- if not (has $k (list "deviceName" "hctl" "model" "vendor" "serialNumber" "minSizeGigabytes" "wwn" "wwnWithExtension" "wwnVendorExtension" "rotational")) }}
+{{- fail (printf "nodes[%s].rootDeviceHints: unsupported hint %q (supported: deviceName, hctl, model, vendor, serialNumber, minSizeGigabytes, wwn, wwnWithExtension, wwnVendorExtension, rotational)" $node $k) }}
+{{- end }}
+              HINTS[{{ printf "%s|%s" $mac $k | squote }}]={{ $v | toString | squote }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+              hint() { echo "${HINTS["$1|$2"]-}"; }
+              mac_tmpl={{ `'{{ range .status.inventory.interfaces }}{{ .macAddress }} {{ end }}'` }}
+              disk_tmpl={{ `'{{ range .status.inventory.disks }}{{ .id }}|{{ or .name "" }}|{{ or .path "" }}|{{ or .byPath "" }}|{{ or .byId "" }}|{{ or .hctl "" }}|{{ or .model "" }}|{{ or .vendor "" }}|{{ or .serial "" }}|{{ or .wwn "" }}|{{ or .sizeBytes 0 }}|{{ or .driveType "" }}|{{ or .isInstallationMedia false }}{{ "\n" }}{{ end }}'` }}
+
+              declare -A DONE=()
+              if [ ${#HINTS[@]} -gt 0 ]; then
+                echo "Applying root device hints to agents..."
+                agents="$(oc get agents -n "$ns" -o name)"   # checked: a failed list fails the Job
+                for agent in $agents; do
+                  # An Agent can exist before its inventory: without interfaces it cannot be matched
+                  # to its node, so wait for them rather than treating it as an unhinted host.
+                  macs=""
+                  for _ in $(seq 40); do
+                    macs="$(oc get "$agent" -n "$ns" -o go-template="$mac_tmpl")"
+                    [ -n "$macs" ] && break
+                    echo "$agent: waiting for interface inventory..."; sleep 15
+                  done
+                  node_mac=""
+                  for mac in $(echo "$macs" | tr '[:upper:]' '[:lower:]'); do
+                    if [ -n "$(hint "$mac" _node)" ]; then node_mac="$mac"; break; fi
+                  done
+                  if [ -z "$node_mac" ]; then echo "$agent: no root device hints for this host"; continue; fi
+                  node="$(hint "$node_mac" _node)"
+
+                  # The disk inventory arrives shortly after the agent registers
+                  for _ in $(seq 40); do
+                    disks="$(oc get "$agent" -n "$ns" -o go-template="$disk_tmpl")"
+                    [ -n "$disks" ] && break
+                    echo "$node: waiting for disk inventory..."; sleep 15
+                  done
+
+                  matches=()
+                  while IFS='|' read -r id name path bypath byid hctl model vendor serial wwn size dtype media; do
+                    [ -z "$id" ] && continue
+                    [ "$media" = "true" ] && continue
+                    v=$(hint "$node_mac" deviceName)
+                    if [ -n "$v" ] && [ "$v" != "/dev/$name" ] && [ "$v" != "$name" ] && [ "$v" != "$path" ] && [ "$v" != "$bypath" ] && [ "$v" != "$byid" ] && [ "$v" != "$id" ]; then continue; fi
+                    v=$(hint "$node_mac" hctl);               if [ -n "$v" ] && [ "$v" != "$hctl" ]; then continue; fi
+                    v=$(hint "$node_mac" model);              if [ -n "$v" ] && [[ "$model" != *"$v"* ]]; then continue; fi
+                    v=$(hint "$node_mac" vendor);             if [ -n "$v" ] && [[ "$vendor" != *"$v"* ]]; then continue; fi
+                    v=$(hint "$node_mac" serialNumber);       if [ -n "$v" ] && [ "$v" != "$serial" ]; then continue; fi
+                    v=$(hint "$node_mac" wwn);                if [ -n "$v" ] && [ "$v" != "$wwn" ]; then continue; fi
+                    v=$(hint "$node_mac" wwnWithExtension);   if [ -n "$v" ] && [ "$v" != "$wwn" ]; then continue; fi
+                    v=$(hint "$node_mac" wwnVendorExtension); if [ -n "$v" ] && [ "$v" != "$wwn" ]; then continue; fi
+                    v=$(hint "$node_mac" minSizeGigabytes)
+                    if [ -n "$v" ] && ! awk -v s="$size" -v g="$v" 'BEGIN { exit !(s + 0 >= g * 1024 * 1024 * 1024) }'; then continue; fi
+                    v=$(hint "$node_mac" rotational)
+                    if [ -n "$v" ]; then rot=false; [ "$dtype" = "HDD" ] && rot=true; [ "$v" != "$rot" ] && continue; fi
+                    matches+=("$id")
+                  done <<< "$disks"
+
+                  if [ ${#matches[@]} -ne 1 ]; then
+                    echo "ERROR: $node ($agent): root device hints matched ${#matches[@]} disk(s): ${matches[*]:-none}. Refusing to approve."
+                    echo "Disks reported by the agent (id|name|path|byPath|byId|hctl|model|vendor|serial|wwn|sizeBytes|driveType|isInstallationMedia):"
+                    echo "$disks"
+                    exit 1
+                  fi
+                  current=$(oc get "$agent" -n "$ns" -o jsonpath='{.spec.installation_disk_id}')
+                  if [ "$current" = "${matches[0]}" ]; then
+                    echo "$node: installation disk already ${matches[0]}"
+                  else
+                    echo "$node ($agent): setting installation disk ${matches[0]}"
+                    oc patch "$agent" -n "$ns" --type=merge -p '{"spec":{"installation_disk_id":"'"${matches[0]}"'"}}'
+                  fi
+                  DONE["$node"]=1
+                done
+                # Every node with hints must have had its disk set before anything is approved.
+                for k in "${!HINTS[@]}"; do
+                  [[ "$k" == *"|_node" ]] || continue
+                  n="${HINTS[$k]}"
+                  if [ -z "${DONE[$n]-}" ]; then
+                    echo "ERROR: no registered agent matched node $n (boot MAC ${k%|_node}), so its installation disk is not set. Refusing to approve."
+                    exit 1
+                  fi
+                done
+              fi
+
+              echo "All agents registered. Approving..."
+              agents="$(oc get agents -n "$ns" -o name)"   # checked: a failed list fails the Job
+              for agent in $agents; do
+                approved=$(oc get "$agent" -n "$ns" -o jsonpath='{.spec.approved}')
+                if [ "$approved" = "true" ]; then
+                  echo "$agent already approved, skipping"
+                  continue
+                fi
+                echo "Approving $agent..."
+                oc patch "$agent" -n "$ns" --type=merge -p '{"spec":{"approved":true}}'
+              done
+
+              echo "All agents approved; installation should begin automatically"
+{{- end }}

@@ -10,6 +10,84 @@ object-templates-raw: |
   {{hub- $ovsBridges := (index $networking "ovsBridges" | default dict) hub}}
   {{hub- $ovnMappings := (index $networking "ovnMappings" | default dict) hub}}
   {{ $clusterDomain := ((lookup "config.openshift.io/v1" "DNS" "" "cluster").spec.baseDomain | default "") }}
+  # The interface that carries the default route becomes OVN's br-ex uplink at install
+  # (configure-ovs). Re-declaring it, its bond ports, its routes or DNS in an NNCP fights br-ex:
+  # those NNCPs fail, roll back, and can leave the node without bond ports on the next reboot.
+  # They are skipped (the install configured them). Override per item with day2: true (always
+  # render) or day2: false (never render).
+  # Each host's uplink is its own default route's interface, or else the cluster's. Follow it
+  # down its underlay: a VLAN's base interface, then a bond's ports (the host's override ports
+  # when it has them, else the topology's). Two passes cover vlan -> bond -> ports. Per-host NNCPs
+  # are filtered by that host's chain; the cluster-wide NNCPs by the union of all chains, because
+  # one cluster-wide NNCP cannot treat an interface as the uplink on one host and day-2 on another
+  # (declare it per host on the hosts where it is not the uplink).
+  {{hub- $clusterUplink := "" hub}}
+  {{hub- range $_, $r := $routes hub}}
+    {{hub- $dest := printf "%v" (index $r "destination" | default "") hub}}
+    {{hub- if and (eq $clusterUplink "") (or (eq $dest "0.0.0.0/0") (eq $dest "::/0")) hub}}
+      {{hub- $clusterUplink = printf "%v" (index $r "interface" | default "") hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $uplink := "" hub}}
+  {{hub- $skipNames := dict hub}}
+  {{hub- $hostChains := dict hub}}
+  {{hub- $hostUplinks := dict hub}}
+  {{hub- $chainHosts := dict hub}}
+  {{hub- range $hn, $h := $hosts hub}}{{hub- $_ := set $chainHosts $hn $h hub}}{{hub- end hub}}
+  {{hub- if eq (len (keys $chainHosts)) 0 hub}}{{hub- $_ := set $chainHosts "" dict hub}}{{hub- end hub}}
+  {{hub- range $hn, $h := $chainHosts hub}}
+    {{hub- $hNet := (index $h "networking" | default dict) hub}}
+    {{hub- $hIfaces := (index $hNet "interfaces" | default dict) hub}}
+    {{hub- $hu := "" hub}}
+    {{hub- range $_, $r := (index $hNet "routes" | default dict) hub}}
+      {{hub- $dest := printf "%v" (index $r "destination" | default "") hub}}
+      {{hub- if and (eq $hu "") (or (eq $dest "0.0.0.0/0") (eq $dest "::/0")) hub}}
+        {{hub- $hu = printf "%v" (index $r "interface" | default "") hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- if eq $hu "" hub}}{{hub- $hu = $clusterUplink hub}}{{hub- end hub}}
+    {{hub- $chain := dict hub}}
+    {{hub- if ne $hu "" hub}}
+      {{hub- $uplink = $hu hub}}
+      {{hub- $_ := set $chain $hu "true" hub}}
+      {{hub- range $pass := list 1 2 hub}}
+        {{hub- range $id, $iface := $interfaces hub}}
+          {{hub- if hasKey $chain (printf "%v" (index $iface "name" | default "")) hub}}
+            {{hub- if eq (printf "%v" (index $iface "type" | default "")) "vlan" hub}}
+              {{hub- $_ := set $chain (printf "%v" (index $iface "base" | default "")) "true" hub}}
+            {{hub- end hub}}
+            {{hub- $ports := (index (index $hIfaces $id | default dict) "ports" | default list) hub}}
+            {{hub- if eq (len $ports) 0 hub}}{{hub- $ports = (index $iface "ports" | default list) hub}}{{hub- end hub}}
+            {{hub- range $_, $port := $ports hub}}{{hub- $_ := set $chain (printf "%v" $port) "true" hub}}{{hub- end hub}}
+          {{hub- end hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- range $n, $_ := $chain hub}}{{hub- $_ := set $skipNames $n "true" hub}}{{hub- end hub}}
+    {{hub- $_ := set $hostChains $hn $chain hub}}
+    {{hub- $_ := set $hostUplinks $hn $hu hub}}
+  {{hub- end hub}}
+  {{hub- $skipIds := dict hub}}
+  {{hub- range $id, $iface := $interfaces hub}}
+    {{hub- $day2 := "" hub}}
+    {{hub- if hasKey $iface "day2" hub}}{{hub- $day2 = printf "%v" (index $iface "day2") hub}}{{hub- end hub}}
+    {{hub- if or (eq $day2 "false") (and (ne $day2 "true") (hasKey $skipNames (printf "%v" (index $iface "name" | default "")))) hub}}
+      {{hub- $_ := set $skipIds $id "true" hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $keptRoutes := dict hub}}
+  {{hub- range $routeId, $r := $routes hub}}
+    {{hub- $day2 := "" hub}}
+    {{hub- if hasKey $r "day2" hub}}{{hub- $day2 = printf "%v" (index $r "day2") hub}}{{hub- end hub}}
+    {{hub- if not (or (eq $day2 "false") (and (ne $day2 "true") (hasKey $skipNames (printf "%v" (index $r "interface" | default ""))))) hub}}
+      {{hub- $_ := set $keptRoutes $routeId $r hub}}
+    {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $dnsDay2 := "" hub}}
+  {{hub- if hasKey $dns "day2" hub}}{{hub- $dnsDay2 = printf "%v" (index $dns "day2") hub}}{{hub- end hub}}
+  {{hub- $skipDns := or (eq $dnsDay2 "false") (and (ne $dnsDay2 "true") (ne $uplink "")) hub}}
+  {{hub- if $skipDns hub}}{{hub- $dns = dict hub}}{{hub- end hub}}
+  {{hub- $routes = $keptRoutes hub}}
   {{hub- $perHostIfaceIds := dict hub}}
   {{hub- range $hostname, $host := $hosts hub}}
     {{hub- $hostNet := (index $host "networking" | default dict) hub}}
@@ -19,7 +97,7 @@ object-templates-raw: |
     {{hub- end hub}}
   {{hub- end hub}}
   {{hub- range $id, $iface := $interfaces hub}}
-    {{hub- if not (hasKey $perHostIfaceIds $id) hub}}
+    {{hub- if not (or (hasKey $perHostIfaceIds $id) (hasKey $skipIds $id)) hub}}
       {{hub- $ifaceType := (index $iface "type" | default "ethernet") hub}}
       {{hub- $ifaceName := (index $iface "name" | default "") hub}}
       {{hub- $ifaceState := (index $iface "state" | default "up") hub}}
@@ -85,9 +163,17 @@ object-templates-raw: |
         {{hub- $bondPorts := (index $iface "ports" | default list) hub}}
               link-aggregation:
                 mode: {{hub $bondMode hub}}
-        {{hub- if $bondMiimon hub}}
+        {{hub- $bondOpts := (index $iface "options" | default dict) hub}}
+        {{hub- if or $bondMiimon $bondOpts hub}}
                 options:
+        {{hub- if $bondMiimon hub}}
                   miimon: {{hub $bondMiimon hub}}
+        {{hub- end hub}}
+        {{hub- range $optKey, $optVal := $bondOpts hub}}
+        {{hub- if not (and $bondMiimon (eq $optKey "miimon")) hub}}
+                  {{hub $optKey hub}}: {{hub $optVal | quote hub}}
+        {{hub- end hub}}
+        {{hub- end hub}}
         {{hub- end hub}}
         {{hub- if (gt (len $bondPorts) 0) hub}}
                 port:
@@ -243,9 +329,31 @@ object-templates-raw: |
   {{hub- end hub}}
   {{hub- range $hostname, $host := $hosts hub}}
     {{hub- $hostNet := (index $host "networking" | default dict) hub}}
-    {{hub- $hostIfaces := (index $hostNet "interfaces" | default dict) hub}}
-    {{hub- $hostRoutes := (index $hostNet "routes" | default dict) hub}}
+    {{hub- $hostIfacesAll := (index $hostNet "interfaces" | default dict) hub}}
+    {{hub- $hostRoutesAll := (index $hostNet "routes" | default dict) hub}}
     {{hub- $hostDns := (index $hostNet "dns" | default dict) hub}}
+    {{hub- $hostChain := (index $hostChains $hostname | default dict) hub}}
+    {{hub- $hostIfaces := dict hub}}
+    {{hub- range $ifaceId, $ho := $hostIfacesAll hub}}
+      {{hub- $topo := (index $interfaces $ifaceId | default dict) hub}}
+      {{hub- $day2 := "" hub}}
+      {{hub- if hasKey $topo "day2" hub}}{{hub- $day2 = printf "%v" (index $topo "day2") hub}}{{hub- end hub}}
+      {{hub- if hasKey $ho "day2" hub}}{{hub- $day2 = printf "%v" (index $ho "day2") hub}}{{hub- end hub}}
+      {{hub- if not (or (eq $day2 "false") (and (ne $day2 "true") (hasKey $hostChain (printf "%v" (index $topo "name" | default ""))))) hub}}
+        {{hub- $_ := set $hostIfaces $ifaceId $ho hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- $hostRoutes := dict hub}}
+    {{hub- range $routeId, $r := $hostRoutesAll hub}}
+      {{hub- $day2 := "" hub}}
+      {{hub- if hasKey $r "day2" hub}}{{hub- $day2 = printf "%v" (index $r "day2") hub}}{{hub- end hub}}
+      {{hub- if not (or (eq $day2 "false") (and (ne $day2 "true") (hasKey $hostChain (printf "%v" (index $r "interface" | default ""))))) hub}}
+        {{hub- $_ := set $hostRoutes $routeId $r hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
+    {{hub- $hostDnsDay2 := "" hub}}
+    {{hub- if hasKey $hostDns "day2" hub}}{{hub- $hostDnsDay2 = printf "%v" (index $hostDns "day2") hub}}{{hub- end hub}}
+    {{hub- if or (eq $hostDnsDay2 "false") (and (ne $hostDnsDay2 "true") (ne (index $hostUplinks $hostname | default "") "")) hub}}{{hub- $hostDns = dict hub}}{{hub- end hub}}
     {{hub- if or (gt (len (keys $hostIfaces)) 0) (or (gt (len (keys $hostRoutes)) 0) (gt (len (keys $hostDns)) 0)) hub}}
       {{hub- $hostOverrideHostname := (index $host "hostname" | default "") hub}}
   - complianceType: mustonlyhave
@@ -340,9 +448,17 @@ object-templates-raw: |
           {{hub- $bondMiimon := (index $topoIface "miimon" | default "") hub}}
               link-aggregation:
                 mode: {{hub $bondMode hub}}
-          {{hub- if $bondMiimon hub}}
+          {{hub- $bondOpts := (index $topoIface "options" | default dict) hub}}
+          {{hub- if or $bondMiimon $bondOpts hub}}
                 options:
+          {{hub- if $bondMiimon hub}}
                   miimon: {{hub $bondMiimon hub}}
+          {{hub- end hub}}
+          {{hub- range $optKey, $optVal := $bondOpts hub}}
+          {{hub- if not (and $bondMiimon (eq $optKey "miimon")) hub}}
+                  {{hub $optKey hub}}: {{hub $optVal | quote hub}}
+          {{hub- end hub}}
+          {{hub- end hub}}
           {{hub- end hub}}
           {{hub- if (gt (len $ports) 0) hub}}
                 port:
