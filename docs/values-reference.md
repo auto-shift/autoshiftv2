@@ -68,6 +68,30 @@ Values can be set on a per cluster and clusterset level to decide what features 
 
 Most policies are PolicyGenerator directories (no `values.yaml`); their configurable labels and default values are documented in `autoshift/values/clustersets/_example.yaml` — the canonical label catalog. The few policies that remain Helm charts (e.g. `policies/stable/openshift-gitops/`) also carry a `values.yaml` with chart defaults. Either way, values are set through clusterset labels in your `autoshift/values/clustersets/` files and further overridden by per-cluster labels in `autoshift/values/clusters/`.
 
+### Operator on and off labels
+
+An operator policy's `autoshift.io/<component>` label takes four values:
+
+| Value | Result |
+|---|---|
+| `'true'` | Install and configure the operator |
+| `'false'`, or not set | Leave the operator alone. Nothing is removed |
+| `'uninstall-operands'` | Delete the operator's top-level custom resource instances, wait for their children to go, and keep the operator. Instances that another operator owns or manages are left alone |
+| `'uninstall'` | Delete the operands, wait until they are gone, then remove the operator |
+
+The two uninstall values apply to operator policies that carry teardown policies, which
+`generate-operator-policy.sh` scaffolds by default. Deleting an operand deletes what it runs,
+including its data. Set the label to `'false'` once the teardown finishes. How the teardown works and
+what it leaves behind: [removing an operator](policy-behavior.md#removing-an-operator).
+
+```yaml
+# autoshift/values/clusters/my-cluster.yaml
+clusters:
+  my-cluster:
+    labels:
+      quay: 'uninstall'
+```
+
 ## Operator version control
 
 AutoShift v2 provides comprehensive version control for all managed operators through cluster labels. This feature you can pin operators to specific versions while maintaining automatic upgrade capabilities when desired.
@@ -125,7 +149,7 @@ Every managed operator supports version control through its respective label:
 | MetalLB                     | `metallb-version`       | `metallb-operator.v4.22.0-202608122145`            |
 | Quay                        | `quay-version`          | `quay-operator.v3.18.2`                            |
 | Developer Hub               | `dev-hub-version`       | `rhdh.v1.5.0`                                      |
-| Developer Spaces            | `dev-spaces-version`    | `devspaces.v3.21.0`                                |
+| Developer Spaces            | `dev-spaces-version`    | `devspacesoperator.v3.21.0`                        |
 | Trusted Artifact Signer     | `tas-version`           | `rhtas-operator.v1.2.0`                            |
 | Loki                        | `loki-version`          | `loki-operator.v6.3.0`                             |
 | OpenShift Logging           | `logging-version`       | `cluster-logging.v6.3.0`                           |
@@ -135,7 +159,7 @@ Every managed operator supports version control through its respective label:
 | Local Storage               | `local-storage-version` | `local-storage-operator.v4.22.0-202608122145`      |
 | NMState                     | `nmstate-version`       | `kubernetes-nmstate-operator.4.22.0-202608130510`  |
 | OpenShift Virtualization    | `virt-version`          | `kubevirt-hyperconverged-operator.v4.22.6`         |
-| Multicluster Global Hub     | `global-hub-version`    | `multicluster-global-hub-operator-rh.v1.8.0`       |
+| Multicluster Global Hub     | `global-hub-version`    | `multicluster-global-hub-operator-rh.v5.0.1`       |
 
 ### Finding available CSV versions
 
@@ -172,7 +196,7 @@ created for the assisted-service's filesystem (logs, etc). Minimum 100GiB recomm
 | `acm-provisioning-image-storage-size` | string | `100Gi`            | `ImageStorage` defines the spec of the `PersistentVolumeClaim` to be
 created for each replica of the image service. Sized to hold the image catalog: 2GiB per `OSImage` entry. Red Hat recommends
 `100Gi` when the list is not pinned. Pin `config.acm.provisioning.osImages` to run a smaller volume. |
-| `acm-channel`               | string    | `release-2.14`            |       |
+| `acm-channel`               | string    | `release-5.0`             |       |
 | `acm-version`               | string    | (optional)                | Specific CSV version for controlled upgrades |
 | `acm-source`                | string    | `redhat-operators`        |       |
 | `acm-source-namespace`      | string    | `openshift-marketplace`   |       |
@@ -241,7 +265,7 @@ For `external-s3`, set `config.acm.observability.thanosStorage` on each hub clus
 
 `bucket`, `endpoint`, `source.namespace`, and `source.secretName` are required when `acm-observability-storage` is `external-s3`. A missing one fails the policy instead of writing an empty Secret.
 
-The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` (each defaults to `"true"`) from `config.acm.observability.capabilities`.
+The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` from `config.acm.observability.capabilities`: metrics and right-sizing default to on, while log collection, traces, the metrics UI (`platformMetricsUI`) and `incidentDetection` default to off.
 
 **Config block** (`config.acm.provisioning`):
 
@@ -337,7 +361,7 @@ config:
 - **Large (200-500 clusters)**: Consider `acm-addon-cpc-eval-concurrency: '10'`, `acm-addon-cpc-mem-limit: '2Gi'`
 - **Very Large (500+ clusters)**: Consider `acm-addon-cpc-eval-concurrency: '15'`, `acm-addon-cpc-client-qps: '150'`, `acm-addon-cpc-mem-limit: '4Gi'`
 
-> **Note:** Increased concurrency/QPS increases CPU and memory on the controller pods, the Kubernetes API server, and the OpenShift API server. Concurrency/QPS/burst are set through `ManagedClusterAddOn` annotations per Red Hat Advanced Cluster Management 2.17 docs. Resource limits are set through `AddOnDeploymentConfig`.
+> **Note:** Increased concurrency/QPS increases CPU and memory on the controller pods, the Kubernetes API server, and the OpenShift API server. Concurrency/QPS/burst are set through `ManagedClusterAddOn` annotations per the Red Hat Advanced Cluster Management documentation. Resource limits are set through `AddOnDeploymentConfig`.
 
 
 For choosing metrics, cardinality cost, recording rules and storage sizing, see
@@ -716,10 +740,92 @@ ODF auto-enables `flexibleScaling` for 4 nodes (not a multiple of 3) and distrib
 
 Single Node OpenShift clusters as well as Compact Clusters have to rely on their master nodes to handle workloads. You may have to increase the number of pods per node in these resource constrained environments.
 
+**Label:**
+
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
-| `master-nodes`                    | bool              | `false`                   |       |
-| `master-max-pods`                 | int               | `250`                     | The number of maximum pods per node. Up to 2500 supported dependent on hardware |
+| `master-nodes`                    | bool              | `false`                   | Enables the master kubelet override policy |
+
+**Config block** (`config.masterNodes`):
+
+Every field is optional. Set only the settings you want the policy to enforce. When `master-nodes` is `true`, at least one field is required. Clusterset and cluster config deep-merge, so unused keys at the clusterset layer still land on every cluster.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `maxPods` | int | Maximum pods per master node (up to 2500, hardware dependent). Also drives `podsPerCore` when master CPU capacity is known |
+| `autoSizingReserved` | bool | When `true`, sets `spec.autoSizingReserved` so the kubelet sizes system and kube reserved resources |
+| `systemReserved.memory` | string | Memory reserved for operating system processes, including etcd (for example `3Gi`) |
+| `systemReserved.cpu` | string | CPU reserved for operating system processes (for example `500m`) |
+| `kubeReserved.memory` | string | Memory reserved for kubelet and CRI-O (for example `1536Mi`) |
+| `kubeReserved.cpu` | string | CPU reserved for kubelet and CRI-O (for example `500m`) |
+| `evictionHard.memoryAvailable` | string | `memory.available` threshold (for example `500Mi`), written together with the disk thresholds |
+
+`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. The policy fails when it is set together with any `systemReserved` or `kubeReserved` value, including values inherited from a clusterset deep-merge: the Machine Config Operator rejects that combination while a matching object would still report Compliant.
+
+#### Migrating from the old `master-*` labels
+
+Settings used to live on labels (`master-max-pods`, `master-system-reserved-memory`,
+`master-system-reserved-cpu`, `master-kube-reserved-memory`, `master-kube-reserved-cpu`). Move them
+into `config.masterNodes` and remove the labels. Until you do, the policy still reads each label when
+the matching config field is empty, so an upgrade does not hit the "no settings" failure for clusters
+that still carry those labels. There is no silent default when both config and label are unset: set
+at least one field, or the policy fails with that message.
+
+`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the master pool while `master-nodes` is enabled and this field is set. It does not delete a leftover `autoshift-eviction-master`. Leave the field unset to keep that policy, including `overrides.master`, as the writer.
+
+#### Ownership transfer for master evictionHard
+
+If `policy-kubelet-eviction` already created `autoshift-eviction-master`, enabling
+`config.masterNodes.evictionHard.memoryAvailable` leaves that object on the cluster. The controller
+does not prune unreferenced templates, and this policy does not tear the object down on the mode
+change. Complete the transfer by hand after GitOps has applied the new config:
+
+1. Confirm `master-nodes` is `'true'` and `config.masterNodes.evictionHard.memoryAvailable` is set on
+   the target cluster.
+2. Confirm `KubeletConfig/master-node-config` exists and carries `spec.kubeletConfig.evictionHard`
+   with the disk thresholds and that memory value.
+3. Wait until the rendered `policy-kubelet-eviction` no longer contains a `musthave` template for
+   `autoshift-eviction-master`. Do not delete while that assertion is still present, or the policy
+   recreates the object on the next reconcile.
+4. Delete the previous writer on the spoke:
+
+   ```bash
+   oc delete kubeletconfig.machineconfiguration.openshift.io autoshift-eviction-master
+   ```
+
+5. After the next `policy-kubelet-eviction` reconciliation, confirm `autoshift-eviction-master` is
+   still absent (`NotFound`).
+6. Inspect every `KubeletConfig` pool selector, so any additional writer for the master pool shows
+   up. Do not filter to expected names:
+
+   ```bash
+   oc get kubeletconfig.machineconfiguration.openshift.io \
+     -o custom-columns=NAME:.metadata.name,POOL:.spec.machineConfigPoolSelector.matchLabels
+   ```
+
+   Expect only `master-node-config` to carry
+   `pools.operator.machineconfiguration.openshift.io/master`. Changing a `KubeletConfig` rolls the
+   master pool.
+
+### Worker node kubelet
+
+Same settings as [Master Nodes](#master-nodes), written to `KubeletConfig/worker-node-config` for the worker pool. `podsPerCore` uses the CPU capacity of the first worker that is not also a master or infra node.
+
+**Label:** `worker-node-config` (bool, default `false`) enables this policy. It does not create MachineSets. The replica count is [`worker-nodes`](#worker-nodes).
+
+**Config block** (`config.workerNodes`):
+
+Every field is optional. Set only the settings you want the policy to enforce. When `worker-node-config` is `true`, at least one field is required. Clusterset and cluster config deep-merge, so unused keys at the clusterset layer still land on every cluster. The fields match `config.masterNodes`: `maxPods`, `autoSizingReserved`, `systemReserved.memory`, `systemReserved.cpu`, `kubeReserved.memory`, `kubeReserved.cpu`, and `evictionHard.memoryAvailable`.
+
+`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. The policy fails when `autoSizingReserved` is `true` together with any `systemReserved` or `kubeReserved` value, including values inherited from a clusterset deep-merge. `false` leaves those reservations in place.
+
+#### Migrating from the old `worker-*` labels
+
+A missing `config` key in the rendered-config ConfigMap fails the policy. When that key is present and a `config.workerNodes` field is empty, the policy reads the matching label: `worker-max-pods`, `worker-system-reserved-memory`, `worker-system-reserved-cpu`, `worker-kube-reserved-memory`, or `worker-kube-reserved-cpu`. Set the config field and remove the label. There is no built-in default when both are unset: set at least one field, or the policy fails with that message.
+
+`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the worker pool while `worker-node-config` is enabled and this field is set. It does not delete a leftover `autoshift-eviction-worker`. Leave the field unset to keep that policy, including `overrides.worker`, as the writer.
+
+The hand-off matches [Ownership transfer for master evictionHard](#ownership-transfer-for-master-evictionhard). Use `worker-node-config`, `config.workerNodes.evictionHard.memoryAvailable`, `KubeletConfig/worker-node-config`, and `autoshift-eviction-worker`. Expect only `worker-node-config` to carry `pools.operator.machineconfiguration.openshift.io/worker`.
 
 ### Workload partitioning
 
@@ -778,7 +884,7 @@ Automated node health monitoring and remediation.
 
 | Variable                            | Type              | Default Value             | Notes |
 |-------------------------------------|-------------------|---------------------------|-------|
-| `worker-nodes`                      | int               |                           | Number of worker nodes min if autoscale. If not set worker nodes are not managed, if blank worker nodes will be deleted |
+| `worker-nodes`                      | int               |                           | Number of worker nodes min if autoscale. If not set, worker MachineSets are not managed. A blank value removes the label and stops managing them. It does not delete existing MachineSets, because the AWS and VMware policies set pruneObjectBehavior to None |
 | `worker-nodes-numcpu`               | int               |                           | Number of cpu per worker node |
 | `worker-nodes-memory-mib`           | int               |                           | Memory mib per worker node |
 | `worker-nodes-numcores-per-socket`  | int               |                           | Number of CPU Cores per socket |
@@ -983,7 +1089,7 @@ and optionally provisions its databases through CloudNativePG.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `quay`                            | bool              |                           | If not set Quay will not be managed |
-| `quay-channel`                    | string            | `stable-3.18`             |       |
+| `quay-channel`                    | string            | `stable-5.0`              |       |
 | `quay-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `quay-source`                     | string            | `redhat-operators`        |       |
 | `quay-source-namespace`           | string            | `openshift-marketplace`   |       |
@@ -1094,7 +1200,7 @@ team deploys into.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `loki`                            | bool              |                           | If not set Loki will not be managed. Dependent on OpenShift Data Foundation Multi Object Gateway |
-| `loki-channel`                    | string            | `stable-6.2`              |       |
+| `loki-channel`                    | string            | `stable-6.7`              |       |
 | `loki-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `loki-source`                     | string            | `redhat-operators`        |       |
 | `loki-source-namespace`           | string            | `openshift-marketplace`   |       |
@@ -1107,7 +1213,7 @@ team deploys into.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `logging`                         | bool              |                           | If not set OpenShift Logging will not be managed, Dependent on Loki and Cluster Observability Operator |
-| `logging-channel`                 | string            | `stable-6.2`              |       |
+| `logging-channel`                 | string            | `stable-6.7`              |       |
 | `logging-version`                 | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `logging-source`                  | string            | `redhat-operators`        |       |
 | `logging-source-namespace`        | string            | `openshift-marketplace`   |       |
@@ -1149,6 +1255,12 @@ team deploys into.
 | `lvm-size-percent`                    | int               | `90`                      | Percentage of the Volume Group to use for the thinpool |
 | `lvm-overprovision-ratio`             | int               | `10`                      |       |
 
+`lvm-default`, `lvm-fstype`, `lvm-size-percent` and `lvm-overprovision-ratio` shape the single `vg1`
+device class, which claims every free disk on every node. To choose the disks, name the device
+classes or limit them to some nodes, set `config.lvm.lvmCluster` instead: it is the LVMCluster
+spec, passed through verbatim, and replaces `vg1` and those four labels. See
+[the lvm policy README](https://github.com/auto-shift/autoshiftv2/blob/main/policies/stable/lvm/README.md).
+
 ### Local Storage Operator
 
 | Variable                              | Type              | Default Value             | Notes |
@@ -1159,6 +1271,11 @@ team deploys into.
 | `local-storage-source`                | string            | `redhat-operators`        | Operator catalog source |
 | `local-storage-source-namespace`      | string            | `openshift-marketplace`   | Catalog namespace |
 
+Disks are selected in `config.localStorage`: `localVolumeSets` (LocalVolumeSet, filtered by type,
+size, model and vendor) and `localVolumes` (LocalVolume, exact `devicePaths`). With neither set, one
+default `nvme-localvolumeset` claims every disk of at least 200G on the ODF storage nodes. See
+[the local-storage policy README](../policies/stable/local-storage/README.md).
+
 ### Ansible automation platform
 
 Labels install the operator and select modes. Instance settings live in `config.aap.instance`.
@@ -1166,7 +1283,7 @@ Labels install the operator and select modes. Instance settings live in `config.
 | Variable                         | Type      | Default Value              | Notes |
 |----------------------------------|-----------|----------------------------|-------|
 | `aap`                            | bool      | `true` or `false`          |  |
-| `aap-channel`                    | string    | `stable-2.6`               |  |
+| `aap-channel`                    | string    | `stable-2.7`               |  |
 | `aap-install-plan-approval`      | string    | `Automatic`                |  |
 | `aap-source`                     | string    | `redhat-operators`         |  |
 | `aap-version`                    | string    | (optional)                 | Specific CSV version for controlled upgrades |
@@ -1258,11 +1375,26 @@ Move each to the field shown.
 | `odf-resource-profile`            | string            | `balanced`                | `lean`: suitable for clusters with limited resources, `balanced`: suitable for most use cases, `performance`: suitable for clusters with high amount of resources |
 | `odf-default-storageclass`        | string            | `ocs-storagecluster-ceph-rbd` | Sets specified storage class as default and all others as non-default |
 | `odf-csi-all-nodes`              | bool              | `false`                   | `true` runs CSI plugins on all nodes (masters, infra, storage) allowing PVCs on non-storage nodes. `false` restricts CSI plugins to storage-labeled nodes only |
+| `odf-multus`                     | bool              | `false`                   | `true` runs Ceph on the Multus networks in `config.odf.networks`: their NetworkAttachmentDefinitions are created first, and the StorageCluster selects them. Bare metal. See [Multus networks](../policies/stable/openshift-data-foundation/README.md#multus-networks) |
 | `odf-channel`                     | string            | `stable-4.22`             |       |
 | `odf-version`                     | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `odf-source`                      | string            | `redhat-operators`        |       |
 | `odf-source-namespace`            | string            | `openshift-marketplace`   |       |
 | `odf-default-storageclass`        | string            | `ocs-storagecluster-ceph-rbd` | Sets specified storage class as default and all others as non-default |
+
+**Config block** (`config.odf.networks`, read only with `odf-multus: 'true'`): `public` and `cluster`, each optional, at least one required.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `name` | string | `public-net` / `cluster-net` | NetworkAttachmentDefinition name in `openshift-storage` |
+| `type` | string | `macvlan` | `macvlan`, `ipvlan` or `bridge`. ODF supports only `macvlan` without a support exception |
+| `master` | string | **(required for macvlan, ipvlan)** | Parent interface, the same name on every node |
+| `bridge` | string | **(required for bridge)** | Host Linux bridge |
+| `mode` | string | `bridge` (macvlan), `l2` (ipvlan) | CNI mode |
+| `mtu` | int | | CNI MTU |
+| `ipam` | map | **(required)** | Copied into the CNI config as written, with `type: whereabouts` when it has no type: `range`, `range_start`, `range_end`, `exclude`, `routes` |
+| `config` | map or string | | Raw CNI config. Replaces `type`, `master`, `bridge`, `mode`, `mtu` and `ipam` |
+| `addressRanges` | list | | CIDRs for StorageCluster `spec.network.addressRanges`, when Rook cannot detect them |
 
 ### OpenShift internal registry
 
@@ -1343,6 +1475,8 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
 | `networking.interfaces.{id}` (VLAN) | `nmstate-vlan-{id}` | One per VLAN |
 | `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
+| `networking.interfaces.{id}` (linux-bridge) | `nmstate-linux-bridge-{id}` | One per Linux bridge. Day 2 only: left out of the install-time network |
+| `networking.interfaces.{id}` (MAC VLAN) | `nmstate-mac-vlan-{id}` | One per MAC VLAN |
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
 | routes + DNS + `ovnMappings` | `nmstate-network-config` | Combined |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host `nodeSelector` |
@@ -1351,7 +1485,10 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 
 | Property | Type | Required | Notes |
 |----------|------|----------|-------|
-| `type` | string | Yes | `bond`, `vlan`, or `ethernet` |
+| `type` | string | Yes | `bond`, `vlan`, `ethernet`, `linux-bridge`, or `mac-vlan` |
+| `base` | string | VLAN, MAC VLAN | Parent interface |
+| `mode` | string | No | Bond mode (default `802.3ad`), or MAC VLAN mode (default `bridge`) |
+| `promiscuous` | bool | No | MAC VLAN only. Default `true` |
 | `name` | string | Yes | nmstate interface name (e.g., `bond0`) |
 | `state` | string | No | `up` (default), `down` |
 | `mtu` | int | No | maximum transmission unit size |
@@ -1359,10 +1496,14 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `ipv4` | string | No | `disabled` (default), `dhcp`, `static` |
 | `ipv6` | string | No | `disabled` (default), `dhcp`, `autoconf`, `static` |
 | `mode` | string | Bond only | Bond mode (e.g., `802.3ad`, `active-backup`) |
-| `ports` | list | Bond only | Member interfaces |
+| `ports` | list | Bond, linux-bridge | Member interfaces. For a linux-bridge, each port is a name or a map with `name` plus nmstate port settings such as `vlan` |
 | `miimon` | int | No | Media Independent Interface monitoring interval (bond only) |
 | `id` | int | VLAN only | VLAN ID |
 | `base` | string | VLAN only | Parent interface name |
+| `stp` | bool | No | linux-bridge only. Spanning Tree Protocol, default `false` |
+| `mcastSnooping` | bool | No | linux-bridge only. Multicast snooping; omit to keep the kernel default (on) |
+| `options` | map | No | linux-bridge only. Passed through to nmstate `bridge.options`; set `stp` and `mcastSnooping` with their own keys |
+| `ethtool` | map | No | Passed through verbatim to nmstate, for example `ring` and `coalesce`. A host's `ethtool` block replaces the topology block; an empty block removes it |
 
 #### NMState example: bond + VLAN with static IPs
 

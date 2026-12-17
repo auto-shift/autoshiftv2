@@ -26,6 +26,7 @@ import (
 // Blocks that still contain Go template markers after resolution are skipped — they
 // are meant to be evaluated later, on the managed cluster.
 func TestObjectTemplatesRaw_ParsesAsYAML(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	policiesDir := filepath.Join(root, "policies")
 	valuesDir := filepath.Join(root, "autoshift", "values")

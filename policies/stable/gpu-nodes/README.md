@@ -42,7 +42,7 @@ oc get daemonset nfd-worker -n openshift-nfd -o jsonpath='{.spec.template.spec.t
 
 **Subnets are inherited, not reconstructed.** The sibling node policies build an AWS subnet filter
 from the infrastructure ID (`<infra-id>-subnet-private-<zone>`). That only holds for a VPC the
-installer created. A cluster installed into a pre-existing VPC via `platform.aws.vpc.subnets`
+installation program created. A cluster installed into a pre-existing VPC via `platform.aws.vpc.subnets`
 references its subnet by raw ID, and the VPC owner chose the `Name` tags — so a reconstructed
 filter matches nothing and every machine fails to provision with no subnet found. This policy
 copies `subnet`, `securityGroups` and `blockDevices` verbatim from the base worker, which is

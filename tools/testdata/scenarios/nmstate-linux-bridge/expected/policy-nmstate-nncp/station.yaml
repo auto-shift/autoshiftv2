@@ -1,0 +1,28 @@
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: nmstate-linux-bridge-station
+spec:
+  desiredState:
+    interfaces:
+      - name: station-nic
+        type: linux-bridge
+        state: up
+        ipv4:
+          enabled: false
+        ipv6:
+          enabled: false
+        bridge:
+          options:
+            stp:
+              enabled: false
+            multicast-snooping: false
+            vlan-protocol: 802.1q
+          port:
+            - name: ens1f0
+              vlan:
+                mode: trunk
+                trunk-tags:
+                  - id-range:
+                      min: 20
+                      max: 29

@@ -1,0 +1,15 @@
+# Owned by a QuayRegistry and by a Deployment of another operator.
+apiVersion: quay.redhat.com/v1
+kind: QuayRegistry
+metadata:
+  name: registry-shared
+  namespace: quay-enterprise
+  ownerReferences:
+    - apiVersion: quay.redhat.com/v1
+      kind: QuayRegistry
+      name: registry
+      uid: 00000000-0000-0000-0000-000000000000
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: other-operator
+      uid: 00000000-0000-0000-0000-000000000001

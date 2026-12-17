@@ -1,0 +1,46 @@
+# The QuayRegistry CRD as Quay 5.0 installs it. policy-quay-deploy emits the cache component only
+# where the CRD's kind enum accepts it, so the stub carries that enum. The OLM label matches what
+# the Operator's CSV stamps, for policies that discover operands by it.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: quayregistries.quay.redhat.com
+  labels:
+    operators.coreos.com/quay-operator.quay-operator: ''
+spec:
+  group: quay.redhat.com
+  names:
+    kind: QuayRegistry
+    plural: quayregistries
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                components:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      kind:
+                        type: string
+                        enum:
+                          - quay
+                          - postgres
+                          - clair
+                          - clairpostgres
+                          - redis
+                          - horizontalpodautoscaler
+                          - objectstorage
+                          - route
+                          - mirror
+                          - monitoring
+                          - tls
+                          - cache

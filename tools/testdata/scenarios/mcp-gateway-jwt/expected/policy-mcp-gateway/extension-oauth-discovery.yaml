@@ -1,0 +1,11 @@
+# The jwt branch must set issuer discovery on the extension. Under musthave this block would be
+# left behind on a switch from jwt to kubernetes, advertising the old issuer.
+apiVersion: mcp.kuadrant.io/v1
+kind: MCPGatewayExtension
+metadata:
+  name: mcp-gateway
+  namespace: mcp-gateway
+spec:
+  oauthProtectedResource:
+    authorizationServers:
+      - 'https://keycloak.apps.test-cluster.test.example.com/realms/mcp'

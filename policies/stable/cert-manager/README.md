@@ -152,7 +152,7 @@ hubClusterSets:
       cert-manager-channel: 'stable-v1'
       cert-manager-source: 'redhat-operators'
       cert-manager-source-namespace: 'openshift-marketplace'
-      # cert-manager-version: 'openshift-cert-manager-operator.v1.x.x'  # Optional: pin to specific CSV version
+      # cert-manager-version: 'cert-manager-operator.v1.x.x'  # Optional: pin to specific CSV version
 
 managedClusterSets:
   managed:
@@ -162,7 +162,7 @@ managedClusterSets:
       cert-manager-channel: 'stable-v1'
       cert-manager-source: 'redhat-operators'
       cert-manager-source-namespace: 'openshift-marketplace'
-      # cert-manager-version: 'openshift-cert-manager-operator.v1.x.x'  # Optional: pin to specific CSV version
+      # cert-manager-version: 'cert-manager-operator.v1.x.x'  # Optional: pin to specific CSV version
 
 # For specific clusters (optional override)
 clusters:
@@ -195,7 +195,7 @@ This policy supports AutoShift's operator version control system:
 
 To pin to a specific version, set the version label in your clusterset or per-cluster values file:
 ```yaml
-cert-manager-version: 'openshift-cert-manager-operator.v1.x.x'
+cert-manager-version: 'cert-manager-operator.v1.x.x'
 ```
 
 Find available CSV versions:
