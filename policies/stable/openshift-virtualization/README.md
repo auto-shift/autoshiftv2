@@ -101,6 +101,11 @@ on localnet networks for virtual machines. Addresses come from the physical netw
 `env` and `subnet` are optional strings on a VLAN entry. The chart accepts them, and this policy
 does not copy them onto the `ClusterUserDefinedNetwork`.
 
+`cudn` stays under `config.networking`, next to the keys a cluster install uses. The cluster-install
+check allows that key and does not read it. Install rendering copies `clusterNetwork`,
+`machineNetwork`, `serviceNetwork`, `interfaces`, `dns`, and `routes` by name, so `cudn` is left out
+of `install-config` and `NMStateConfig`.
+
 The values are validated when the `autoshift` chart renders, by
 `autoshift/templates/_validate-virt-networks.tpl`. `virt-networks: 'true'` with no `vlans` fails
 there, and a placed policy with no `vlans` reports `NonCompliant` rather than `Compliant`. A
