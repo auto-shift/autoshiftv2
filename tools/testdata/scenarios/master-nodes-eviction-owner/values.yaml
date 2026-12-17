@@ -1,0 +1,12 @@
+# master-nodes owns evictionHard on the master pool when memoryAvailable is set.
+# policy-kubelet-eviction must stop asserting autoshift-eviction-master (no automatic delete).
+clusters:
+  mn-evict-owner:
+    labels:
+      master-nodes: 'true'
+      manual-remediations: 'true'
+      manual-remediations-kubelet-eviction: 'true'
+    config:
+      masterNodes:
+        evictionHard:
+          memoryAvailable: '500Mi'

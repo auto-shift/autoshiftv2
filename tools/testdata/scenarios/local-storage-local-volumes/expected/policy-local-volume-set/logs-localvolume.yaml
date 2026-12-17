@@ -1,0 +1,25 @@
+# The Filesystem branch: fsType, a StorageClass of its own, and the entry's nodeSelector and
+# tolerations in place of the ODF defaults.
+apiVersion: local.storage.openshift.io/v1
+kind: LocalVolume
+metadata:
+  name: logs-localvolume
+  namespace: openshift-local-storage
+spec:
+  logLevel: Normal
+  managementState: Managed
+  storageClassDevices:
+    - storageClassName: local-fs
+      volumeMode: Filesystem
+      fsType: xfs
+      devicePaths:
+        - /dev/disk/by-id/wwn-0x5000c500a0000001
+  nodeSelector:
+    nodeSelectorTerms:
+      - matchExpressions:
+          - key: node-role.kubernetes.io/infra
+            operator: Exists
+  tolerations:
+    - effect: NoSchedule
+      key: node-role.kubernetes.io/infra
+      operator: Exists

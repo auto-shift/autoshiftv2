@@ -267,7 +267,16 @@ the rule. `tokenMaxAgeSeconds` caps the lifetime of an access token and satisfie
 ### routeRateLimits
 
 The rule scores every route outside `kube-*` and `openshift-*`, so `allNamespaces` is what passes
-it. `annotations` defaults to ten concurrent connections and ten per second.
+it. The rule checks only that `rate-limit-connections` is `true`, so the limits themselves are a
+choice. `annotations` defaults to 100 concurrent connections, 100 new connections every 3 seconds,
+and 1000 HTTP requests every 10 seconds, each counted per source IP address and per router pod.
+That stops a flood from a single address and leaves room for a browser page load, a parallel image
+pull, and a few clients behind one NAT address.
+
+The router drops a connection over the limit without an HTTP error, so the client sees a closed
+connection rather than a status code. Behind a load balancer that does not pass client addresses
+through to the router, with `PROXY` protocol, every client arrives from the address of the load
+balancer. Raise the limits there, or the whole route shares one client's allowance.
 
 ```yaml
           routeRateLimits:
@@ -335,6 +344,19 @@ All three take `pools`. `kubeletEviction` also takes `overrides`, keyed by pool 
 `evictionHard` per key, for a pool whose disks or workload differ. It defaults to every
 `MachineConfigPool` found on the cluster, because naming only master and worker leaves a custom pool
 unhardened. `auditdConfig` and `sshdAccess` default to master and worker.
+
+`policy-master-node-config` writes `evictionHard` for the master pool when
+`config.masterNodes.evictionHard.memoryAvailable` is set, with these disk defaults and that memory
+value. While `master-nodes` is enabled, `policy-kubelet-eviction` stops asserting master. It does not
+delete a leftover `autoshift-eviction-master`; remove that object after the hand-off as described in
+[values-reference.md](values-reference.md#ownership-transfer-for-master-evictionhard). Leave
+`memoryAvailable` unset to keep master on this policy, including any `overrides.master` entry.
+
+`policy-worker-node-config` does the same for the worker pool when
+`config.workerNodes.evictionHard.memoryAvailable` is set and `worker-node-config` is enabled. The
+leftover object is `autoshift-eviction-worker`. The hand-off uses the same steps, with the worker
+names in [values-reference.md](values-reference.md#worker-node-kubelet). Leave `memoryAvailable`
+unset to keep worker on this policy, including any `overrides.worker` entry.
 
 Read these before turning them on:
 

@@ -20,7 +20,7 @@ helmCharts:
         - multicluster-global-hub
       subscription:
         name: '{{hub index .ManagedClusterLabels "autoshift.io/global-hub-subscription-name" | default "multicluster-global-hub-operator-rh" hub}}'
-        channel: '{{hub index .ManagedClusterLabels "autoshift.io/global-hub-channel" | default "release-1.8" hub}}'
+        channel: '{{hub index .ManagedClusterLabels "autoshift.io/global-hub-channel" | default "release-5.0" hub}}'
         # Disconnected mirrors append -<mirror-catalog-suffix> to the catalog source name.
         source: '{{hub $base := (index .ManagedClusterLabels "autoshift.io/global-hub-source" | default "redhat-operators") hub}}{{hub if (eq (index .ManagedClusterLabels "autoshift.io/disconnected-mirror" | default "false") "true") hub}}{{hub printf "%s-%s" $base (index .ManagedClusterLabels "autoshift.io/mirror-catalog-suffix" | default "mirror") hub}}{{hub else hub}}{{hub $base hub}}{{hub end hub}}'
         sourceNamespace: '{{hub index .ManagedClusterLabels "autoshift.io/global-hub-source-namespace" | default "openshift-marketplace" hub}}'

@@ -452,6 +452,18 @@ hubClusterSets:
           filesystemStorageSize: 100Gi           # Min 100GiB recommended
           imageStorageSize: 100Gi                # Red Hat recommended default; less if osImages is pinned
           provisioningIP: '192.168.1.10'         # optional; IP Ironic serves virtual media on. Must already be on the node (single-node hub: the node IP). Adds an IP SAN to Ironic's TLS cert
+          # optional; annotations for the AgentServiceConfig. Values must be quoted strings. Write the
+          # full annotation name as one key: the dots do not nest. This one is the operator default:
+          # 'true' would stop the image service verifying TLS when it downloads OS images
+          annotations:
+            unsupported.agent-install.openshift.io/assisted-image-service-skip-verify-tls: 'false'
+          # optional; assisted-service environment variables. Creates the assisted-service-config
+          # ConfigMap and the AgentServiceConfig annotation that selects it. Values must be quoted strings.
+          # These are the operator defaults; list only what you change, or remove the block
+          assistedServiceConfig:
+            DISABLED_HOST_VALIDATIONS: ''          # comma-separated host validation IDs to skip
+            ISO_IMAGE_TYPE: 'minimal-iso'          # minimal-iso or full-iso
+            LOG_LEVEL: 'info'                      # for example info or debug
           osImages:
             - openshiftVersion: '4.22'             # Major.Minor
               version: '4.22.0'                    # Red Hat Enterprise Linux CoreOS version string
@@ -470,16 +482,20 @@ hubClusterSets:
               namespace: secrets-namespace
               secretName: thanos-s3-credentials
           # MCOA capabilities on the MultiClusterObservability object
-          # (policy-acm-observability). Each defaults to "true" when unset.
+          # (policy-acm-observability). Metrics and right-sizing default to on; log
+          # collection, traces, the metrics UI and incident detection default to off,
+          # because each starts a pipeline with prerequisites of its own.
           # musthave does not remove a capability already on the object: set a
           # toggle to 'false' and delete the stale block from the live CR.
           capabilities:
-            platformAnalytics: 'true'         # incident detection + right-sizing
-            platformLogs: 'true'
+            platformAnalytics: 'true'         # right-sizing recommendations
+            incidentDetection: 'false'        # needs platformAnalytics
+            platformLogs: 'false'
             platformMetrics: 'true'
-            userWorkloadLogs: 'true'
+            platformMetricsUI: 'false'        # Perses dashboards; needs platformMetrics
+            userWorkloadLogs: 'false'
             userWorkloadMetrics: 'true'
-            userWorkloadTraces: 'true'
+            userWorkloadTraces: 'false'
           customMetrics:
             platform:
               # not in the default allowlist, so turning it on is observable
@@ -493,6 +509,228 @@ hubClusterSets:
             userWorkload:
               names:
                 - sample_metrics
+
+      # =======================================================================
+      # Data protection - policy: oadp
+      # =======================================================================
+      # OpenShift APIs for Data Protection on a managed cluster: the operator, one
+      # DataProtectionApplication and one backup storage location, in openshift-adp. This is the
+      # cluster's Velero installation, shared by everything that backs anything up here.
+      #
+      # On its own it creates no Backup and no Schedule, so it protects nothing yet. It makes the
+      # cluster ready to be backed up, which is what an administrator wants when the workloads to
+      # protect are applications AutoShift does not manage: enable it, then create Velero Backup or
+      # Schedule resources from wherever those applications are defined.
+      #
+      # Shared because it has to be: OpenShift APIs for Data Protection permits one
+      # DataProtectionApplication per installation namespace, and supports the OwnNamespace install
+      # mode only. A second one is never reconciled.
+      #
+      # The vm-backup: 'true' label, together with virt: 'true', places this policy too, so a cluster
+      # that only wants virtual machine backup does not set the oadp label as well. Settings in
+      # config.vm-backup place nothing on their own.
+      #
+      # NOT for hubs. Hub backup is config.acm-failover, against the separate copy of the operator
+      # that the cluster-backup MultiClusterHub component installs into
+      # open-cluster-management-backup. A self-managed hub running virtual machines carries both
+      # installations, in both namespaces, which is supported.
+      oadp:
+        storage:
+          # Same shape as config.acm-failover.storage, but its own bucket on purpose: workload
+          # backups are far larger than hub state and usually want their own retention. There is no
+          # obc backend here, because a claim against this cluster's own storage would not survive
+          # the cluster.
+          type: s3                        # 's3' (incl. any S3-compatible appliance) | 'azure' | 'gcp'
+          bucket: cluster-backups
+          prefix: ''
+          # REQUIRED whenever endpoint is set. OpenShift APIs for Data Protection refuses to
+          # reconcile an S3 location that has a URL but no region, and creates no storage location.
+          # An appliance with no real region still needs a placeholder.
+          region: us-east-2
+          endpoint: ''                    # S3-compatible endpoint; blank for AWS S3
+          # The endpoint must be https, wherever it comes from. true accepts plain HTTP for an object
+          # store on a trusted network.
+          allowInsecureEndpoint: false
+          # The kubevirt Velero plugin. Leave it on wherever virtual machines are backed up: a
+          # VirtualMachine's disks carry no backup-vm label, and this plugin is what adds them to
+          # the backup. Without it a virtual machine backup succeeds and holds no disk data.
+          kubevirt: true
+          # Runs the Velero node agent, which is what moves CSI snapshot contents into the object
+          # store and what file system backup goes through. Leave it on: a bare CSI snapshot lives
+          # in the cluster's own storage system and is lost with it. A schedule setting
+          # snapshotMoveData needs this agent running. Named for the DataProtectionApplication field
+          # it sets, configuration.nodeAgent.enable, as in config.acm-failover.storage.
+          nodeAgent: true
+          # RECOMMENDED. Names a Secret on the HUB, copied to every selected cluster, so one Secret
+          # serves the fleet instead of one per cluster. Still created out of band; credentials
+          # never appear in values.
+          # credentialsFrom takes a ready-made Velero credentials file instead of a key pair and is
+          # copied across with copySecretData. Commented out only because it is mutually exclusive
+          # with sourceSecretRef below, which is declared so the suite renders that branch.
+          # credentialsFrom:
+          #   name: oadp-cloud-credentials
+          #   targetName: cloud-credentials
+          #   key: cloud
+          # Alternative to credentialsFrom: a Secret created separately on each cluster.
+          # configSecretRef:
+          #   name: cloud-credentials
+          #   key: cloud
+          # Alternative to credentialsFrom, and easier to operate: name a Secret on the HUB holding
+          # a plain key pair and this policy builds the Velero credentials file from it, on every
+          # selected cluster. The same Secret may also carry bucketnames and endpoint, so the bucket
+          # and S3 URL come from one place rather than being restated here. Mutually exclusive with
+          # credentialsFrom: both build the same Secret, so setting both fails the policy.
+          sourceSecretRef:
+            name: oadp-s3
+            namespace: ''                 # defaults to the policy namespace
+          # Velero credentials profile name. Set it when the object store entry expects a named
+          # profile rather than [default].
+          profile: ''
+          # Trust bundle for a private endpoint, read from a ConfigMap on the MANAGED cluster.
+          # caRef:
+          #   name: oadp-ca
+          #   namespace: openshift-adp
+          #   key: ca-bundle.crt
+          # type: azure only.
+          azure:
+            resourceGroup: ''
+            storageAccount: ''
+            subscriptionId: ''
+          # Escape hatches, as in acm-failover: provider and plugins override what type derives, and
+          # config is merged last into the Velero configuration.
+          provider: ''
+          # config:
+          #   checksumAlgorithm: ''
+
+      # =======================================================================
+      # Virtual machine backup - policy: vm-backup
+      # =======================================================================
+      # Velero Schedules that back up virtual machines running ON a managed cluster. Separate from
+      # acm-failover, which protects HUB state so a lost hub can be rebuilt; neither covers the
+      # other.
+      #
+      # The operator and the storage location come from config.oadp above. Set the storage there,
+      # not here.
+      #
+      # A VirtualMachine opts in by naming one of the schedules below:
+      #   cluster.open-cluster-management.io/backup-vm: daily
+      # An unlabelled VirtualMachine is never backed up.
+      vm-backup:
+        # One Velero Schedule per entry. name is what a VirtualMachine references in its
+        # cluster.open-cluster-management.io/backup-vm label.
+        schedules:
+          - name: daily
+            cron: '0 2 * * *'             # quote it: a leading asterisk is a YAML alias unquoted
+            ttl: 720h
+            # namespaces: ['*']           # the label scopes a schedule, not its namespace list
+
+      # =======================================================================
+      # Hub backup and restore - policy: acm-failover
+      # =======================================================================
+      # Red Hat Advanced Cluster Management hub disaster recovery. The acm-failover LABEL carries the
+      # mode, and its values are the keys of the mode blocks below:
+      #   active  -> config.acm-failover.active   (this hub writes the backups)
+      #   passive -> config.acm-failover.passive  (this hub is the standby)
+      #   promote -> the standby takes the managed clusters, then writes the backups with
+      #              config.acm-failover.active. Failing over is this one change, pushed to Git.
+      # Every mode reads config.acm-failover.storage, because the standby restores from the same
+      # bucket the active hub writes.
+      acm-failover:
+        storage:
+          # Names the object store. The Velero provider and plugin follow from it.
+          #   's3'    Amazon Simple Storage Service, or ANY S3-compatible appliance reached
+          #           through endpoint: NetApp StorageGRID, Pure Storage FlashBlade, Dell ECS,
+          #           MinIO, Ceph RADOS Gateway, Wasabi.
+          #   'azure' Azure Blob Storage. Requires the azure block below.
+          #   'gcp'   Google Cloud Storage.
+          #   'obc'   an ObjectBucketClaim against the local ODF NooBaa. Lab and sandbox only:
+          #           a bucket on the hub cannot survive the hub.
+          type: s3
+          bucket: acm-hub-backups           # change this; an empty bucket fails the policy
+          prefix: ''
+          # REQUIRED whenever endpoint is set. OpenShift APIs for Data Protection refuses to
+          # reconcile an S3 location that has a URL but no region, and creates no storage location.
+          # An appliance with no real region still needs a placeholder.
+          region: us-east-2
+          endpoint: ''                    # S3-compatible endpoint URL; blank for AWS S3.
+                                          # Setting it also turns on path-style addressing.
+          # The endpoint must be https, wherever it comes from (endpoint, config or the
+          # sourceSecretRef Secret). true accepts plain HTTP for an object store on a trusted network.
+          allowInsecureEndpoint: false
+          # Trust bundle for a private endpoint, read from a ConfigMap on the hub. Needed by most
+          # on-premises appliances, whose certificates are privately signed. Declared (not
+          # commented out) so the validation suite renders this branch: a CA bundle is multi-line
+          # and an empty stub passes a branch that breaks on real input.
+          caRef:
+            name: acm-failover-ca
+            namespace: open-cluster-management-backup
+            key: ca-bundle.crt
+          # Credentials are NEVER in values. Create the Secret out of band in
+          # open-cluster-management-backup, holding a Velero credentials file under the key:
+          #   oc create secret generic cloud-credentials -n open-cluster-management-backup \
+          #     --from-file=cloud=./credentials-velero
+          configSecretRef:
+            name: cloud-credentials
+            key: cloud
+          # Alternative to configSecretRef, and easier to operate: name a Secret on the hub holding
+          # a plain key pair and this policy builds the Velero credentials file from it. The same
+          # Secret may also carry bucketnames and endpoint, so the bucket and S3 URL come from one
+          # place rather than being restated here. Declared (not commented out) so the validation
+          # suite renders this branch: it reads a Secret and synthesises a credentials file, and
+          # neither is exercised by any other path.
+          sourceSecretRef:
+            name: acm-failover-s3
+            namespace: ''                 # defaults to the policy namespace
+          # Velero credentials profile name. Set it when the object store entry expects a named
+          # profile rather than [default].
+          profile: ''
+          # type: obc only. The ODF NooBaa storage class the claim is made against.
+          storageClassName: openshift-storage.noobaa.io
+          # Velero plugins beyond openshift and the storage provider. Virtual machines and hosted
+          # control planes on the hub need these to be backed up.
+          kubevirt: true
+          hypershift: true
+          # Node agent, for file system backup of hub-side volumes.
+          nodeAgent: true
+          # type: azure only.
+          azure:
+            resourceGroup: ''
+            storageAccount: ''
+            subscriptionId: ''
+          # ESCAPE HATCHES, so an object store nobody anticipated is still configurable from
+          # values alone rather than needing a change to the policy.
+          # provider overrides the Velero provider derived from type.
+          provider: ''
+          # plugins overrides the derived defaultPlugins list.
+          # plugins:
+          #   - openshift
+          #   - aws
+          # config is merged LAST into the Velero config, so it wins over everything derived
+          # above. The common case: several S3-compatible appliances reject Velero's newer
+          # checksum headers and need checksumAlgorithm set to an empty string.
+          # config:
+          #   checksumAlgorithm: ''
+        active:
+          # Quote the cron. A value starting with an asterisk is a YAML alias when unquoted and
+          # the whole policy then fails to render.
+          veleroSchedule: '0 */2 * * *'
+          veleroTtl: 720h
+          useManagedServiceAccount: true  # reconnect managed clusters automatically on restore
+          paused: false                   # stop the Velero schedules without deleting the BackupSchedule
+        promote:
+          # Acts only on a hub labeled acm-failover: 'promote'. Restores the backup run with this
+          # 14-digit timestamp instead of the latest: the suffix shared by its backups, as in
+          # acm-managed-clusters-schedule-20260101020000. Set it when the latest backup is suspect;
+          # leave it empty for the latest. The policy fails if this hub cannot see that run.
+          backupTimestamp: '20260101020000'
+        passive:
+          restoreSyncInterval: 30m
+          cleanupBeforeRestore: CleanupRestored   # 'None' | 'CleanupRestored' | 'CleanupAll'
+          # How much the standby keeps warm.
+          #   'full'         credentials and hub resources, mirroring the active hub
+          #   'hive-secrets' only Hive cluster secrets, on the view that importing clusters is the
+          #                  failover action itself and not something an idle standby prepares
+          scope: full
 
       # =======================================================================
       # File integrity - policy: file-integrity
@@ -746,6 +984,67 @@ hubClusterSets:
           - admin
 
       # =======================================================================
+      # Project Onboarding - policy: project-onboarding
+      # =======================================================================
+      # One Namespace per projects entry, keyed by the Namespace name, with RoleBindings to
+      # EXISTING ClusterRoles or Roles. No Roles are created. Validated when the autoshift chart renders.
+      #
+      #   displayName, description  optional; the openshift.io/display-name and description annotations
+      #   labels                    optional Namespace labels; string values. The autoshift.io,
+      #                             k8s.ovn.org, kubernetes.io, k8s.io and openshift.io prefixes are reserved.
+      #                             A label is also how a Namespace joins a network that selects on it
+      #   state                     optional, present (default) or absent. absent DELETES the Namespace
+      #                             and everything in it, but only a Namespace this policy created
+      #   roleBindings              map keyed by binding name; each becomes RoleBinding autoshift-<name>
+      #     clusterRole | role      exactly one: an existing ClusterRole such as admin, edit or view, or
+      #                             an existing Role in the project
+      #     groups, users           lists of names
+      #     serviceAccounts         list of {name, namespace}; namespace defaults to the project
+      #                             At least one subject across groups, users and serviceAccounts
+      #     state                   optional, present (default) or absent. absent deletes the RoleBinding,
+      #                             and needs no role or subjects
+      #
+      # Maps merge across global, clusterset and cluster config, so a cluster can add a project or
+      # a binding. Lists are replaced whole, so a cluster restating groups gets exactly its list.
+      # Removing an entry from config deletes nothing; use state: absent to remove it.
+      projectOnboarding:
+        projects:
+          test-project:
+            displayName: 'Test Project'
+            description: 'Example project'
+            labels:
+              example.com/team: 'test'
+              example.com/cost-center: 'cc-1234'
+              example.com/vm-net: 'true'
+            roleBindings:
+              admins:
+                clusterRole: admin
+                groups:
+                  - test-admins
+              developers:
+                clusterRole: edit
+                groups:
+                  - test-devs
+                users:
+                  - alice@example.com
+              deployer:
+                role: test-deployer
+                serviceAccounts:
+                  - name: pipeline
+                  - name: argocd-application-controller
+                    namespace: gitops-example
+              contractors:
+                state: absent
+          reporting:
+            roleBindings:
+              viewers:
+                clusterRole: view
+                groups:
+                  - reporting-readers
+          legacy-batch:
+            state: absent
+
+      # =======================================================================
       # Logging - policy: logging
       # =======================================================================
       # One ClusterLogForwarder per entry, created in namespace (default openshift-logging).
@@ -850,7 +1149,8 @@ hubClusterSets:
           errorTemplateSecret: 'error-template'
           logoutRedirect: 'https://example.com/logged-out'
           tokenMaxAgeSeconds: 86400
-        # routes-rate-limit. annotations defaults to 10 concurrent TCP, 10 http/s, 10 tcp/s.
+        # routes-rate-limit. annotations defaults to 100 concurrent connections, 100 new connections per
+        # 3s and 1000 HTTP requests per 10s, each per source IP. The rule checks only rate-limit-connections.
         # The rule scores every Route outside kube-* and openshift-*, so allNamespaces is the only
         # setting that passes it; the default excludeRegex matches the rule's own exclusion.
         routeRateLimits:
@@ -859,9 +1159,9 @@ hubClusterSets:
           namespaces: []
           annotations:
             haproxy.router.openshift.io/rate-limit-connections: 'true'
-            haproxy.router.openshift.io/rate-limit-connections.concurrent-tcp: '10'
-            haproxy.router.openshift.io/rate-limit-connections.rate-http: '10'
-            haproxy.router.openshift.io/rate-limit-connections.rate-tcp: '10'
+            haproxy.router.openshift.io/rate-limit-connections.concurrent-tcp: '100'
+            haproxy.router.openshift.io/rate-limit-connections.rate-http: '1000'
+            haproxy.router.openshift.io/rate-limit-connections.rate-tcp: '100'
           # NIST route-ip-whitelist. Requests from outside these ranges are dropped, so an
           # incomplete list silently blocks legitimate traffic. Empty leaves routes open.
           ipWhitelist: []
@@ -893,6 +1193,11 @@ hubClusterSets:
           # Empty discovers every MachineConfigPool at evaluation time. A KubeletConfig selects a
           # pool by its own label, so naming only master and worker would skip infra, storage or
           # any custom pool. List pools explicitly only to deliberately exclude one.
+          # master is omitted when master-nodes is enabled and
+          # config.masterNodes.evictionHard.memoryAvailable is set. worker is omitted when
+          # worker-node-config is enabled and config.workerNodes.evictionHard.memoryAvailable
+          # is set. Delete any leftover autoshift-eviction-master or autoshift-eviction-worker
+          # by hand (docs/values-reference.md).
           pools: []
           # Applied to every pool. The defaults are the values the profile checks for.
           evictionHard:
@@ -1106,9 +1411,15 @@ hubClusterSets:
         # startingCSV: 'gitlab-operator-kubernetes.vX.Y.Z'
         dbBackupSchedule: '0 2 * * *'
         dbBackupRetention: '30d'
-        dbImage: ''                            # PostgreSQL image for gitlab-db; '' = Operator default
+        # CloudNativePG 1.31 creates PostgreSQL 19 by default; GitLab supports 17 and 18, so a new
+        # gitlab-db requires this. On an existing database, change it only in a maintenance window.
+        dbImage: 'ghcr.io/cloudnative-pg/postgresql:18-system-trixie'
         dbPoolerImage: ''                      # PgBouncer image for both Poolers; '' = Operator default
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
+        imageTagSuffix: '-fips'                # appended to GitLab image tags; '-fips' = GitLab's FIPS images, '' = standard images
+        # GitLab chart version for a new GitLab, one the installed Operator supports. '' = the one the
+        # Operator's CSV names, which GitLab Operator 3.6.4 and later leave empty: set it there.
+        chartVersion: ''
       # =======================================================================
       # JFrog Artifactory
       # =======================================================================
@@ -1119,7 +1430,8 @@ hubClusterSets:
         # startingCSV: 'openshiftartifactoryha-operator.vX.Y.Z'
         dbBackupSchedule: '0 3 * * *'
         dbBackupRetention: '30d'
-        dbImage: ''                            # PostgreSQL image for artifactory-db; '' = Operator default
+        # PostgreSQL image for artifactory-db; '' = the Operator default (PostgreSQL 19 from CloudNativePG 1.31)
+        dbImage: 'ghcr.io/cloudnative-pg/postgresql:18-system-trixie'
         dbPoolerImage: ''                      # PgBouncer image for both Poolers; '' = Operator default
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
       # =======================================================================
@@ -1132,9 +1444,11 @@ hubClusterSets:
       # =======================================================================
       quay:
         versions:                              # allowed CSV versions (compliance constraint)
-          - 'quay-operator.v3.18.0'
-        startingCSV: 'quay-operator.v3.18.0'   # explicit initial install pin (optional; '' = let OLM pick)
-        dbImage: ''                            # quay-db-mode managed: PostgreSQL image for both databases; '' = Operator default
+          - 'quay-operator.v5.0.0'
+        startingCSV: 'quay-operator.v5.0.0'   # explicit initial install pin (optional; '' = let OLM pick)
+        # quay-db-mode managed: PostgreSQL image for both databases; '' = the Operator default
+        # (PostgreSQL 19 from CloudNativePG 1.31). AutoShift has run Quay 3.18 and Clair on 18.6.
+        dbImage: 'ghcr.io/cloudnative-pg/postgresql:18-system-trixie'
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
         # --- Registry production settings (everything below is optional) ----------------
         # Superusers. With OIDC these are the OIDC usernames and they get admin on FIRST LOGIN
@@ -1144,8 +1458,8 @@ hubClusterSets:
           - quayadmin
         # Bootstrap/automation flags. The shipped defaults are the SECURE ones: the registry API
         # is browser-only and the unauthenticated /api/v1/user/initialize endpoint is off. For a
-        # PoC with no OIDC, set userInitialize + xhrOnly to bootstrap a local quayadmin by hand,
-        # then set them back.
+        # PoC with no OIDC, set userInitialize + xhrOnly to bootstrap a local quayadmin by hand.
+        # The endpoint works once, so both can stay set afterward.
         bootstrap:
           userInitialize: false                # FEATURE_USER_INITIALIZE
           xhrOnly: true                        # BROWSER_API_CALLS_XHR_ONLY
@@ -1161,6 +1475,33 @@ hubClusterSets:
         # do not set them here.
         components:
           objectstorage: false               # then supply DISTRIBUTED_STORAGE_CONFIG below
+        # Spread quay, clair and mirror pods across zones as well as nodes (preferred, so a
+        # single-zone cluster still schedules). Off by default. An explicit
+        # overrides.<kind>.affinity replaces it for that component.
+        zoneSpread: true
+        # Run every pod in quay-enterprise, the registry and its databases, on infra nodes. Takes
+        # effect only while infra-nodes is set to a count other than '0' and an infra node is Ready.
+        # Turning it off does not move pods back: remove the namespace annotations by hand.
+        infraNodes: true
+        # Alerts for garbage collection that never drains, repositories that never finish mirroring,
+        # and pushed images that are not scanned. On by default; needs the monitoring component managed. Thresholds are
+        # Prometheus durations: how long the condition must hold before the alert fires.
+        alerts:
+          enabled: true
+          severity: warning
+          garbageCollectionStalledFor: 6h    # a garbage collection queue that never drains
+          mirrorUnsyncedFor: 2h              # repositories configured for mirroring that have not synced
+          scanStalledFor: 1h                 # images pushed in this window but none scanned
+        # Non-sensitive Clair settings, layered over the Operator's Clair configuration. Connection
+        # strings and keys never go here: they belong in clair-config.yaml in configSecretRef, which
+        # wins over this block. A disconnected cluster sets indexer.airgap and matcher.disable_updaters
+        # and imports vulnerability data with clairctl (see the quay README).
+        clair:
+          indexer:
+            airgap: false                    # true when disconnected: no internet fetches from the indexer
+          matcher:
+            update_retention: 2              # vulnerability database versions kept; 2 is the minimum
+            disable_updaters: false          # true when disconnected: load the data with clairctl instead
         # Per-component overrides, passed straight through to spec.components[].overrides.
         # Valid keys: affinity, annotations, env, labels, replicas, resources, securityContext,
         # storageClassName, tls, volumeSize.
@@ -1189,7 +1530,7 @@ hubClusterSets:
             dnsNames: []                     # default: the registry route host
         # Free-form config.yaml keys, merged LAST so they win over everything above. This is
         # where OIDC (*_LOGIN_CONFIG, multi-issuer as of 3.18), DISTRIBUTED_STORAGE_CONFIG for
-        # unmanaged objectstorage, and DB_URI for quay-db-mode: external belong.
+        # unmanaged objectstorage belong. DB_URI is a credential, so it goes in configSecretRef below.
         # NOTE: do not set SSL_PROTOCOLS/SSL_CIPHERS unless you mean to override — with
         # unmanaged TLS, 3.18 inherits the cluster TLS security profile only when NEITHER is set.
         # NEVER put credentials here — this file lives in git. Non-sensitive keys only.
@@ -1200,10 +1541,16 @@ hubClusterSets:
         # Sensitive config.yaml keys come from a Secret an administrator creates ON THE CLUSTER,
         # so they never enter git. Merged into the config bundle LAST, so it wins over `config`
         # above. This is where object-storage credentials (DISTRIBUTED_STORAGE_CONFIG), DB_URI for
-        # quay-db-mode: external, and OIDC client secrets belong.
+        # quay-db-mode: external, and OIDC client secrets belong. The same Secret can also carry
+        # clair-config.yaml, layered over Clair's configuration in every mode (Clair's connection
+        # strings for quay-db-mode: external; in managed mode the CNPG connection wins) and, for a
+        # database behind a private CA, extra_ca_cert_<name>.pem.
         #
         #   oc create secret generic quay-config-extra -n quay-enterprise \
         #     --from-file=config.yaml=./quay-secrets.yaml
+        #
+        # adding, for quay-db-mode: external, --from-file=clair-config.yaml=./clair-config.yaml and,
+        # for a private CA, --from-file=extra_ca_cert_db-ca.pem=./db-ca.pem
         #
         # where quay-secrets.yaml is a config.yaml FRAGMENT, e.g.:
         #   DISTRIBUTED_STORAGE_CONFIG:
@@ -1226,8 +1573,8 @@ hubClusterSets:
       aap:
         # Pin operator versions, as for every operator below.
         # versions:
-        #   - 'ansible-automation-platform-operator.vX.Y.Z'
-        # startingCSV: 'ansible-automation-platform-operator.vX.Y.Z'
+        #   - 'aap-operator.vX.Y.Z-0.<build>'   # stable-X.Y is namespace-scoped; never switch to stable-X.Y-cluster-scoped
+        # startingCSV: 'aap-operator.vX.Y.Z-0.<build>'
         # AnsibleAutomationPlatform spec. Any spec field is accepted. Merged over a base of
         # controller on, Hub on, EDA and Lightspeed off, redis_mode standalone, and over what
         # the aap-noobaa-s3-storage and aap-custom-cabundle modes add. Maps merge key by key
@@ -1255,8 +1602,8 @@ hubClusterSets:
       # <package>.vX.Y.Z — confirm with `oc get packagemanifest <name> -o jsonpath='{.status.channels}'`.
       # cert-manager:
       #   versions:
-      #     - 'openshift-cert-manager-operator.vX.Y.Z'
-      #   startingCSV: 'openshift-cert-manager-operator.vX.Y.Z'
+      #     - 'cert-manager-operator.vX.Y.Z'
+      #   startingCSV: 'cert-manager-operator.vX.Y.Z'
       # cloudnative-pg:
       #   versions:
       #     - 'cloudnative-pg.vX.Y.Z'
@@ -1273,8 +1620,8 @@ hubClusterSets:
       # Any CheCluster field is accepted; maps merge, lists replace.
       dev-spaces:
         # versions:
-        #   - 'devspaces.vX.Y.Z'
-        # startingCSV: 'devspaces.vX.Y.Z'
+        #   - 'devspacesoperator.vX.Y.Z'
+        # startingCSV: 'devspacesoperator.vX.Y.Z'
         checluster:
           devEnvironments:
             secondsOfInactivityBeforeIdling: 1800
@@ -1370,18 +1717,47 @@ hubClusterSets:
       #   versions:
       #     - 'loki-operator.vX.Y.Z'
       #   startingCSV: 'loki-operator.vX.Y.Z'
-      # lvm:
-      #   versions:
-      #     - 'lvms-operator.vX.Y.Z'
-      #   startingCSV: 'lvms-operator.vX.Y.Z'
+      lvm:
+        # versions:
+        #   - 'lvms-operator.vX.Y.Z'
+        # startingCSV: 'lvms-operator.vX.Y.Z'
+        # LVMCluster spec, passed through verbatim. Empty keeps label mode: the label-driven vg1
+        # device class. When set, it replaces vg1 (lvm-default, lvm-fstype, lvm-size-percent,
+        # lvm-overprovision-ratio are ignored). Use it to claim specific disks, e.g. one NVMe per
+        # node next to ODF. StorageClass name: lvms-<deviceClass name>. Device classes cannot be
+        # renamed or removed later. The tools/testdata/scenarios/lvm-cluster-config scenario covers
+        # config mode.
+        lvmCluster: {}
+        # lvmCluster:   # config mode example
+        #   storage:
+        #     deviceClasses:
+        #       - name: local
+        #         default: false               # leave another StorageClass (e.g. ODF) as the default
+        #         fstype: xfs
+        #         deviceSelector:
+        #           paths:                     # stable names only: /dev/disk/by-path or by-id
+        #             - /dev/disk/by-path/pci-0000:04:00.0-nvme-1
+        #           # optionalPaths: []        # paths that may be missing on some nodes
+        #           # forceWipeDevicesAndDestroyAllData: false
+        #         thinPoolConfig:
+        #           name: thin-pool-1
+        #           sizePercent: 90
+        #           overprovisionRatio: 10
+        #         # nodeSelector:              # limit the device class to some nodes; cannot be changed later
+        #         #   nodeSelectorTerms:
+        #         #     - matchExpressions:
+        #         #         - key: node-role.kubernetes.io/worker
+        #         #           operator: Exists
+        #   # tolerations: []
       # metallb:
       #   versions:
       #     - 'metallb-operator.vX.Y.Z'
       #   startingCSV: 'metallb-operator.vX.Y.Z'
-      # mtv:
-      #   versions:
-      #     - 'mtv-operator.vX.Y.Z'
-      #   startingCSV: 'mtv-operator.vX.Y.Z'
+      mtv:
+        # versions:
+        #   - 'mtv-operator.vX.Y.Z'
+        # startingCSV: 'mtv-operator.vX.Y.Z'
+        windowsWaitForRebootTimeout: 7200
       # nmstate:
       #   versions:
       #     - 'kubernetes-nmstate-operator.vX.Y.Z'
@@ -1394,10 +1770,43 @@ hubClusterSets:
       #   versions:
       #     - 'node-maintenance-operator.vX.Y.Z'
       #   startingCSV: 'node-maintenance-operator.vX.Y.Z'
-      # odf:
+      odf:
       #   versions:
       #     - 'odf-operator.vX.Y.Z'
       #   startingCSV: 'odf-operator.vX.Y.Z'
+        # Ceph on Multus networks (bare metal). Data only: the odf-multus label switches it on, and
+        # without the label it is ignored. With the label, policy-odf-multus-networks creates one
+        # NetworkAttachmentDefinition per entry in openshift-storage, and the StorageCluster waits for
+        # them and selects them (spec.network.provider: multus). ODF supports macvlan with whereabouts,
+        # and recommends starting with the public network only. Every node also needs a host
+        # interface on the public network, the node shim: see the openshift-data-foundation README.
+        # Declared here (not commented out) so the validation suite renders the branch.
+        networks:
+          public:
+            name: 'public-net'                 # NAD name (default public-net / cluster-net)
+            type: 'macvlan'                    # macvlan (default, the only type ODF supports) | ipvlan | bridge
+            master: 'ens2f0'                   # parent interface, the same name on every node
+            mode: 'bridge'                     # macvlan default bridge; ipvlan default l2
+            mtu: 9000                          # optional
+            # ipam is copied into the CNI config as written; type defaults to whereabouts.
+            ipam:
+              range: '192.168.20.0/24'         # pod addresses on the public network
+              exclude:
+                - '192.168.20.0/27'            # node shim addresses and the gateway, kept out of the pod range
+              routes:
+                - dst: '192.168.20.0/27'       # required on public: pods reach the nodes' shims
+            addressRanges: ['192.168.20.0/24']  # optional: StorageCluster spec.network.addressRanges.public
+          cluster:                             # optional: OSD replication on its own network
+            master: 'ens2f1'
+            ipam:
+              range: '192.168.21.0/24'         # no routes: only OSDs attach, never the hosts
+            # A raw CNI config, as a map or a JSON string, replaces type/master/mode/mtu/ipam:
+            # config:
+            #   cniVersion: '0.3.1'
+            #   type: macvlan
+            #   master: ens2f1
+            #   mode: bridge
+            #   ipam: {type: whereabouts, range: '192.168.21.0/24'}
       #   # Config-driven StorageCluster — when set, replaces the entire label-driven
       #   # StorageCluster spec. When absent, the existing label-driven default applies.
       #   storageCluster:
@@ -1431,6 +1840,12 @@ hubClusterSets:
       #   versions:
       #     - 'servicemeshoperator3.vX.Y.Z'
       #   startingCSV: 'servicemeshoperator3.vX.Y.Z'
+      # =======================================================================
+      # Service Mesh 3 ambient — runtime config (not operator install)
+      # =======================================================================
+      servicemesh3-ambient:
+        mtls:
+          mode: STRICT                  # STRICT (default) or PERMISSIVE
       # tas:
       #   versions:
       #     - 'rhtas-operator.vX.Y.Z'
@@ -1452,7 +1867,11 @@ hubClusterSets:
       #   deviceInclusionSpec → {deviceTypes: [disk], minSize: 200G}
       #   nodeSelector      → cluster.ocs.openshift.io/openshift-storage: Exists
       #   tolerations       → node.ocs.openshift.io/storage: NoSchedule
-      # When absent, a single default nvme-localvolumeset is created.
+      # localVolumes: LocalVolume CRs that claim exact disks by path, for when a size/model filter
+      # can't tell disks apart (e.g. one identical NVMe per node is kept for LVM Storage).
+      # devicePaths is required; the other keys default as for localVolumeSets.
+      # When neither localVolumeSets nor localVolumes is set, a single default
+      # nvme-localvolumeset is created.
       # =======================================================================
       # localStorage:
       #   localVolumeDiscovery:
@@ -1468,6 +1887,206 @@ hubClusterSets:
       #       deviceInclusionSpec:
       #         deviceTypes: [disk]
       #         deviceMechanicalProperties: [NonRotational]
+      #   localVolumes:
+      #     odf:                                   # -> LocalVolume odf-localvolume
+      #       storageClassName: nvme-storageclass  # what the default ODF StorageCluster consumes
+      #       volumeMode: Block
+      #       # fsType: xfs                        # only with volumeMode: Filesystem
+      #       devicePaths:                         # stable names only: by-path or by-id
+      #         - /dev/disk/by-path/pci-0000:01:00.0-nvme-1
+      #         - /dev/disk/by-path/pci-0000:02:00.0-nvme-1
+      #         - /dev/disk/by-path/pci-0000:03:00.0-nvme-1
+      # =======================================================================
+      # Connectivity Link. Requires the connectivity-link label.
+      # =======================================================================
+      # Same key as the version pin (config.connectivity-link.versions). Each block is merged
+      # over the policy's base spec: maps merge key by key and these values win. Name only
+      # what you change.
+      connectivity-link:
+        # Authorino spec. Base: clusterWide true, replicas 1, logLevel info, logMode production,
+        # oidcServer TLS off. Any spec field except listener.tls, which follows the service-ca
+        # certificate.
+        authorino:
+          replicas: 1
+          logLevel: info
+        # Kuadrant spec. Base: observability.enable true.
+        kuadrant:
+          observability:
+            enable: true
+      # =======================================================================
+      # mcp-gateway — the shared MCP gateway, the MCP servers registered with it, and which
+      # groups may call which tools (DATA; the ENABLE flag is the mcp-gateway label below).
+      # Needs Connectivity Link 1.5, which deploys the MCP Gateway controller itself. Every
+      # value below is an example: names, namespaces, groups and tools are site choices.
+      # =======================================================================
+      mcpGateway:
+        # One gateway per cluster. The Gateway object is always in openshift-ingress, which
+        # the OpenShift Gateway API implementation requires; namespace is where the broker,
+        # the MCPGatewayExtension and the virtual servers live.
+        gateway:
+          name: 'mcp-gateway'                    # default: mcp-gateway
+          namespace: 'mcp-gateway'               # default: mcp-gateway, created by the policy
+          className: 'openshift-default'
+          # Public hostname. Default: mcp.<cluster ingress domain>, discovered on the managed
+          # cluster. The TLS Secret must be in openshift-ingress; the default is the
+          # certificate the default IngressController already serves.
+          hostname: ''
+          tlsSecretName: ''
+          internalPort: 8080                     # the *.mcp.local listener servers attach to
+          logLevel: 'info'
+          # TLS from the gateway to Authorino (the default); false where Authorino serves plain gRPC.
+          authorinoTLS: true
+          # Required, no default: none, kubernetes or jwt. kubernetes accepts OpenShift user
+          # and ServiceAccount tokens through a TokenReview, so access entries below name
+          # OpenShift groups and users. jwt takes issuerUrl, and groupsClaim and
+          # usernameClaim (defaults: groups, preferred_username) say where the token
+          # carries them.
+          auth:
+            type: 'kubernetes'
+            # These keys are read only when auth.type is jwt; with kubernetes they are ignored.
+            # issuerUrl is required for jwt, and groupsClaim and usernameClaim default to
+            # groups and preferred_username. The jwt branch renders in the mcp-gateway-jwt
+            # scenario under tools/testdata/scenarios/.
+            issuerUrl: 'https://keycloak.apps.example.com/realms/mcp'
+            groupsClaim: 'groups'
+            usernameClaim: 'preferred_username'
+            audiences:
+              - 'https://kubernetes.default.svc'
+          # Per-tool access from servers[].access. Needs auth.type kubernetes or jwt. Two
+          # Secrets are created out of band from one ECDSA P-256 key pair, never from values:
+          # <keySecretName> in the gateway namespace holds the public key under "key", and
+          # <keySecretName>-private in kuadrantNamespace holds the private key under
+          # "key.pem". The readiness policy reports either one missing.
+          toolAuthorization:
+            enabled: true
+            keySecretName: 'mcp-trusted-headers'   # default: mcp-trusted-headers
+            kuadrantNamespace: 'kuadrant-system'   # default: kuadrant-system
+          # Namespaces allowed to attach routes to the internal listener besides the gateway
+          # namespace and the namespaces of the servers below, for servers registered by hand.
+          extraRouteNamespaces:
+            - 'mcp-team-a'
+        # Optional. One entry per MCP server Service, typically one the Red Hat OpenShift AI
+        # MCP catalog deployed. With no servers the gateway alone is created.
+        servers:
+          - name: 'openshift-mcp'                # required: registration name, MCPServer name
+            namespace: 'mcp-servers'             # required: where the MCP server runs
+            service: 'openshift-mcp'             # default: name
+            port: 8080                           # required: the Service port
+            path: '/mcp'                         # default: /mcp
+            prefix: 'ocp_'                       # required and immutable: tool name prefix
+            category:
+              - 'platform'
+            hint: 'Read-only OpenShift cluster tools'
+            # A Secret created out of band, labeled mcp.kuadrant.io/secret=true. The broker
+            # uses it for tool discovery only; it is never sent with a client's tool call.
+            credentialSecret:
+              name: 'openshift-mcp-credential'
+              key: 'token'                       # default: token
+            # Who may list and call which tools, with toolAuthorization enabled. Tools are
+            # named as the server names them, without the prefix. An entry needs tools and
+            # groups or users; a tool no entry lists is hidden and refused for everyone.
+            access:
+              - groups:
+                  - 'mcp-platform-admins'
+                tools:
+                  - 'pods_list'
+                  - 'pods_log'
+                  - 'events_list'
+                  - 'resources_get'
+              - groups:
+                  - 'mcp-developers'
+                # A ServiceAccount an agent runs as, by its full user name.
+                users:
+                  - 'system:serviceaccount:agents:triage-agent'
+                tools:
+                  - 'pods_list'
+                  - 'events_list'
+          - name: 'docs-search'
+            namespace: 'mcp-servers'
+            port: 8000
+            prefix: 'docs_'
+            category:
+              - 'knowledge'
+            # Optional: the protocol versions the server really serves, for one that
+            # advertises fewer in server/discover (2025 clients only see tools from servers
+            # that support a 2025 version).
+            supportedProtocolVersions:
+              - '2025-11-25'
+              - '2026-07-28'
+            access:
+              - groups:
+                  - 'mcp-platform-admins'
+                  - 'mcp-developers'
+                tools:
+                  - 'search'
+                  - 'fetch'
+        # Optional. A named, curated tools/list a client selects with the header
+        # X-Mcp-Virtualserver: <gateway namespace>/<name>. Tools are named with their prefix.
+        # It filters what a client sees and grants nothing.
+        virtualServers:
+          - name: 'triage'
+            description: 'Tools for incident triage'
+            tools:
+              - 'ocp_pods_list'
+              - 'ocp_events_list'
+              - 'docs_search'
+      # cluster-autoscaler: the ClusterAutoscaler and per-MachineSet MachineAutoscalers
+      # (DATA; the ENABLE flag is the cluster-autoscaler label).
+      # Every key except machineSets is ClusterAutoscaler spec, merged over the policy's base
+      # (podPriorityThreshold -10, scaleDown on with 10m delays and threshold 0.5), so any
+      # ClusterAutoscaler field can be set. resourceLimits is required and is the cost ceiling:
+      # totals for the WHOLE cluster, control plane included. machineSets ranges apply to EACH
+      # MachineSet of a class, so one worker MachineSet per zone gets min x zones workers.
+      # Classes: worker, infra, gpu (storage MachineSets are never autoscaled). See the policy
+      # README for GPU.
+      # =======================================================================
+      clusterAutoscaler:
+        resourceLimits:
+          maxNodesTotal: 12
+          cores:
+            min: 8
+            max: 128
+          memory:                     # GiB
+            min: 4
+            max: 512
+          gpus:
+            - type: nvidia-l4      # type must match the GPU MachineSet's
+              min: 0               # cluster-api/accelerator label
+              max: 2
+        # scaleDown:                  # base shown
+        #   enabled: true
+        #   delayAfterAdd: 10m
+        #   unneededTime: 10m
+        #   utilizationThreshold: '0.5'
+        # podPriorityThreshold: -10
+        # balanceSimilarNodeGroups: true
+        # One owner per class: do not combine machineSets.worker with the worker-nodes label,
+        # or machineSets.infra with a nonzero infra-nodes label. Both node policies enforce
+        # spec.replicas, so the replica count flaps between them and the autoscaler (README).
+        machineSets:
+          worker:
+            minReplicas: 3
+            maxReplicas: 6
+          # Only with a blank infra-nodes label: a nonzero one means the infra-nodes
+          # policy owns the count.
+          infra:
+            minReplicas: 2
+            maxReplicas: 4
+          gpu:
+            minReplicas: 1
+            maxReplicas: 2
+      # =======================================================================
+      # LeaderWorkerSet. Requires the leader-worker-set label.
+      # =======================================================================
+      # LeaderWorkerSetOperator spec. Any spec field is accepted, merged over a base of
+      # managementState Managed and both log levels Normal. Name only what you change.
+      # Same key as the version pin (config.leader-worker-set.versions).
+      # Log levels: Normal, Debug, Trace, TraceAll.
+      leader-worker-set:
+        operator:
+          logLevel: Normal
+          operatorLogLevel: Normal
+
       # =======================================================================
       # NVIDIA GPU Operator. Requires the nvidia-gpu-operator label.
       # =======================================================================
@@ -1530,6 +2149,85 @@ hubClusterSets:
           ols:
             logLevel: INFO
       # =======================================================================
+      # Master node kubelet overrides (enable with label master-nodes: 'true').
+      # Every field is optional; omit any you do not want the policy to set.
+      # Only declare keys you intend to enforce: clusterset + cluster config deep-merge,
+      # so a reserved value here is applied even when a cluster only sets maxPods.
+      # autoSizingReserved is spec.autoSizingReserved, not a kubeletConfig key. Do not set it
+      # here with systemReserved/kubeReserved (MCO rejects that pair). Suite coverage:
+      # tools/testdata/scenarios/master-nodes-auto-sizing/.
+      # =======================================================================
+      masterNodes:
+        maxPods: 250
+        systemReserved:
+          memory: '3Gi'
+          cpu: '500m'
+        kubeReserved:
+          memory: '1536Mi'
+          cpu: '500m'
+        # Rendered with the disk thresholds, not as a one-key map. policy-kubelet-eviction
+        # stops asserting master while master-nodes is enabled. Delete any leftover
+        # autoshift-eviction-master by hand so this stays the only writer
+        # (docs/values-reference.md).
+        evictionHard:
+          memoryAvailable: '500Mi'
+      # =======================================================================
+      # Worker node kubelet overrides (enable with label worker-node-config: 'true').
+      # Same fields as masterNodes. Only declare keys you intend to enforce: clusterset
+      # and cluster config deep-merge, so a reserved value here is applied even when a
+      # cluster only sets maxPods. autoSizingReserved is spec.autoSizingReserved, not a
+      # kubeletConfig key. Only autoSizingReserved: true together with systemReserved
+      # or kubeReserved is rejected (the Machine Config Operator rejects that pair).
+      # false leaves the explicit reservations in place. Suite coverage:
+      # tools/testdata/scenarios/worker-nodes-auto-sizing/.
+      # =======================================================================
+      workerNodes:
+        maxPods: 250
+        autoSizingReserved: false
+        systemReserved:
+          memory: '1Gi'
+          cpu: '250m'
+        kubeReserved:
+          memory: '512Mi'
+          cpu: '250m'
+        # Rendered with the disk thresholds, not as a one-key map. policy-kubelet-eviction
+        # stops asserting worker while worker-node-config is enabled. Delete any leftover
+        # autoshift-eviction-worker by hand so this stays the only writer
+        # (docs/values-reference.md).
+        evictionHard:
+          memoryAvailable: '100Mi'
+      # PTP (DATA; the ENABLE flag is the ptp label) - policy: ptp
+      # =======================================================================
+      # operatorConfig is the PtpOperatorConfig/default spec (musthave: only the keys set here are
+      # enforced). Each ptpConfigs entry becomes a PtpConfig named after its key, spec verbatim.
+      # When phc2sys disciplines the system clock, turn chronyd off on those nodes (a MachineConfig);
+      # the two would fight over the clock. See policies/stable/ptp/README.md.
+      ptp:
+        operatorConfig:
+          daemonNodeSelector:
+            node-role.kubernetes.io/worker: ''
+        ptpConfigs:
+          ordinary-clock:
+            profile:
+              - name: ordinary-clock
+                interface: ens2f0
+                ptp4lOpts: '-2 -s'
+                phc2sysOpts: '-a -r -n 24'
+                ptpSchedulingPolicy: SCHED_FIFO
+                ptpSchedulingPriority: 10
+                ptp4lConf: |
+                  [global]
+                  domainNumber 24
+                  clockClass 255
+                  network_transport L2
+                  delay_mechanism E2E
+                  time_stamping hardware
+            recommend:
+              - profile: ordinary-clock
+                priority: 4
+                match:
+                  - nodeLabel: node-role.kubernetes.io/worker
+      # =======================================================================
       # Workload Partitioning (CPU isolation via PerformanceProfile)
       # =======================================================================
       # Simple mode. For full mode (a performanceProfile spec passed through), see
@@ -1550,6 +2248,26 @@ hubClusterSets:
             - size: '1G'
               count: 4
               node: 0
+      # =======================================================================
+      # Unschedulable Control Plane - policy: unschedulable-control-plane
+      # =======================================================================
+      # Control-plane nodes to taint autoshift.io/unschedulable-control-plane:NoSchedule, so pods
+      # without a matching toleration cannot schedule there. For compact clusters where most control-plane nodes stay
+      # schedulable and one or more are dedicated to the control plane. Enable with the
+      # unschedulable-control-plane label. Node names are usually per cluster, so set this in
+      # clusters/<name>.yaml rather than a clusterset.
+      #
+      # Each entry must be an existing control-plane node; the policy fails otherwise. A node removed
+      # from the list has the taint removed. On a cluster with no non-control-plane node, the policy
+      # refuses to taint every control-plane node. Pods already running on a node when it is tainted
+      # stay until moved: drain the node, then uncordon it.
+      #
+      # releaseAll: true ignores nodes and removes the taint from every node, which is how to release
+      # the last tainted node before disabling the policy. Example in
+      # clusters/_example-cluster-install-vmware-static.yaml.
+      unschedulableControlPlane:
+        nodes:
+          - 'master-0.test-cluster.test.example.com'
       # =======================================================================
       # NMState Networking (clusterset defaults for network interfaces)
       # Example: bond with two ports, VLAN on top, static route, DNS
@@ -1581,6 +2299,21 @@ hubClusterSets:
               - eno2
             ipv4: dhcp
             ipv6: disabled
+          # Linux bridge for VM networks (type linux-bridge; stp defaults to false) and ethtool
+          # settings on any interface. See policies/stable/nmstate/README.md.
+          # procbus-a:
+          #   type: linux-bridge
+          #   name: br-procbus-a
+          #   state: up
+          #   mcastSnooping: false
+          #   ports:
+          #     - ens2f0
+          # procbus-nic:
+          #   type: ethernet
+          #   name: ens2f0
+          #   state: up
+          #   ethtool:
+          #     ring: {rx: 4096, tx: 4096}
         routes:
           datacenter:
             destination: '10.0.0.0/8'
@@ -1644,6 +2377,19 @@ hubClusterSets:
         # Whether the operator's default ArgoCD instance exists (default false — AutoShift runs its own
         # infra-gitops instance). Drives gitops-disable-default-argocd (disable = not defaultInstance).
         # defaultInstance: false
+        #
+        # Namespaces of pre-existing Argo CD instances that keep cluster scope next to AutoShift's own
+        # (default [] - only the namespaces AutoShift itself needs are cluster-scoped). They are
+        # appended to the operator's ARGOCD_CLUSTER_CONFIG_NAMESPACES after the AutoShift namespace,
+        # cluster-scoped dev team namespaces and agent principal namespaces, skipping duplicates. Set it
+        # on a cluster set or a single cluster when AutoShift is installed next to an Argo CD that
+        # already manages the cluster, so that instance does not lose its cluster-wide permissions.
+        # Whether the default instance exists at all is defaultInstance above. Declared here (not
+        # commented out) so the validation suite renders the branch; openshift-gitops is already the
+        # AutoShift namespace in this profile, so it exercises the de-duplication without changing the
+        # result.
+        clusterScopedNamespaces:
+          - 'openshift-gitops'
         #
         # Infra GitOps. agent configures AutoShift's infra Argo CD agent, and is DATA only: the
         # gitops-agent label switches it on.
@@ -1950,6 +2696,10 @@ hubClusterSets:
                 cpu: '250m'
                 memory: '128Mi'
             repo:
+              # Trust the cluster's CA bundle in this team's repo server, for Git servers signed by a
+              # private certificate authority. Turning it off later leaves systemCATrust on the
+              # ArgoCD resource; remove it by hand.
+              cluster_ca_bundle: true
               limits:
                 cpu: '1000m'
                 memory: '1024Mi'
@@ -2181,7 +2931,7 @@ hubClusterSets:
       # 'uninstall' tears the principal down.
       gitops-agent: 'true'
       gitops-channel: gitops-1.22
-      gitops-version: 'openshift-gitops-operator.v1.22.3'
+      gitops-version: 'openshift-gitops-operator.v1.22.6'
       gitops-source: redhat-operators
       gitops-source-namespace: openshift-marketplace
       # Always stamped, on every cluster. Set it here or per cluster to override; leave it out
@@ -2202,8 +2952,8 @@ hubClusterSets:
       # Advanced Cluster Management (hub only — not installed on managed clusters)
       # =======================================================================
       acm-subscription-name: advanced-cluster-management
-      acm-version: 'advanced-cluster-management.v2.17.3'
-      acm-channel: release-2.17
+      acm-version: 'advanced-cluster-management.v5.0.1'
+      acm-channel: release-5.0
       acm-source: redhat-operators
       acm-source-namespace: openshift-marketplace
       acm-availability-config: 'High'       # 'Basic' or 'High'
@@ -2218,6 +2968,35 @@ hubClusterSets:
       acm-search-storage: 'false'
       acm-search-storage-class: ''           # unset -> the cluster's default StorageClass; set to pin a class
       acm-search-storage-size: '100Gi'
+      # Hub backup and restore (hub only) — settings in config.acm-failover above
+      acm-failover: 'false'                  # 'active' | 'passive' | 'promote' | 'false'
+      # OpenShift APIs for Data Protection is installed by the cluster-backup MultiClusterHub
+      # component, not by an OperatorPolicy here, so these do NOT create a Subscription. They are
+      # declared because generate-imageset-config.sh --all-operators, which the release mirror
+      # uses, discovers operators from *-subscription-name, and without them a disconnected mirror
+      # would not contain OADP and hub backup could not install. Keep them alongside acm-failover in
+      # any clusterset that enables it. A mirror built without --all-operators counts only labels set
+      # to 'true', so it misses these: build it with --all-operators.
+      acm-failover-subscription-name: redhat-oadp-operator
+      acm-failover-channel: stable
+      acm-failover-source: redhat-operators
+      acm-failover-source-namespace: openshift-marketplace
+      # Data protection (managed clusters) — settings in config.oadp above.
+      # Installs OpenShift APIs for Data Protection, one DataProtectionApplication and one backup
+      # storage location in openshift-adp, and nothing that takes a backup. Set it to protect
+      # applications AutoShift does not manage, driving Velero Schedules from elsewhere. Leaving it
+      # false while vm-backup is true still installs all of this: the oadp placement selects either
+      # label, because virtual machine backup has to share the one installation.
+      oadp: 'false'
+      oadp-subscription-name: redhat-oadp-operator
+      oadp-channel: stable
+      oadp-source: redhat-operators
+      oadp-source-namespace: openshift-marketplace
+      oadp-version: ''                       # pin a CSV; blank tracks the channel
+      # Virtual machine backup (managed clusters) — schedules in config.vm-backup above, storage in
+      # config.oadp. Also needs virt: 'true'. For a mirror built without --all-operators, set
+      # oadp: 'true' as well: it places the same policy, and it is what puts OADP in that mirror.
+      vm-backup: 'false'
       # Cluster provisioning (hive-based cluster install flow)
       cluster-install: 'false'                     # hub only — enables the cluster-install policy set
       acm-enable-provisioning: 'false'            # hub only
@@ -2256,7 +3035,7 @@ hubClusterSets:
       tempo-channel: stable
       tempo-source: redhat-operators
       tempo-source-namespace: openshift-marketplace
-      tempo-version: 'tempo-operator.v0.22.0-5'
+      tempo-version: 'tempo-operator.v0.22.0-6'
 
       # =======================================================================
       # Kiali
@@ -2266,7 +3045,7 @@ hubClusterSets:
       kiali-channel: stable
       kiali-source: redhat-operators
       kiali-source-namespace: openshift-marketplace
-      kiali-version: 'kiali-operator.v2.33.1'
+      kiali-version: 'kiali-operator.v2.33.2'
 
       # =======================================================================
       # Service Mesh 3
@@ -2274,19 +3053,20 @@ hubClusterSets:
       servicemesh3operator: 'false'
       servicemesh3operator-subscription-name: servicemeshoperator3
       servicemesh3operator-channel: stable
-      servicemesh3operator-version: 'servicemeshoperator3.v3.5.0'
-      servicemesh3operator-istio-version: '1.24.3'  # Istio control plane version
+      servicemesh3operator-version: 'servicemeshoperator3.v3.5.1'
+      servicemesh3operator-istio-version: 'v1.31.1'  # Istio control plane version (vX.Y.Z or vX.Y-latest)
       servicemesh3operator-tempo: 'false'            # Enable Tempo distributed tracing
       servicemesh3operator-source: redhat-operators
       servicemesh3operator-source-namespace: openshift-marketplace
       servicemesh3-ambient: 'false'                  # Enable Ambient mesh mode
+      servicemesh3-ambient-demo: 'false'              # Deploy bookinfo ambient demo
 
       # =======================================================================
       # MetalLB
       # =======================================================================
       metallb: 'false'
       metallb-subscription-name: metallb-operator
-      metallb-version: 'metallb-operator.v4.22.0-202611031655'
+      metallb-version: 'metallb-operator.v4.22.0-202612090832'
       metallb-source: redhat-operators
       metallb-source-namespace: openshift-marketplace
       metallb-channel: stable
@@ -2307,7 +3087,7 @@ hubClusterSets:
       aap-install-plan-approval: Automatic
       aap-source: redhat-operators
       aap-source-namespace: openshift-marketplace
-      aap-version: 'aap-operator.v2.7.0-0.1794269743'
+      aap-version: 'aap-operator.v2.7.0-0.1796272882'
       # Modes. Each also places a policy of its own. Instance settings live in config.aap.instance.
       aap-noobaa-s3-storage: 'false'         # 'true' creates a NooBaa bucket and backs Hub with it
       aap-custom-cabundle: 'false'           # 'true' injects the cluster CA bundle as user-ca-bundle
@@ -2328,14 +3108,32 @@ hubClusterSets:
       aap-file_storage_storage_class: 'ocs-storagecluster-cephfs'
 
       # =======================================================================
+      # Unschedulable Control Plane (Compact clusters)
+      # =======================================================================
+      # Taints the control-plane nodes in config.unschedulableControlPlane.nodes with NoSchedule
+      # so pods without a matching toleration cannot schedule there. Uses a custom taint key
+      # (autoshift.io/unschedulable-control-plane) to avoid conflicting with the OpenShift
+      # scheduler operator on compact clusters. System DaemonSets (networking, CSI, etc.)
+      # tolerate all taints and are unaffected.
+      unschedulable-control-plane: 'false'         # Enable; node list is config.unschedulableControlPlane.nodes
+
+      # =======================================================================
+      # OLM configuration (policies/stable/olm-config)
+      # =======================================================================
+      # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
+      olm-disable-copied-csvs: 'true'
+
+      # =======================================================================
       # Master Node Kubelet Configuration (SNO / Compact clusters)
       # =======================================================================
-      master-nodes: 'false'
-      master-max-pods: '250'                 # Max pods per master node (up to 2500)
-      master-system-reserved-memory: '3Gi'   # Memory reserved for OS/system processes including etcd
-      master-system-reserved-cpu: '500m'     # CPU reserved for OS/system processes
-      master-kube-reserved-memory: '1536Mi'  # Memory reserved for kubelet/CRI-O
-      master-kube-reserved-cpu: '500m'       # CPU reserved for kubelet/CRI-O
+      master-nodes: 'false'                 # Enable master kubelet overrides; settings in config.masterNodes
+      # DEPRECATED — still read when config.masterNodes omits the matching field. Prefer
+      # config.masterNodes and remove these after migrating.
+      master-max-pods: '250'
+      master-system-reserved-memory: '3Gi'
+      master-system-reserved-cpu: '500m'
+      master-kube-reserved-memory: '1536Mi'
+      master-kube-reserved-cpu: '500m'
 
       # =======================================================================
       # Workload Partitioning (CPU isolation via PerformanceProfile)
@@ -2349,6 +3147,11 @@ hubClusterSets:
       machine-health-checks-worker: 'true'   # Create MHC for the worker machine pool
       machine-health-checks-infra: 'false'   # Create MHC for the infra machine pool
       machine-health-checks-storage: 'false' # Create MHC for the storage machine pool
+
+      # =======================================================================
+      # Cluster Autoscaler. Reads config.clusterAutoscaler.
+      # =======================================================================
+      cluster-autoscaler: 'false'
 
       # =======================================================================
       # Manual Remediations
@@ -2401,7 +3204,9 @@ hubClusterSets:
       worker-nodes-numcores-per-socket: ''
       worker-nodes-zone-1: ''                # Add -zone-2, -zone-3 for multiple zones
       # --- Worker Node Kubelet Configuration ---
-      worker-node-config: 'false'            # Enable worker node kubelet tuning
+      worker-node-config: 'false'            # Enable worker kubelet overrides; settings in config.workerNodes
+      # DEPRECATED: still read when config.workerNodes omits the matching field. Prefer
+      # config.workerNodes and remove these after migrating.
       worker-max-pods: '250'                 # Max pods per worker node (up to 2500)
       worker-system-reserved-memory: '1Gi'   # Memory reserved for OS/system processes
       worker-system-reserved-cpu: '250m'     # CPU reserved for OS/system processes
@@ -2418,16 +3223,33 @@ hubClusterSets:
       storage-nodes-memory-mib: ''
       storage-nodes-numcores-per-socket: ''
       storage-nodes-zone-1: 'us-east-2a'    # Add -zone-2, -zone-3 for multiple zones
+      storage-nodes-zone-2: 'us-east-2b'
       storage-nodes-region: 'us-east-2'
       storage-nodes-node-1: 'node-1'         # For baremetal: node names; config.storageNodes.nodes wins when set
       storage-nodes-node-2: 'node-2'
+
+      # =======================================================================
+      # GPU Nodes
+      # =======================================================================
+      # AWS only. Pairs with the NVIDIA GPU Operator, which installs the driver stack.
+      # Blank means not managed — the placement excludes it. The sample value is deliberately
+      # non-blank: the validation suite builds its synthetic cluster from the first non-empty
+      # declaration here, so a blank sample would leave both gpu-nodes test policies resolving to
+      # nothing and silently unexercised in CI.
+      gpu-nodes: '1'                         # Replicas per zone ('0' = parked, blank = not managed)
+      gpu-nodes-provider: aws                # Only 'aws' is implemented
+      gpu-nodes-instance-type: 'g6.xlarge'   # Defaults to the worker type, which is never a GPU
+      gpu-nodes-zone-1: ''                   # Add -zone-2, -zone-3; defaults to the worker zone
+      gpu-nodes-region: ''                   # Defaults to the worker region
+      gpu-nodes-spot: 'false'                # 'true' bids up to on-demand; no fallback if denied
+      gpu-nodes-accelerator: ''              # cluster-api/accelerator for the cluster autoscaler; blank = derived (g6 -> nvidia-l4)
 
       # =======================================================================
       # LVM Operator
       # =======================================================================
       lvm: 'false'
       lvm-subscription-name: lvms-operator
-      lvm-version: 'lvms-operator.v4.22.0'
+      lvm-version: 'lvms-operator.v4.22.1'
       lvm-default: 'true'                   # Set as default StorageClass
       lvm-fstype: xfs                        # 'xfs' or 'ext4'
       lvm-size-percent: 90                   # Percentage of VG for thinpool
@@ -2441,7 +3263,7 @@ hubClusterSets:
       # =======================================================================
       local-storage: 'false'
       local-storage-subscription-name: local-storage-operator
-      local-storage-version: 'local-storage-operator.v4.22.0-202611031655'
+      local-storage-version: 'local-storage-operator.v4.22.0-202612081239'
       local-storage-channel: stable
       local-storage-source: redhat-operators
       local-storage-source-namespace: openshift-marketplace
@@ -2451,7 +3273,7 @@ hubClusterSets:
       # =======================================================================
       odf: 'false'
       odf-subscription-name: odf-operator
-      odf-version: 'odf-operator.v4.22.7-rhodf'
+      odf-version: 'odf-operator.v4.22.12-rhodf'
       odf-multi-cloud-gateway: standalone    # 'standalone' (noobaa only) or 'standard' (full ODF)
       odf-noobaa-pvpool: ''                  # Use PV pool for noobaa backing store
       odf-noobaa-store-size: ''              # e.g., '500Gi' - size of noobaa backing store
@@ -2464,6 +3286,7 @@ hubClusterSets:
       odf-resource-profile: balanced         # 'lean', 'balanced', or 'performance'
       odf-default-storageclass: 'ocs-storagecluster-ceph-rbd'  # Sets as default StorageClass
       odf-csi-all-nodes: 'false'            # 'true' to run CSI plugins on all nodes (masters, infra, storage)
+      odf-multus: 'false'                   # 'true' to run Ceph on the Multus networks in config.odf.networks (bare metal)
       odf-channel: stable-4.22
       odf-source: redhat-operators
       odf-source-namespace: openshift-marketplace
@@ -2490,7 +3313,7 @@ hubClusterSets:
       nmstate-channel: stable
       nmstate-source: redhat-operators
       nmstate-source-namespace: openshift-marketplace
-      nmstate-version: 'kubernetes-nmstate-operator.4.22.0-202611031655'
+      nmstate-version: 'kubernetes-nmstate-operator.4.22.0-202612090832'
       #
       # =======================================================================
       # Advanced Cluster Security
@@ -2508,7 +3331,7 @@ hubClusterSets:
       acs-default-policies: 'false'
       acs-registration: 'crs'
       acs-subscription-name: rhacs-operator
-      acs-version: 'rhacs-operator.v5.0.0'
+      acs-version: 'rhacs-operator.v5.0.2'
       acs-channel: stable
       acs-source: redhat-operators
       acs-source-namespace: openshift-marketplace
@@ -2520,7 +3343,7 @@ hubClusterSets:
       # =======================================================================
       dev-spaces: 'false'
       dev-spaces-subscription-name: devspaces
-      dev-spaces-version: 'devspacesoperator.v3.31.3'
+      dev-spaces-version: 'devspacesoperator.v3.32.0'
       dev-spaces-channel: stable
       dev-spaces-source: redhat-operators
       dev-spaces-source-namespace: openshift-marketplace
@@ -2554,7 +3377,7 @@ hubClusterSets:
       # =======================================================================
       pipelines: 'false'
       pipelines-subscription-name: openshift-pipelines-operator-rh
-      pipelines-version: 'openshift-pipelines-operator-rh.v1.24.3'
+      pipelines-version: 'openshift-pipelines-operator-rh.v1.24.4'
       pipelines-channel: pipelines-1.24
       pipelines-source: redhat-operators
       pipelines-source-namespace: openshift-marketplace
@@ -2564,7 +3387,7 @@ hubClusterSets:
       # =======================================================================
       tas: 'false'
       tas-subscription-name: rhtas-operator
-      tas-version: 'rhtas-operator.v1.5.1'
+      tas-version: 'rhtas-operator.v1.5.2'
       tas-channel: stable
       tas-source: redhat-operators
       tas-source-namespace: openshift-marketplace
@@ -2572,21 +3395,25 @@ hubClusterSets:
       # =======================================================================
       # Quay
       # =======================================================================
+      # 'true' installs. 'false' leaves Quay alone. 'uninstall-operands' deletes the QuayRegistry and
+      # keeps the operator; 'uninstall' deletes it, then removes the operator. Deleting the
+      # QuayRegistry deletes the registry and its data. See docs/policy-behavior.md#removing-an-operator
       quay: 'false'
       quay-subscription-name: quay-operator
-      quay-version: 'quay-operator.v3.18.3'
-      quay-channel: stable-3.18
+      quay-version: 'quay-operator.v5.0.0'
+      quay-channel: stable-5.0
       quay-source: redhat-operators
       quay-source-namespace: openshift-marketplace
       # Registry database backing. bundled = the Quay Operator's own PostgreSQL Deployment
       # (the shipped default, fine for PoC); managed = CNPG HA clusters provisioned by AutoShift
-      # (requires cloudnative-pg: 'true'); external = bring your own, set DB_URI + the Clair
-      # connstrings in config.quay.config. Quay and Clair each get their OWN database — Red Hat
-      # does not support sharing one between them.
+      # (requires cloudnative-pg: 'true'); external = bring your own, with DB_URI and clair-config.yaml
+      # in the config.quay.configSecretRef Secret (never in values). Quay and Clair each get their
+      # OWN database — Red Hat does not support sharing one between them.
       quay-db-mode: 'bundled'                   # bundled | managed | external
       quay-db-instances: '2'                    # CNPG replicas for the Quay database
       quay-clair-db-instances: '2'              # CNPG replicas for the Clair database
       quay-db-backups: 'false'                  # CNPG scheduled backups (needs db-mode managed + odf)
+      quay-dashboard: 'false'                   # Perses health dashboard in the console (needs coo)
 
       # =======================================================================
       # HashiCorp Vault (community: third-party Helm chart integrated via PolicyGenerator)
@@ -2658,7 +3485,7 @@ hubClusterSets:
       # =======================================================================
       coo: 'false'
       coo-subscription-name: cluster-observability-operator
-      coo-version: 'cluster-observability-operator.v1.5.5'
+      coo-version: 'cluster-observability-operator.v1.5.6'
       coo-channel: stable
       coo-source: redhat-operators
       coo-source-namespace: openshift-marketplace
@@ -2698,7 +3525,7 @@ hubClusterSets:
       # file-integrity-exists and file-integrity-notification-enabled.
       file-integrity: 'false'
       file-integrity-subscription-name: file-integrity-operator
-      file-integrity-version: 'file-integrity-operator.v1.5.0'
+      file-integrity-version: 'file-integrity-operator.v1.6.0'
       file-integrity-channel: stable
       file-integrity-source: redhat-operators
       file-integrity-source-namespace: openshift-marketplace
@@ -2713,7 +3540,7 @@ hubClusterSets:
       virt: 'false'
       virt-subscription-name: kubevirt-hyperconverged
       virt-channel: stable
-      virt-version: 'kubevirt-hyperconverged-operator.v4.22.16'
+      virt-version: 'kubevirt-hyperconverged-operator.v4.22.18'
       virt-source: redhat-operators
       virt-source-namespace: openshift-marketplace
 
@@ -2735,7 +3562,7 @@ hubClusterSets:
       node-feature-discovery-channel: stable
       node-feature-discovery-source: redhat-operators
       node-feature-discovery-source-namespace: openshift-marketplace
-      node-feature-discovery-version: 'nfd.4.22.0-202611040403'
+      node-feature-discovery-version: 'nfd.4.22.0-202612081239'
 
       # =======================================================================
       # OpenShift Lightspeed. Settings: config.openshift-lightspeed.
@@ -2785,7 +3612,7 @@ hubClusterSets:
       cert-manager: 'false'
       cert-manager-subscription-name: openshift-cert-manager-operator
       cert-manager-channel: stable-v1
-      cert-manager-version: 'cert-manager-operator.v1.20.1'
+      cert-manager-version: 'cert-manager-operator.v1.21.0'
       cert-manager-source: redhat-operators
       cert-manager-source-namespace: openshift-marketplace
       # Enable flags (LABELS, drive placement). Issuer refs + SANs are DATA -> config.certManager (above).
@@ -2805,7 +3632,7 @@ hubClusterSets:
       cloudnative-pg: 'false'
       cloudnative-pg-subscription-name: cloudnative-pg
       cloudnative-pg-channel: stable-v1
-      cloudnative-pg-version: 'cloudnative-pg.v1.30.1'
+      cloudnative-pg-version: 'cloudnative-pg.v1.31.0'
       cloudnative-pg-source: certified-operators
       cloudnative-pg-source-namespace: openshift-marketplace
 
@@ -2815,7 +3642,7 @@ hubClusterSets:
       gitlab: 'false'
       gitlab-subscription-name: gitlab-operator-kubernetes
       gitlab-channel: stable
-      gitlab-version: 'gitlab-operator-kubernetes.v3.5.5'
+      gitlab-version: 'gitlab-operator-kubernetes.v3.6.3'
       gitlab-source: certified-operators
       gitlab-source-namespace: openshift-marketplace
       # Service modes: managed (default), external, or bundled
@@ -2883,6 +3710,11 @@ hubClusterSets:
       # providers[], clusterAdmins[]
 
       # =======================================================================
+      # Project Onboarding
+      # =======================================================================
+      project-onboarding: 'false'            # Create the Namespaces and RoleBindings in config.projectOnboarding
+
+      # =======================================================================
       # Disconnected Mirror Settings
       # =======================================================================
       disconnected-mirror: 'false'           # Enable mirrored catalog sources
@@ -2896,7 +3728,7 @@ hubClusterSets:
       node-maintenance-channel: stable
       node-maintenance-source: redhat-operators
       node-maintenance-source-namespace: openshift-marketplace
-      node-maintenance-version: 'node-maintenance-operator.v5.7.1'
+      node-maintenance-version: 'node-maintenance-operator.v5.7.2'
 
       # =======================================================================
       # External Secrets Operator
@@ -2904,7 +3736,7 @@ hubClusterSets:
       external-secrets-operator: 'false'
       external-secrets-operator-subscription-name: openshift-external-secrets-operator
       external-secrets-operator-channel: stable-v1
-      external-secrets-operator-version: 'openshift-external-secrets-operator.v1.2.1'
+      external-secrets-operator-version: 'openshift-external-secrets-operator.v1.3.0'
       external-secrets-operator-source: redhat-operators
       external-secrets-operator-source-namespace: openshift-marketplace
 
@@ -2914,7 +3746,7 @@ hubClusterSets:
       opentelemetry: 'false'
       opentelemetry-subscription-name: opentelemetry-product
       opentelemetry-channel: stable
-      opentelemetry-version: 'opentelemetry-operator.v0.158.0-202611041238'
+      opentelemetry-version: 'opentelemetry-operator.v0.158.0-202611240509'
       opentelemetry-source: redhat-operators
       opentelemetry-source-namespace: openshift-marketplace
 
@@ -2936,7 +3768,7 @@ hubClusterSets:
       far-channel: stable
       far-source: redhat-operators
       far-source-namespace: openshift-marketplace
-      far-version: 'fence-agents-remediation.v0.8.1'
+      far-version: 'fence-agents-remediation.v0.8.2'
 
       # Zero Trust Workload Identity Manager (SPIRE)
       # =======================================================================
@@ -3005,13 +3837,41 @@ hubClusterSets:
       ztwim-operand-reconcile: 'false'
 
       # =======================================================================
+      # Connectivity Link
+      # =======================================================================
+      connectivity-link: 'false'
+      connectivity-link-subscription-name: rhcl-operator
+      connectivity-link-channel: stable
+      connectivity-link-source: redhat-operators
+      connectivity-link-source-namespace: openshift-marketplace
+      connectivity-link-version: ''
+
+      # =======================================================================
+      # MCP gateway (the shared MCP gateway on Connectivity Link 1.5)
+      # =======================================================================
+      # The gateway, its servers and tool access are config.mcpGateway. Needs
+      # connectivity-link on channel stable-1.5. Turning it off stops
+      # management and removes nothing.
+      mcp-gateway: 'false'
+      # =======================================================================
+      # Leader Worker Set
+      # =======================================================================
+      # Needs cert-manager: enable the cert-manager policy too.
+      leader-worker-set: 'false'
+      leader-worker-set-subscription-name: leader-worker-set
+      leader-worker-set-channel: stable-v1.0
+      leader-worker-set-source: redhat-operators
+      leader-worker-set-source-namespace: openshift-marketplace
+      leader-worker-set-version: ''
+
+      # =======================================================================
       # Global Hub — set on the GLOBAL hub's clusterset (the self-managed hub-of-hubs)
       # =======================================================================
       # Turns the feature on and installs the operator here. Its settings live under
       # config.global-hub, not in labels.
       global-hub: 'false'
       global-hub-subscription-name: multicluster-global-hub-operator-rh
-      global-hub-channel: release-1.8
+      global-hub-channel: release-5.0
       global-hub-source: redhat-operators
       global-hub-source-namespace: openshift-marketplace
       global-hub-version: ''                       # optional: pin CSV (sets manual approval)
@@ -3030,3 +3890,13 @@ hubClusterSets:
       # Red Hat's 'hosted' mode is refused by the chart: it disables the policy add-on for that hub,
       # so the hub of hubs could no longer configure it.
       global-hub-deploy-mode: ''
+
+      # =======================================================================
+      # Ptp
+      # =======================================================================
+      ptp: 'false'
+      ptp-subscription-name: ptp-operator
+      ptp-channel: stable
+      ptp-source: redhat-operators
+      ptp-source-namespace: openshift-marketplace
+      ptp-version: ''

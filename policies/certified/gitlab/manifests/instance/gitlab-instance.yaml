@@ -25,6 +25,11 @@ object-templates-raw: |
   {{- $redisStorageClass := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-redis-storage-class" | default "" hub}}" }}
   {{- $disconnected := "{{hub index .ManagedClusterLabels "autoshift.io/disconnected-mirror" | default "false" hub}}" }}
 
+  # config.gitlab.imageTagSuffix: appended to every GitLab image tag (for example -fips for GitLab's
+  # FIPS images on FIPS-mode clusters). A label cannot hold it: label values must start with a letter
+  # or digit.
+  {{- $imageTagSuffix := "{{hub (index (index (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) "gitlab" | default dict) "imageTagSuffix" | default "") hub}}" }}
+
   # Check if non-bundled services are ready by looking for their connection secrets
   # For managed mode: CNPG/Redis/NooBaa policies create these secrets
   # For external mode: user creates these secrets manually
@@ -87,8 +92,14 @@ object-templates-raw: |
         namespace: gitlab-system
       spec:
         chart:
+          {{- /* The chart version: config.gitlab.chartVersion when set, else the one the installed
+               Operator's CSV names in alm-examples. GitLab Operator 3.6.4 and later leave that one
+               empty, and the Operator's webhook rejects a GitLab with no chart version, so a new
+               GitLab with neither fails here with a message rather than at the webhook. A version
+               found here is applied to an existing GitLab too; with neither, an existing GitLab
+               keeps the version it has. */}}
+          {{- $chartVersion := "{{hub (index (index (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) "gitlab" | default dict) "chartVersion" | default "") hub}}" }}
           {{- $csvList := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "gitlab-system" "") | default dict }}
-          {{- $chartVersion := "" }}
           {{- range $_, $c := ($csvList.items | default list) }}
           {{- if and (not $chartVersion) (hasPrefix "gitlab-operator-kubernetes" $c.metadata.name) }}
           {{- $ex := (index $c.metadata.annotations "alm-examples" | default "[]" | fromJson) }}
@@ -97,19 +108,35 @@ object-templates-raw: |
           {{- end }}
           {{- end }}
           {{- end }}
+          {{- $existingGitLab := (lookup "apps.gitlab.com/v1beta1" "GitLab" "gitlab-system" "gitlab") | default dict }}
           {{- if $chartVersion }}
           version: '{{ $chartVersion }}'
+          {{- else if not (dig "spec" "chart" "version" "" $existingGitLab) }}
+          {{- fail "no GitLab chart version: the installed GitLab Operator names none in alm-examples (3.6.4 and later leave it empty); set config.gitlab.chartVersion to one the Operator supports" }}
           {{- end }}
           values:
             global:
               hosts:
                 domain: {{ $ingressDomain }}
+              # Chart 10.x (Operator 3.5) defaults to the Gateway API and turns Ingress off. OpenShift does
+              # not install the TCPRoute CRD the chart's Gateway API path needs, and without Ingress objects
+              # OpenShift creates no Routes. Keep the Ingress path, edge-terminated by the router, so no
+              # TLS Secret is needed (tls.enabled false: the Routes use the router's certificate).
+              gatewayApi:
+                enabled: false
               ingress:
+                enabled: true
                 annotations:
                   route.openshift.io/termination: edge
                 class: none
+                tls:
+                  enabled: false
               minio:
                 enabled: {{ eq $objStoreMode "bundled" }}
+          {{- if $imageTagSuffix }}
+              image:
+                tagSuffix: {{ $imageTagSuffix | quote }}
+          {{- end }}
           {{- if ne $objStoreMode "bundled" }}
               certificates:
                 customCAs:

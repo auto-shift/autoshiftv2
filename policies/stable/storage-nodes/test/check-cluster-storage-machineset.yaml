@@ -2,7 +2,7 @@ object-templates-raw: |
   {{- if not (eq {{hub index .ManagedClusterLabels "autoshift.io/storage-nodes-provider" | quote hub}} "baremetal") }}
   {{- /* Specify the parameters needed to create the MachineSet  */ -}}
   {{- $machineset_role := "storage" }}
-  {{- $zones_from_labels := list {{hub range $label, $labelvalue := .ManagedClusterLabels hub}}{{hub if $label | hasPrefix "autoshift.io/storage-nodes-zone" hub}}"{{hub $labelvalue hub}}"{{hub end hub}}{{hub end hub}} }}
+  {{- $zones_from_labels := list {{hub range $label, $labelvalue := .ManagedClusterLabels hub}}{{hub if $label | hasPrefix "autoshift.io/storage-nodes-zone" hub}} "{{hub $labelvalue hub}}"{{hub end hub}}{{hub end hub}} }}
   {{- $infrastructure_id := (lookup "config.openshift.io/v1" "Infrastructure" "" "cluster").status.infrastructureName }}
   {{- $worker_ms := dict }}
   {{- range (lookup "machine.openshift.io/v1beta1" "MachineSet" "openshift-machine-api" "").items }}

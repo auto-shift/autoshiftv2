@@ -270,9 +270,55 @@ func RunPipeline(
 	configs *ExampleConfigs,
 	testdataDir string,
 ) (map[string]*labels.Consumed, []ChartResult, error) {
+	return RunPipelineWithOptions(policiesDir, ctx, extraCtxs, r, spokeR, declared, configs, testdataDir, PipelineOptions{})
+}
+
+// PipelineOptions adjusts a RunPipelineWithOptions run. The zero value reproduces RunPipeline.
+type PipelineOptions struct {
+	// TestResources replaces the stubs otherwise loaded from testdataDir, for a caller that adds,
+	// replaces or removes some of them. Nil loads testdataDir.
+	TestResources []unstructured.Unstructured
+	// Only limits the run to the named policies, such as "stable/infra-nodes", for a test that
+	// checks a few of them. cluster-config-maps always runs, because its output feeds the others.
+	// Nil runs every policy.
+	Only []string
+}
+
+// RunPipelineWithOptions is RunPipeline with caller-supplied stubs.
+func RunPipelineWithOptions(
+	policiesDir string,
+	ctx HubContext,
+	extraCtxs []NamedContext,
+	r *Resolver,
+	spokeR *Resolver,
+	declared map[string]*labels.Declared,
+	configs *ExampleConfigs,
+	testdataDir string,
+	opts PipelineOptions,
+) (map[string]*labels.Consumed, []ChartResult, error) {
 	charts, err := discoverCharts(policiesDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("discover charts: %w", err)
+	}
+	if len(opts.Only) > 0 {
+		keep := map[string]bool{}
+		for _, p := range opts.Only {
+			keep[p] = true
+		}
+		var filtered []chartInfo
+		found := 0
+		for _, c := range charts {
+			if keep[c.policy] {
+				found++
+				filtered = append(filtered, c)
+			} else if strings.Contains(c.policy, "cluster-config-maps") {
+				filtered = append(filtered, c)
+			}
+		}
+		if found != len(keep) {
+			return nil, nil, fmt.Errorf("only %d of the policies %v exist under %s", found, opts.Only, policiesDir)
+		}
+		charts = filtered
 	}
 
 	tmpDir, err := os.MkdirTemp("", "autoshift-lint-*")
@@ -301,9 +347,12 @@ func RunPipeline(
 	// These provide realistic hub template lookup results from the very first
 	// chart. The cluster-config-maps helm output (processed later in the loop)
 	// supplements these with the actual rendered values.
-	testResources, err := LoadTestResources(testdataDir)
-	if err != nil {
-		return nil, nil, fmt.Errorf("load test resources: %w", err)
+	testResources := opts.TestResources
+	if testResources == nil {
+		testResources, err = LoadTestResources(testdataDir)
+		if err != nil {
+			return nil, nil, fmt.Errorf("load test resources: %w", err)
+		}
 	}
 
 	syntheticCMs, err := GenerateSyntheticConfigMaps(configs, ctx.ManagedClusterName, "policies-autoshift")

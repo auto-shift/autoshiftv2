@@ -1,0 +1,26 @@
+# A clusterset serving the shared MCP gateway with tool authorization off: the state the example
+# cannot hold beside its enabled default. gateway.internalPort is moved to 8443 so the scenario
+# also exercises a non-default port; the template pins both listeners to that one value, so the
+# point is not a split port layout but that the mcp-internal listener, which every server
+# HTTPRoute attaches to, authenticates callers whenever auth.type is not none, whatever the port
+# layout. Without the authentication-only policy, an authenticated gateway with tool
+# authorization off leaves that listener anonymous. expected/ holds the internal AuthPolicy and
+# the listeners on 8443; absent/ holds the per-tool policy that must not render.
+managedClusterSets:
+  example:
+    labels:
+      mcp-gateway: 'true'
+    config:
+      mcpGateway:
+        gateway:
+          internalPort: 8443
+          toolAuthorization:
+            enabled: false
+        # Replaces the example's server list, whose every entry carries access entries, and
+        # access entries require tool authorization. One server, without access entries.
+        servers:
+          - name: 'openshift-mcp'
+            namespace: 'mcp-servers'
+            service: 'openshift-mcp'
+            port: 8080
+            prefix: 'ocp_'

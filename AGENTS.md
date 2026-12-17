@@ -17,7 +17,7 @@ and its managed clusters. Read [docs/architecture.md](docs/architecture.md) befo
 | `autoshift/values/clustersets/` | Per-clusterset profiles plus `_example.yaml`, the full label catalog |
 | `autoshift/values/clusters/` | Per-cluster overrides plus `_example*.yaml` reference files |
 | `policies/{stable,certified,community}/<name>/` | One policy per directory, auto-discovered |
-| `components/operator-install/` | Shared source-agnostic operator install interface |
+| `components/operator-install/`, `operator-uninstall/` | Shared operator install interface, and the teardown behind `autoshift.io/<component>: uninstall` ([removing an operator](docs/policy-behavior.md#removing-an-operator)) |
 | `tools/` | Go module holding the policy validation suite |
 | `versions.yaml` | Every pinned version, what it derives from, and each file that must agree. `TestVersionPins` enforces it |
 
@@ -39,12 +39,13 @@ Nothing below is vendored. A fresh clone can run none of the gates until these a
 | `go` | the validation suite | version from `tools/go.mod`; needs `GOTOOLCHAIN=auto` to fetch it |
 | kustomize + PolicyGenerator | rendering any PolicyGenerator policy | `make install-policy-generator`, stages both into `.tools/` |
 | `gitleaks` | the pre-commit secret scan | the hook warns and continues when absent |
-| `vale`, `zensical` | the prose and docs build gates | in the devcontainer; run `vale sync` first, the rules are not in the repo |
+| `vale`, `zensical` | the prose and docs build gates | in the devcontainer, rules included; elsewhere run `vale sync` first, the rules are not in the repo |
 | `oc` | anything against a live cluster | not needed to render or validate |
 
-The devcontainer carries all of it, and its `postCreateCommand` runs `make install-policy-generator`
-and points `core.hooksPath` at `.githooks`. Outside it, run both of those yourself, or the
-pre-commit hook never fires and PolicyGenerator policies fail to render.
+The devcontainer carries all of it, kustomize and PolicyGenerator included, and its
+`postCreateCommand` points `core.hooksPath` at `.githooks`. Outside it, run
+`make install-policy-generator` and set `core.hooksPath` yourself, or the pre-commit hook never
+fires and PolicyGenerator policies fail to render.
 
 Every pinned version lives in `versions.yaml`. When adding one, record it there and give it a
 `# renovate:` annotation: a version inline in a `run:` step is frozen forever.
@@ -53,12 +54,13 @@ Every pinned version lives in `versions.yaml`. When adding one, record it there 
 
 ```bash
 make install-policy-generator   # one-time: kustomize + PolicyGenerator plugin into .tools/
-make test                       # the validation suite, what CI's validate-policies job runs (~30s)
+make test                       # the validation suite, what CI's validate-policies job runs (under a minute)
 make verify                     # make test + helm lint + prose lint + docs build
 ```
 
 `make test` is the one command after changing `policies/`, `autoshift/values/` or `tools/`. It is
-what CI's `validate-policies` job runs, and CI adds only `govulncheck`; the pre-commit hook adds
+what CI's `validate-policies` job runs, and CI adds only `govulncheck` and, when the imageset
+generator changes, `make test-imageset`; the pre-commit hook adds
 gitleaks and helm lint. `make verify` adds helm lint on every chart, Vale and the docs build, which
 report skipped outside the devcontainer.
 
@@ -165,10 +167,10 @@ values profile, a mutation sweep proving those checks catch a deliberate defect,
 length, `versions.yaml` agreement, and the unit tests. Policy charts resolve against the primary hub
 plus one profile per `autoshift/values/clusters/_example-cluster-install-*.yaml`.
 
-**The suite renders only what the example values declare.** A branch gated on a config key that no
-`_example*.yaml` sets never renders, so it is never checked. Declare the key rather than leaving it
-commented out when you add a branch that reads a Secret, a ConfigMap or a trust bundle. Real bugs
-have hidden in commented-out branches while every gate passed.
+**The suite renders only what the example values declare.** A branch gated on a key that no example
+sets is never checked, so declare the key rather than commenting it out. A value the example cannot
+hold at the same time, such as a second `*-db-mode`, needs a scenario: input values, a fake cluster and
+expected output in `tools/testdata/scenarios/`, run end to end. Real bugs have hidden in both while every gate passed.
 
 It validates rendering and resolution, not enforcement semantics, and cannot model policy
 dependencies: every policy resolves regardless of `dependencies`, so a policy reading an object
