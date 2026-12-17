@@ -19,7 +19,7 @@
 
 inputs:
   openshift: '4.22'
-  acm: '2.17'
+  acm: '5.0'
   gitops: '1.22'
 
 # Operators held below a version. scripts/update-operator-channels.sh moves a held operator's
@@ -84,23 +84,25 @@ pins:
         pattern: "openshift-version: '(\\S+)'"
 
   - name: acm-channel
-    value: release-2.17
+    value: release-5.0
     derivedFrom: acm
     locations:
       - file: autoshift/values/clustersets/_example.yaml
         pattern: 'acm-channel: (\S+)'
       - file: advanced-cluster-management/values.yaml
         pattern: '^  channel: (\S+)'
+      - file: policies/stable/advanced-cluster-management/manifests/operator-install/kustomization.yaml
+        pattern: 'autoshift.io/acm-channel" \| default "(\S+)" hub'
 
   - name: acm-version
-    value: advanced-cluster-management.v2.17.3
+    value: advanced-cluster-management.v5.0.1
     derivedFrom: acm
     locations:
       - file: autoshift/values/clustersets/_example.yaml
         pattern: "acm-version: '(\\S+)'"
 
   - name: acm-badge
-    value: '2.17'
+    value: '5.0'
     derivedFrom: acm
     locations:
       - file: README.md
@@ -118,7 +120,7 @@ pins:
         pattern: '^  channel: (\S+)'
 
   - name: gitops-version
-    value: openshift-gitops-operator.v1.22.3
+    value: openshift-gitops-operator.v1.22.6
     derivedFrom: gitops
     locations:
       - file: autoshift/values/clustersets/_example.yaml
@@ -145,11 +147,12 @@ pins:
       - file: README.md
         pattern: '\| Argo CD ([0-9.]+), Helm'
 
-  # Red Hat Advanced Cluster Management 2.17 is released with multicluster engine 2.17: the two
-  # version lines were realigned at 2.17, where earlier releases paired 2.16 with 2.11 and so on.
-  # Read from a 2.17.3 hub, whose multicluster-engine subscription is on channel stable-2.17.
+  # Red Hat Advanced Cluster Management is released with the multicluster engine of the same
+  # version: the two lines were realigned at 2.17, where earlier releases paired 2.16 with 2.11.
+  # 5.0 follows 2.17 for both, and the multicluster-engine catalog's stable-5.0 channel replaces
+  # >=2.17.0 (read from the redhat-operators catalog on 2026-12-15).
   - name: multicluster-engine
-    value: '2.17'
+    value: '5.0'
     derivedFrom: acm
     locations:
       - file: README.md
@@ -199,7 +202,7 @@ pins:
   # same annotation here and in the workflow moves both in one pull request.
   - name: devcontainer-cli
     # renovate: datasource=npm depName=@devcontainers/cli
-    value: 0.92.0
+    value: 0.93.0
     derivedFrom: none
     locations:
       - file: .github/workflows/devcontainer.yaml
@@ -218,12 +221,12 @@ pins:
 
   # The hub and spoke template resolver, so this is the pin that most needs to match the fleet:
   # resolving locally with a newer resolver than the cluster runs accepts templates the cluster
-  # rejects, and the suite reports success. Red Hat Advanced Cluster Management 2.17 vendors
-  # v7.2.0 in both config-policy-controller and governance-policy-propagator, so this matches it
-  # exactly. Dependabot proposes v7.3.0; it is ignored in .github/dependabot.yml because a newer
-  # release is not a reason to diverge from the fleet.
+  # rejects, and the suite reports success. Red Hat Advanced Cluster Management 5.0 vendors
+  # v7.3.0 in both config-policy-controller and governance-policy-propagator (go.mod on their
+  # release-5.0 branches), so this matches it exactly. Minor and major Dependabot proposals are
+  # ignored in .github/dependabot.yml: a newer release is not a reason to diverge from the fleet.
   - name: go-template-utils
-    value: v7.2.0
+    value: v7.3.0
     derivedFrom: acm
     locations:
       - file: tools/go.mod

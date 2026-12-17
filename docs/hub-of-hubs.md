@@ -335,7 +335,7 @@ hubClusterSets:
         availabilityConfig: High
     labels:
       global-hub: 'true'
-      global-hub-channel: release-1.8
+      global-hub-channel: release-5.0
 ```
 
 ### Importing spoke hubs as managed hubs

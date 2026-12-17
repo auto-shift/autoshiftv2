@@ -17,7 +17,7 @@ and its managed clusters. Read [docs/architecture.md](docs/architecture.md) befo
 | `autoshift/values/clustersets/` | Per-clusterset profiles plus `_example.yaml`, the full label catalog |
 | `autoshift/values/clusters/` | Per-cluster overrides plus `_example*.yaml` reference files |
 | `policies/{stable,certified,community}/<name>/` | One policy per directory, auto-discovered |
-| `components/operator-install/` | Shared source-agnostic operator install interface |
+| `components/operator-install/`, `operator-uninstall/` | Shared operator install interface, and the teardown behind `autoshift.io/<component>: uninstall` ([removing an operator](docs/policy-behavior.md#removing-an-operator)) |
 | `tools/` | Go module holding the policy validation suite |
 | `versions.yaml` | Every pinned version, what it derives from, and each file that must agree. `TestVersionPins` enforces it |
 

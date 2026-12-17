@@ -68,6 +68,30 @@ Values can be set on a per cluster and clusterset level to decide what features 
 
 Most policies are PolicyGenerator directories (no `values.yaml`); their configurable labels and default values are documented in `autoshift/values/clustersets/_example.yaml` — the canonical label catalog. The few policies that remain Helm charts (e.g. `policies/stable/openshift-gitops/`) also carry a `values.yaml` with chart defaults. Either way, values are set through clusterset labels in your `autoshift/values/clustersets/` files and further overridden by per-cluster labels in `autoshift/values/clusters/`.
 
+### Operator on and off labels
+
+An operator policy's `autoshift.io/<component>` label takes four values:
+
+| Value | Result |
+|---|---|
+| `'true'` | Install and configure the operator |
+| `'false'`, or not set | Leave the operator alone. Nothing is removed |
+| `'uninstall-operands'` | Delete the operator's top-level custom resource instances, wait for their children to go, and keep the operator. Instances that another operator owns or manages are left alone |
+| `'uninstall'` | Delete the operands, wait until they are gone, then remove the operator |
+
+The two uninstall values apply to operator policies that carry teardown policies, which
+`generate-operator-policy.sh` scaffolds by default. Deleting an operand deletes what it runs,
+including its data. Set the label to `'false'` once the teardown finishes. How the teardown works and
+what it leaves behind: [removing an operator](policy-behavior.md#removing-an-operator).
+
+```yaml
+# autoshift/values/clusters/my-cluster.yaml
+clusters:
+  my-cluster:
+    labels:
+      quay: 'uninstall'
+```
+
 ## Operator version control
 
 AutoShift v2 provides comprehensive version control for all managed operators through cluster labels. This feature you can pin operators to specific versions while maintaining automatic upgrade capabilities when desired.
@@ -125,7 +149,7 @@ Every managed operator supports version control through its respective label:
 | MetalLB                     | `metallb-version`       | `metallb-operator.v4.22.0-202608122145`            |
 | Quay                        | `quay-version`          | `quay-operator.v3.18.2`                            |
 | Developer Hub               | `dev-hub-version`       | `rhdh.v1.5.0`                                      |
-| Developer Spaces            | `dev-spaces-version`    | `devspaces.v3.21.0`                                |
+| Developer Spaces            | `dev-spaces-version`    | `devspacesoperator.v3.21.0`                        |
 | Trusted Artifact Signer     | `tas-version`           | `rhtas-operator.v1.2.0`                            |
 | Loki                        | `loki-version`          | `loki-operator.v6.3.0`                             |
 | OpenShift Logging           | `logging-version`       | `cluster-logging.v6.3.0`                           |
@@ -135,7 +159,7 @@ Every managed operator supports version control through its respective label:
 | Local Storage               | `local-storage-version` | `local-storage-operator.v4.22.0-202608122145`      |
 | NMState                     | `nmstate-version`       | `kubernetes-nmstate-operator.4.22.0-202608130510`  |
 | OpenShift Virtualization    | `virt-version`          | `kubevirt-hyperconverged-operator.v4.22.6`         |
-| Multicluster Global Hub     | `global-hub-version`    | `multicluster-global-hub-operator-rh.v1.8.0`       |
+| Multicluster Global Hub     | `global-hub-version`    | `multicluster-global-hub-operator-rh.v5.0.1`       |
 
 ### Finding available CSV versions
 
@@ -172,7 +196,7 @@ created for the assisted-service's filesystem (logs, etc). Minimum 100GiB recomm
 | `acm-provisioning-image-storage-size` | string | `100Gi`            | `ImageStorage` defines the spec of the `PersistentVolumeClaim` to be
 created for each replica of the image service. Sized to hold the image catalog: 2GiB per `OSImage` entry. Red Hat recommends
 `100Gi` when the list is not pinned. Pin `config.acm.provisioning.osImages` to run a smaller volume. |
-| `acm-channel`               | string    | `release-2.14`            |       |
+| `acm-channel`               | string    | `release-5.0`             |       |
 | `acm-version`               | string    | (optional)                | Specific CSV version for controlled upgrades |
 | `acm-source`                | string    | `redhat-operators`        |       |
 | `acm-source-namespace`      | string    | `openshift-marketplace`   |       |
@@ -241,7 +265,7 @@ For `external-s3`, set `config.acm.observability.thanosStorage` on each hub clus
 
 `bucket`, `endpoint`, `source.namespace`, and `source.secretName` are required when `acm-observability-storage` is `external-s3`. A missing one fails the policy instead of writing an empty Secret.
 
-The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` (each defaults to `"true"`) from `config.acm.observability.capabilities`.
+The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` from `config.acm.observability.capabilities`: metrics and right-sizing default to on, while log collection, traces, the metrics UI (`platformMetricsUI`) and `incidentDetection` default to off.
 
 **Config block** (`config.acm.provisioning`):
 
@@ -337,7 +361,7 @@ config:
 - **Large (200-500 clusters)**: Consider `acm-addon-cpc-eval-concurrency: '10'`, `acm-addon-cpc-mem-limit: '2Gi'`
 - **Very Large (500+ clusters)**: Consider `acm-addon-cpc-eval-concurrency: '15'`, `acm-addon-cpc-client-qps: '150'`, `acm-addon-cpc-mem-limit: '4Gi'`
 
-> **Note:** Increased concurrency/QPS increases CPU and memory on the controller pods, the Kubernetes API server, and the OpenShift API server. Concurrency/QPS/burst are set through `ManagedClusterAddOn` annotations per Red Hat Advanced Cluster Management 2.17 docs. Resource limits are set through `AddOnDeploymentConfig`.
+> **Note:** Increased concurrency/QPS increases CPU and memory on the controller pods, the Kubernetes API server, and the OpenShift API server. Concurrency/QPS/burst are set through `ManagedClusterAddOn` annotations per the Red Hat Advanced Cluster Management documentation. Resource limits are set through `AddOnDeploymentConfig`.
 
 
 For choosing metrics, cardinality cost, recording rules and storage sizing, see
@@ -783,6 +807,26 @@ change. Complete the transfer by hand after GitOps has applied the new config:
    `pools.operator.machineconfiguration.openshift.io/master`. Changing a `KubeletConfig` rolls the
    master pool.
 
+### Worker node kubelet
+
+Same settings as [Master Nodes](#master-nodes), written to `KubeletConfig/worker-node-config` for the worker pool. `podsPerCore` uses the CPU capacity of the first worker that is not also a master or infra node.
+
+**Label:** `worker-node-config` (bool, default `false`) enables this policy. It does not create MachineSets. The replica count is [`worker-nodes`](#worker-nodes).
+
+**Config block** (`config.workerNodes`):
+
+Every field is optional. Set only the settings you want the policy to enforce. When `worker-node-config` is `true`, at least one field is required. Clusterset and cluster config deep-merge, so unused keys at the clusterset layer still land on every cluster. The fields match `config.masterNodes`: `maxPods`, `autoSizingReserved`, `systemReserved.memory`, `systemReserved.cpu`, `kubeReserved.memory`, `kubeReserved.cpu`, and `evictionHard.memoryAvailable`.
+
+`autoSizingReserved` is `spec.autoSizingReserved` on the `KubeletConfig`. It is not a `kubeletConfig` key. The policy fails when `autoSizingReserved` is `true` together with any `systemReserved` or `kubeReserved` value, including values inherited from a clusterset deep-merge. `false` leaves those reservations in place.
+
+#### Migrating from the old `worker-*` labels
+
+A missing `config` key in the rendered-config ConfigMap fails the policy. When that key is present and a `config.workerNodes` field is empty, the policy reads the matching label: `worker-max-pods`, `worker-system-reserved-memory`, `worker-system-reserved-cpu`, `worker-kube-reserved-memory`, or `worker-kube-reserved-cpu`. Set the config field and remove the label. There is no built-in default when both are unset: set at least one field, or the policy fails with that message.
+
+`evictionHard` replaces the kubelet default set, so `memory.available` is written with the disk thresholds (`imagefs.available` `15%`, `imagefs.inodesFree` `5%`, `nodefs.available` `10%`, `nodefs.inodesFree` `5%`). `policy-kubelet-eviction` stops asserting the worker pool while `worker-node-config` is enabled and this field is set. It does not delete a leftover `autoshift-eviction-worker`. Leave the field unset to keep that policy, including `overrides.worker`, as the writer.
+
+The hand-off matches [Ownership transfer for master evictionHard](#ownership-transfer-for-master-evictionhard). Use `worker-node-config`, `config.workerNodes.evictionHard.memoryAvailable`, `KubeletConfig/worker-node-config`, and `autoshift-eviction-worker`. Expect only `worker-node-config` to carry `pools.operator.machineconfiguration.openshift.io/worker`.
+
 ### Workload partitioning
 
 CPU isolation through PerformanceProfile. Dedicates CPUs to the control plane (reserved) and makes the rest available for user workloads (isolated). See [workload-partitioning.md](workload-partitioning.md) for sizing guidelines, Non-Uniform Memory Access topology, and examples.
@@ -840,7 +884,7 @@ Automated node health monitoring and remediation.
 
 | Variable                            | Type              | Default Value             | Notes |
 |-------------------------------------|-------------------|---------------------------|-------|
-| `worker-nodes`                      | int               |                           | Number of worker nodes min if autoscale. If not set worker nodes are not managed, if blank worker nodes will be deleted |
+| `worker-nodes`                      | int               |                           | Number of worker nodes min if autoscale. If not set, worker MachineSets are not managed. A blank value removes the label and stops managing them. It does not delete existing MachineSets, because the AWS and VMware policies set pruneObjectBehavior to None |
 | `worker-nodes-numcpu`               | int               |                           | Number of cpu per worker node |
 | `worker-nodes-memory-mib`           | int               |                           | Memory mib per worker node |
 | `worker-nodes-numcores-per-socket`  | int               |                           | Number of CPU Cores per socket |
@@ -1045,7 +1089,7 @@ and optionally provisions its databases through CloudNativePG.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `quay`                            | bool              |                           | If not set Quay will not be managed |
-| `quay-channel`                    | string            | `stable-3.18`             |       |
+| `quay-channel`                    | string            | `stable-5.0`              |       |
 | `quay-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `quay-source`                     | string            | `redhat-operators`        |       |
 | `quay-source-namespace`           | string            | `openshift-marketplace`   |       |
@@ -1147,7 +1191,7 @@ team deploys into.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `loki`                            | bool              |                           | If not set Loki will not be managed. Dependent on OpenShift Data Foundation Multi Object Gateway |
-| `loki-channel`                    | string            | `stable-6.2`              |       |
+| `loki-channel`                    | string            | `stable-6.7`              |       |
 | `loki-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `loki-source`                     | string            | `redhat-operators`        |       |
 | `loki-source-namespace`           | string            | `openshift-marketplace`   |       |
@@ -1160,7 +1204,7 @@ team deploys into.
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `logging`                         | bool              |                           | If not set OpenShift Logging will not be managed, Dependent on Loki and Cluster Observability Operator |
-| `logging-channel`                 | string            | `stable-6.2`              |       |
+| `logging-channel`                 | string            | `stable-6.7`              |       |
 | `logging-version`                 | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `logging-source`                  | string            | `redhat-operators`        |       |
 | `logging-source-namespace`        | string            | `openshift-marketplace`   |       |
@@ -1230,7 +1274,7 @@ Labels install the operator and select modes. Instance settings live in `config.
 | Variable                         | Type      | Default Value              | Notes |
 |----------------------------------|-----------|----------------------------|-------|
 | `aap`                            | bool      | `true` or `false`          |  |
-| `aap-channel`                    | string    | `stable-2.6`               |  |
+| `aap-channel`                    | string    | `stable-2.7`               |  |
 | `aap-install-plan-approval`      | string    | `Automatic`                |  |
 | `aap-source`                     | string    | `redhat-operators`         |  |
 | `aap-version`                    | string    | (optional)                 | Specific CSV version for controlled upgrades |

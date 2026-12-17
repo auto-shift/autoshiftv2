@@ -14,7 +14,7 @@ Generate and deploy an operator policy in under 5 minutes:
 (cd tools && go test -tags integration ./internal/resolver/...)
 
 # 3. Commit and push - AutoShift will automatically deploy via GitOps
-git add policies/stable/my-component/
+git add policies/stable/my-component/ tools/testdata/my-component-uninstall.yaml
 git commit -m "Add my-component operator policy"
 git push origin main  # or your branch if contributing
 ```
@@ -328,7 +328,7 @@ workflow pins need the annotation.
 > [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/html/release_notes/gitops-release-notes),
 > which carries the three most recent releases. Hub and managed cluster support for Red Hat
 > Advanced Cluster Management is in the
-> [2.17 support matrix](https://access.redhat.com/articles/7142376), published per version.
+> [5.0 support matrix](https://access.redhat.com/articles/7149098), published per version.
 >
 > `renovate.json` constrains Helm and kustomize with `allowedVersions`, so Renovate proposes
 > patches inside the current line and cannot raise Helm to 4. Note that OpenShift GitOps 1.22
@@ -432,16 +432,33 @@ policies/stable/my-component/
 ├── kustomization.yaml                  # Kustomize entrypoint
 ├── policy-generator-config.yaml        # PolicyGenerator (policy graph, remediation, eval interval)
 ├── placement.yaml                      # Placement predicate + tolerations
+├── placement-remove-operands.yaml      # teardown placements: uninstall, uninstall-operands
+├── placement-operands-gone.yaml
+├── placement-remove-operator.yaml      # uninstall only
 ├── README.md                           # Policy documentation
-├── manifests/                          # bare resources — PG wraps each into a ConfigurationPolicy
-│   ├── namespace.yaml                  #   the operator Namespace (raw)
-│   └── operator.yaml                   #   the OperatorPolicy (first-class; carries ${REMEDIATION})
+├── manifests/
+│   ├── operator-install/               #   renders components/operator-install (Namespace + OperatorPolicy)
+│   ├── remove-operands/                #   teardown, rendered from components/operator-uninstall
+│   ├── operands-gone/
+│   └── remove-operator/
 └── test/                               # inform-only checks, added when you need to gate on state
 ```
+
+The generator also writes `tools/testdata/<component>-uninstall.yaml`, a stub CRD,
+Subscription, cluster service version and instance for the validation suite. Replace its placeholder
+kind with one the operator's cluster service version really owns.
 
 `manifests` is a **directory** path in `policy-generator-config.yaml`, so a new file dropped into
 it is picked up with no edit to that file. Edit `policy-generator-config.yaml` only to change the
 policy graph itself: names, dependencies, placement, or per-policy remediation.
+
+The three teardown policies run only when `autoshift.io/my-component` reads `uninstall` or
+`uninstall-operands`. Both values delete the operator's custom resource instances and wait until
+they are gone. Only `uninstall` then removes the operator:
+[removing an operator](policy-behavior.md#removing-an-operator).
+Pass `--no-uninstall` for an operator that must never be torn down this way, such as one that owns
+the Argo CD Applications deploying AutoShift. To add the teardown to a policy generated before it
+existed, run `generate-operator-policy.sh --uninstall-only policies/stable/<name>`.
 
 ### Step 4: add operator configuration
 
@@ -488,7 +505,7 @@ KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
 cd tools && go test -tags integration -count=1 ./internal/resolver/... && cd ..
 
 # Commit and push to deploy
-git add policies/stable/my-component/
+git add policies/stable/my-component/ tools/testdata/my-component-uninstall.yaml
 git commit -m "Add my-component operator with configuration"
 git push
 
