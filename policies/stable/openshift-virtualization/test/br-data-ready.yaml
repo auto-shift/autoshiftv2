@@ -1,0 +1,31 @@
+# Inform-only. present and absent: Compliant once bond0-with-br-data has applied, including
+# the removal of br-data. remove: Compliant once that NodeNetworkConfigurationPolicy is gone.
+# A separate policy, because a root remediationAction overrides its children. The enforcing
+# mustnothave reports Compliant when the delete is accepted, while this copy stays
+# NonCompliant until the object is actually gone.
+object-templates-raw: |
+  {{hub- $state := (index .ManagedClusterLabels "autoshift.io/virt-br-data" | default "") hub}}
+  {{hub- if eq $state "remove" hub}}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: nmstate.io/v1
+      kind: NodeNetworkConfigurationPolicy
+      metadata:
+        name: bond0-with-br-data
+  {{hub- else hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: nmstate.io/v1
+      kind: NodeNetworkConfigurationPolicy
+      metadata:
+        name: bond0-with-br-data
+      status:
+        conditions:
+          - reason: SuccessfullyConfigured
+            status: 'True'
+            type: Available
+          - status: 'False'
+            type: Degraded
+          - status: 'False'
+            type: Progressing
+  {{hub- end hub}}

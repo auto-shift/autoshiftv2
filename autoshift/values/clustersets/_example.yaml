@@ -3512,6 +3512,18 @@ hubClusterSets:
       # OpenShift Virtualization
       # =======================================================================
       virt: 'false'
+      # Legacy br-data bridge on bond0 (policy-virtualization-br-data). Needs virt: 'true' and
+      # nmstate: 'true'.
+      #   present — keep the bridge. Refused when networking.brEx is set (balance-slb and
+      #             active-backup both own the bond under br-phy).
+      #   absent  — remove br-data and release bond0. The NodeNetworkConfigurationPolicy stays.
+      #             This profile uses absent so the suite renders the removal. A cluster that
+      #             still runs virtual machines on this bridge sets present. Copying absent
+      #             into a clusterset that still needs the bridge deletes it.
+      #   remove  — delete bond0-with-br-data after absent has applied. Refuses while the
+      #             bridge is still desired.
+      #   false   — do not place the policy. The bridge stays as it is.
+      virt-br-data: 'absent'
       virt-subscription-name: kubevirt-hyperconverged
       virt-channel: stable
       virt-version: 'kubevirt-hyperconverged-operator.v4.22.18'

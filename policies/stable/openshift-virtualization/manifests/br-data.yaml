@@ -1,0 +1,81 @@
+# Legacy OVS bridge for virtual machine networks on a kernel bond named bond0.
+#
+# The NodeNetworkConfigurationPolicy name is bond0-with-br-data, the object production clusters
+# already have. autoshift.io/virt-br-data selects the desired state:
+#   present — br-data up, with bond0 as a port
+#   absent  — br-data state absent, which removes the bridge and releases bond0. The
+#             NodeNetworkConfigurationPolicy stays, so NMState keeps the bridge from coming back.
+#   remove  — delete bond0-with-br-data, after absent has been applied. Deleting it while the
+#             bridge is still desired leaves the bridge in place, so this refuses unless the
+#             live object is already absent and Available, or is already gone.
+# false, or an unset label, does not place this policy.
+#
+# present is refused when networking.brEx is set. That layout, including balance-slb, already owns
+# the bond under br-phy. Attaching bond0 to a second bridge takes the node network. The chart
+# refuses the same combination. absent and remove are allowed with brEx.
+#
+# mustonlyhave so a change from present to absent replaces the old desiredState rather than merging
+# the bridge back in. metadataComplianceType musthave keeps labels and annotations others add.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $state := (index .ManagedClusterLabels "autoshift.io/virt-br-data" | default "") hub}}
+  {{hub- $brEx := (dig "networking" "brEx" (dict) $cfg) hub}}
+  {{hub- $hasBrEx := and (kindIs "map" $brEx) (gt (len $brEx) 0) hub}}
+  {{hub- if not (or (eq $state "present") (or (eq $state "absent") (eq $state "remove"))) hub}}
+  {{hub- fail (printf "virt-br-data: autoshift.io/virt-br-data must be present, absent, or remove, got %q" $state) hub}}
+  {{hub- end hub}}
+  {{hub- if and (eq $state "present") $hasBrEx hub}}
+  {{hub- fail "virt-br-data present conflicts with networking.brEx. The bond0 br-data bridge takes ports that br-ex owns. Set virt-br-data to absent to remove br-data, and map virtual machine localnets to br-phy" hub}}
+  {{hub- end hub}}
+  {{hub- if eq $state "remove" hub}}
+  {{- /* Spoke lookup: the NodeNetworkConfigurationPolicy lives on the managed cluster. */}}
+  {{- $nncp := lookup "nmstate.io/v1" "NodeNetworkConfigurationPolicy" "" "bond0-with-br-data" | default dict }}
+  {{- if dig "metadata" "name" "" $nncp }}
+  {{- $up := false }}
+  {{- range $iface := (dig "spec" "desiredState" "interfaces" (list) $nncp) }}
+  {{- if and (eq (index $iface "name" | default "") "br-data") (ne (index $iface "state" | default "") "absent") }}
+  {{- $up = true }}
+  {{- end }}
+  {{- end }}
+  {{- $applied := false }}
+  {{- range $cond := (dig "status" "conditions" (list) $nncp) }}
+  {{- if and (eq (index $cond "type" | default "") "Available") (and (eq (index $cond "status" | default "") "True") (eq (index $cond "reason" | default "") "SuccessfullyConfigured")) }}
+  {{- $applied = true }}
+  {{- end }}
+  {{- end }}
+  {{- if or $up (not $applied) }}
+  {{- fail "virt-br-data: bond0-with-br-data still brings br-data up, or has not finished applying state absent. Set virt-br-data to absent and wait until policy-virtualization-br-data-ready is Compliant before remove" }}
+  {{- end }}
+  {{- end }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: nmstate.io/v1
+      kind: NodeNetworkConfigurationPolicy
+      metadata:
+        name: bond0-with-br-data
+  {{hub- else hub}}
+  - complianceType: mustonlyhave
+    metadataComplianceType: musthave
+    objectDefinition:
+      apiVersion: nmstate.io/v1
+      kind: NodeNetworkConfigurationPolicy
+      metadata:
+        name: bond0-with-br-data
+      spec:
+        desiredState:
+          interfaces:
+            - name: br-data
+              type: ovs-bridge
+              {{hub- if eq $state "absent" hub}}
+              state: absent
+              {{hub- else hub}}
+              description: A dedicated OVS bridge with bond0 as a port
+              state: up
+              bridge:
+                allow-extra-patch-ports: true
+                options:
+                  stp: false
+                port:
+                  - name: bond0
+              {{hub- end hub}}
+  {{hub- end hub}}

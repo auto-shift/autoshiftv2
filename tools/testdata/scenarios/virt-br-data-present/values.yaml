@@ -1,0 +1,9 @@
+# A cluster that still runs virtual machines on the legacy br-data bridge. Guards that
+# virt-br-data present renders bond0-with-br-data with bond0 as a port, and that a cluster
+# with no networking.brEx is allowed to keep it.
+clusters:
+  my-vsphere-cluster:
+    labels:
+      virt: 'true'
+      virt-br-data: 'present'
+      nmstate: 'true'

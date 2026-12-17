@@ -1166,6 +1166,7 @@ no interactive administrator until you either configure OpenID Connect and list 
 | Variable                          | Type              | Default Value             | Notes |
 |-----------------------------------|-------------------|---------------------------|-------|
 | `virt`                            | bool              |                           | If not set OpenShift Virtualization will not be managed |
+| `virt-br-data`                    | string            |                           | `present` keeps the legacy `br-data` bridge on `bond0`. `absent` removes the bridge and keeps the `NodeNetworkConfigurationPolicy`. `remove` deletes that object after `absent` has applied. `false` or unset does not place the policy. Refused as `present` when `networking.brEx` is set. Also needs `virt` and `nmstate` |
 | `virt-channel`                    | string            | `stable`                  | KubeVirt-based virtualization platform for running VMs on OpenShift |
 | `virt-version`                    | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `virt-source`                     | string            | `redhat-operators`        |       |
