@@ -1,0 +1,25 @@
+# Shared eso-secret: emits a ConfigurationPolicy whose object-templates-raw digs a secrets list
+# from the per-cluster rendered-config ConfigMap and creates ExternalSecret objects. Values below
+# are Helm-time parameters that shape the hub template; the secret list itself is NOT known at
+# Helm time.
+#
+# Callers nest this chart via PolicyGenerator + kustomize helmCharts (chartHome: components/).
+# Nested helmCharts require real resource metadata, so the chart emits a ConfigurationPolicy
+# (not a bare object-templates-raw document).
+
+name: ""                       # ConfigurationPolicy metadata.name
+remediation: enforce           # ConfigurationPolicy remediationAction (${REMEDIATION})
+evaluationInterval:
+  compliant: watch
+  noncompliant: watch
+configKey: ""                  # top-level rendered-config key (e.g. far)
+secretsKey: secrets            # list under configKey
+modeKey: ""                    # optional gate field under configKey (e.g. secretsMode)
+requiredMode: ""               # when set with modeKey, only emit ExternalSecrets when mode matches
+defaultNamespace: ""           # landing namespace; entry.namespace must match when set
+defaultStoreRef:
+  name: ""
+  kind: ClusterSecretStore
+label: ""                      # owner label key stamped on each ExternalSecret (value "true")
+policyNamespace: ""            # namespace of the rendered-config ConfigMap (${POLICY_NAMESPACE})
+requireNonEmpty: true          # fail when the gate is active and the secrets list is empty

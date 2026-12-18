@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Renders the shared components/eso-secret chart for FAR-owned ExternalSecrets
+# (config.far.secrets). Active only when far.secretsMode=eso; otherwise asserts the FAR namespace.
+# ${POLICY_NAMESPACE} is substituted by the CMP before kustomize runs.
+helmGlobals:
+  chartHome: ../../../../../components/
+helmCharts:
+  - name: eso-secret
+    releaseName: far-eso
+    valuesInline:
+      name: policy-far-eso-secrets
+      remediation: ${REMEDIATION}
+      evaluationInterval:
+        compliant: ${EVAL_COMPLIANT}
+        noncompliant: ${EVAL_NONCOMPLIANT}
+      configKey: far
+      secretsKey: secrets
+      modeKey: secretsMode
+      requiredMode: eso
+      defaultNamespace: openshift-workload-availability
+      defaultStoreRef:
+        name: hub-bootstrap-bmc
+        kind: ClusterSecretStore
+      label: autoshift.io/far-secret
+      requireNonEmpty: true
+      policyNamespace: ${POLICY_NAMESPACE}

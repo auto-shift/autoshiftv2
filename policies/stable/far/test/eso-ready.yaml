@@ -1,0 +1,131 @@
+# Inform gate (secretsMode=eso): lookup each configured store and far.secrets ExternalSecret
+# and fail with the live Ready condition (status/reason/message). Do not use musthave on
+# status.conditions — ACM reports "found but not as specified" even when the object exists.
+# When secretsMode is not eso, assert the FAR namespace only.
+object-templates-raw: |
+  {{hub- $raw := fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" hub}}
+  {{hub- $far := dig "far" dict ($raw | fromYaml) hub}}
+  {{hub- $secretsMode := (dig "secretsMode" "copy" $far) hub}}
+  {{hub- $farNs := "openshift-workload-availability" hub}}
+  {{hub- if ne $secretsMode "eso" hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {{hub $farNs hub}}
+  {{hub- else hub}}
+  {{hub- $farSecrets := (dig "secrets" (list) $far) hub}}
+  {{hub- if not $farSecrets hub}}
+    {{ fail "far.secretsMode=eso requires config.far.secrets with at least one entry" }}
+  {{hub- end hub}}
+  {{hub- $defaultStoreRef := (dig "secretStoreRef" (dict) $far) hub}}
+  {{hub- if not (hasKey $defaultStoreRef "name") hub}}
+    {{hub- $defaultStoreRef = (dig "storeRef" (dict) $far) hub}}
+  {{hub- end hub}}
+  {{hub- $defaultStoreName := (index $defaultStoreRef "name" | default "hub-bootstrap-bmc") hub}}
+  {{hub- $defaultStoreKind := (index $defaultStoreRef "kind" | default "ClusterSecretStore") hub}}
+  {{hub- $defaultStoreNs := (index $defaultStoreRef "namespace" | default $farNs) hub}}
+  {{hub- $seenStores := dict hub}}
+  {{hub- $storeSig := (printf "%s/%s/%s" $defaultStoreKind $defaultStoreName (ternary $defaultStoreNs "" (eq $defaultStoreKind "SecretStore"))) hub}}
+  {{hub- $_ := set $seenStores $storeSig (dict "kind" $defaultStoreKind "name" $defaultStoreName "namespace" $defaultStoreNs) hub}}
+  {{hub- range $idx, $entry := $farSecrets hub}}
+  {{hub- $entry = ($entry | default dict) hub}}
+  {{hub- $esName := (index $entry "name" | default "") hub}}
+  {{hub- if eq $esName "" hub}}
+    {{ fail (printf "far.secrets[%v].name is required" $idx) }}
+  {{hub- end hub}}
+  {{hub- $storeRef := (index $entry "storeRef" | default dict) hub}}
+  {{hub- if not (hasKey $storeRef "name") hub}}
+    {{hub- $storeRef = (index $entry "secretStoreRef" | default dict) hub}}
+  {{hub- end hub}}
+  {{hub- $storeName := (index $storeRef "name" | default $defaultStoreName) hub}}
+  {{hub- $storeKind := (index $storeRef "kind" | default $defaultStoreKind) hub}}
+  {{hub- $storeNs := (index $storeRef "namespace" | default $defaultStoreNs) hub}}
+  {{hub- $sig := (printf "%s/%s/%s" $storeKind $storeName (ternary $storeNs "" (eq $storeKind "SecretStore"))) hub}}
+  {{hub- if not (hasKey $seenStores $sig) hub}}
+    {{hub- $_ := set $seenStores $sig (dict "kind" $storeKind "name" $storeName "namespace" $storeNs) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{- $problems := list }}
+  {{hub- range $sig, $store := $seenStores hub}}
+  {{hub- $storeKind := (index $store "kind") hub}}
+  {{hub- $storeName := (index $store "name") hub}}
+  {{hub- $storeNs := (index $store "namespace") hub}}
+  {{hub- if eq $storeName "" hub}}
+    {{ fail "far.secretStoreRef.name (or far.secrets[].storeRef.name) is required for secretsMode=eso readiness" }}
+  {{hub- end hub}}
+  {{- $storeObj := dict }}
+  {{hub- if eq $storeKind "SecretStore" hub}}
+  {{- $storeObj = (lookup "external-secrets.io/v1" "SecretStore" "{{hub $storeNs hub}}" "{{hub $storeName hub}}" | default dict) }}
+  {{hub- else hub}}
+  {{- $storeObj = (lookup "external-secrets.io/v1" "ClusterSecretStore" "" "{{hub $storeName hub}}" | default dict) }}
+  {{hub- end hub}}
+  {{- if empty $storeObj }}
+  {{- $problems = append $problems (printf "%s %q not found" "{{hub $storeKind hub}}" "{{hub $storeName hub}}") }}
+  {{- else }}
+  {{- $ready := false }}
+  {{- $cStatus := "" }}
+  {{- $cReason := "" }}
+  {{- $cMessage := "" }}
+  {{- range $c := (dig "status" "conditions" (list) $storeObj) }}
+  {{- if eq (dig "type" "" $c) "Ready" }}
+  {{- $cStatus = (printf "%v" (dig "status" "" $c)) }}
+  {{- $cReason = (printf "%v" (dig "reason" "" $c)) }}
+  {{- $cMessage = (printf "%v" (dig "message" "" $c)) }}
+  {{- if and (eq $cStatus "True") (eq $cReason "Valid") }}{{- $ready = true }}{{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if not $ready }}
+  {{- $problems = append $problems (printf "%s %q is not Ready/Valid (status=%q reason=%q message=%q)" "{{hub $storeKind hub}}" "{{hub $storeName hub}}" $cStatus $cReason $cMessage) }}
+  {{- end }}
+  {{- end }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: external-secrets.io/v1
+      kind: {{hub $storeKind hub}}
+      metadata:
+        name: {{hub $storeName hub}}
+        {{hub- if eq $storeKind "SecretStore" hub}}
+        namespace: {{hub $storeNs hub}}
+        {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- range $idx, $entry := $farSecrets hub}}
+  {{hub- $entry = ($entry | default dict) hub}}
+  {{hub- $esName := (index $entry "name" | default "") hub}}
+  {{hub- $esNs := (index $entry "namespace" | default $farNs) hub}}
+  {{hub- if ne $esNs $farNs hub}}
+    {{ fail (printf "far.secrets[%q].namespace must be %s, got %q" $esName $farNs $esNs) }}
+  {{hub- end hub}}
+  {{- $esObj := (lookup "external-secrets.io/v1" "ExternalSecret" "{{hub $esNs hub}}" "{{hub $esName hub}}" | default dict) }}
+  {{- if empty $esObj }}
+  {{- $problems = append $problems (printf "ExternalSecret %s/%s not found" "{{hub $esNs hub}}" "{{hub $esName hub}}") }}
+  {{- else }}
+  {{- $esReady := false }}
+  {{- $esStatus := "" }}
+  {{- $esReason := "" }}
+  {{- $esMessage := "" }}
+  {{- range $c := (dig "status" "conditions" (list) $esObj) }}
+  {{- if eq (dig "type" "" $c) "Ready" }}
+  {{- $esStatus = (printf "%v" (dig "status" "" $c)) }}
+  {{- $esReason = (printf "%v" (dig "reason" "" $c)) }}
+  {{- $esMessage = (printf "%v" (dig "message" "" $c)) }}
+  {{- if and (eq $esStatus "True") (eq $esReason "SecretSynced") }}{{- $esReady = true }}{{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if not $esReady }}
+  {{- $problems = append $problems (printf "ExternalSecret %s/%s is not Ready/SecretSynced (status=%q reason=%q message=%q)" "{{hub $esNs hub}}" "{{hub $esName hub}}" $esStatus $esReason $esMessage) }}
+  {{- end }}
+  {{- end }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata:
+        name: {{hub $esName hub}}
+        namespace: {{hub $esNs hub}}
+  {{hub- end hub}}
+  {{- if $problems }}
+  {{- fail (printf "FAR ESO readiness failed: %s" (join "; " $problems)) }}
+  {{- end }}
+  {{hub- end hub}}

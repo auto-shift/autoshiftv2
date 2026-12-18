@@ -37,6 +37,8 @@ policies:
   - name: policy-far-operator-install
     manifests:
       - path: manifests/operator-install
+      # Opt-in: empty inject-trusted-cabundle ConfigMap for fence_redfish TLS (config.far.trustClusterCA).
+      - path: manifests/trusted-ca/far-trusted-ca.yaml
   - name: policy-far-secrets
     dependencies:
       - name: policy-far-operator-install
@@ -48,14 +50,45 @@ policies:
         far.templates must list at least one entry. For secretsMode=copy, verify
         far.sharedSecretNamespace/sourceSecretName/sharedSecretName (or per-template overrides)
         and confirm the source Secret exists on the managed cluster with non-empty --username and
-        --password keys (a missing key is rejected before copy). For secretsMode=external,
-        this policy only asserts the FAR namespace; see policy-far-secrets-ready for the Secret gate.
+        --password keys (a missing key is rejected before copy). For secretsMode=external or eso,
+        this policy only asserts the FAR namespace; see policy-far-eso-secrets for ExternalSecret
+        emission and policy-far-secrets-ready for the Secret gate.
+  # secretsMode=eso: ExternalSecrets from config.far.secrets via components/eso-secret.
+  # No-op (FAR namespace only) when secretsMode is copy or external.
+  - name: policy-far-eso-secrets
+    dependencies:
+      - name: policy-far-operator-install
+    manifests:
+      - path: manifests/eso-secrets
+    customMessage:
+      noncompliant: >
+        {{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}.
+        For secretsMode=eso, set far.secrets (ExternalSecrets into openshift-workload-availability)
+        with storeRef pointing at an eso.hubBootstrap.additionalReadStores entry (for example
+        hub-bootstrap-bmc). Leave config.eso.secrets for shared / non-unique hops.
+  # Inform gate (secretsMode=eso): store Ready/Valid and each ExternalSecret SecretSynced.
+  # No-op (FAR namespace only) when secretsMode is copy or external.
+  - name: policy-far-eso-ready
+    remediationAction: inform
+    dependencies:
+      - name: policy-far-eso-secrets
+    manifests:
+      - path: test/eso-ready.yaml
+    customMessage:
+      noncompliant: >
+        {{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}.
+        For secretsMode=eso, policy-far-eso-ready looks up each far.secretStoreRef (and per-entry
+        storeRef) and each far.secrets ExternalSecret and fails with the live Ready condition
+        (status/reason/message). ClusterSecretStore/SecretStore must be Ready with reason Valid;
+        ExternalSecret must be Ready with reason SecretSynced. A present object alone is not enough.
   # Inform gate: target Secrets must exist in openshift-workload-availability with FAR keys.
-  # Blocks remediation templates until copy or external delivery has landed them.
+  # Blocks remediation templates until copy, eso, or external delivery has landed them.
   - name: policy-far-secrets-ready
     remediationAction: inform
     dependencies:
       - name: policy-far-secrets
+      - name: policy-far-eso-secrets
+      - name: policy-far-eso-ready
     manifests:
       - path: test/bmc-secret-ready.yaml
     customMessage:
@@ -63,9 +96,10 @@ policies:
         {{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}.
         Confirm far.sharedSecretName (and nodeSecretNames) exist in openshift-workload-availability
         with non-empty --username and --password keys. Missing or empty keys fail this inform gate.
-        For secretsMode=copy the enforce secrets policy writes them; for secretsMode=external,
-        External Secrets Operator or another out-of-band process must land Secrets with those FAR
-        keys there.
+        For secretsMode=copy the enforce secrets policy writes them; for secretsMode=eso
+        policy-far-eso-ready must show SecretSynced and the synced Secrets must have FAR keys; for
+        secretsMode=external, External Secrets Operator or another out-of-band process must land
+        Secrets with those FAR keys there.
   # Inform: surfaces active FenceAgentsRemediation objects (Node Health Check fencing a node).
   # Does not gate remediation templates.
   - name: policy-far-active-remediations

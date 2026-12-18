@@ -1,0 +1,16 @@
+---
+# Fake hub-side remote serving-CA bundle, delivered into a kubernetes store's caProvider ConfigMap
+# in the <ManagedClusterName> namespace by policy-eso-secret-stores (a store's
+# caSource -> hub fromConfigMap -> target ConfigMap).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eso-client-ca
+  namespace: eso-trust
+data:
+  ca-bundle.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIBpTCCAUugAwIBAgIUfakecert001000000000000010fakeclientcaFAKE0001
+    Mao0GCCqGSM49BAMCMA0xCzAJBgNVBAYTAlVTMB4XDTIwMDQxNjAwMDAwMFoXDDI1
+    fakeclientcadatafakeclientcadatafakeclientcadatafakeclientcadata00
+    -----END CERTIFICATE-----
