@@ -204,10 +204,11 @@ AutoShift generates two things from it:
   bridges from the bond cuts the node off the network.
 
 These rules apply to the merged configuration: an entry inherited from the clusterset or the global
-`config` counts as much as one in the cluster's own file. The Helm chart rejects a configuration that
-breaks any of them, has fewer than two ports, leaves a bond port out of `hosts.<name>.interfaces`, or
-uses `static` without a `gateway` or without addresses on every host. The nmstate policy also fails
-rather than build an interface or bridge that breaks the third rule.
+`config` counts as much as one in the cluster's own file. The Helm chart cannot see that merge, so
+it checks only the shape of each value a file sets. Before installing, confirm that the merged
+configuration has at least two ports, names every bond port in `hosts.<name>.interfaces`, routes
+nothing through `br-ex`, and, for `static`, sets a `gateway` and an address on every host. The
+nmstate policy fails rather than build an interface or bridge that breaks the third rule.
 
 The machine configs apply at installation only. To change `br-ex` afterwards, hand each host to the
 nmstate policy with `managed: true`, as [change br-ex after installation](#change-br-ex-after-installation)
@@ -265,9 +266,10 @@ hosts:
 
 Each entry becomes an OVS internal interface with its own MAC, plugged into `br-phy` as an access
 port on its VLAN, so balance-slb can carry it on a different link from `br-ex`. No entry carries the
-default route. The Helm chart rejects an `id` outside 1-4094, an `id` used twice or equal to `vlan`,
-a name OpenShift reserves or that `br-ex` already uses, an `mtu` larger than `brEx.portMtu` (or `brEx.mtu` when `portMtu` is unset), and a host without
-an address on every entry.
+default route. The Helm chart rejects an `id` outside 1-4094, an `id` used twice in one file, and a
+name OpenShift reserves or that `br-ex` already uses. On the merged configuration, keep each `id`
+different from `vlan`, each `mtu` no larger than `brEx.portMtu` (or `brEx.mtu` when `portMtu` is
+unset), and give every host an address on every entry.
 
 As with the rest of `brEx`, `hostVlans` takes effect at installation, and afterwards only on hosts
 with `managed: true`. To add a storage network to an installed cluster, see
@@ -1199,6 +1201,9 @@ AutoShift validates cluster-install configuration at Helm render time through `_
 - **operating system images**: `openshiftVersion`, `version`, `url` required for each `osImage` entry
 - **`rootDeviceHints`**: Only valid hint keys accepted
 - **Networking**: Interface types, modes, VLAN base references, static IP addresses validated
+- **`networking.brEx`**: the shape of each value a file sets, such as `mode`, VLAN IDs, MTU ranges
+  and `hostVlans` names. A cluster inherits global and clusterset config the chart cannot see, so the
+  chart never requires a `brEx` field or compares two of them
 
 Test your config locally before deploying:
 

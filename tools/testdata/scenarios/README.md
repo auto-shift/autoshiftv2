@@ -70,13 +70,14 @@ policies:
 | `basedOn` | A file in `autoshift/values/clusters/` whose name starts with `_example-cluster-install-`. The chart renders it between `_example.yaml` and `values.yaml`, and its cluster config replaces the merge of every cluster-install example. In `values.yaml`, name the same cluster and set only what differs |
 | `policies` | The only policy directories to resolve. A scenario that resolves a few policies runs in about a second, where one that resolves every policy takes several. `cluster-config-maps` always runs |
 | `expectError` | Text the top-level chart must refuse `values.yaml` with. The policies do not resolve, and `expected/` and `absent/` are not read. Use it for a value the chart validation must reject |
+| `expectPolicyError` | Text a policy must fail to resolve with. The chart must accept `values.yaml`, and `expected/` and `absent/` are not read. Use it for a check on the merged config, which the chart cannot see |
 
 A refused scenario is a `values.yaml` and a `scenario.yaml`:
 
 ```yaml
 # scenario.yaml
-basedOn: _example-cluster-install-baremetal-ovs-bond.yaml
-expectError: 'networking.ovsBridges.br-ex (from global config) uses br-ex, which networking.brEx owns'
+basedOn: _example-cluster-install-baremetal.yaml
+expectError: 'networking.brEx.replaces cannot name br-ex, which networking.brEx builds'
 ```
 
 Write `expectError` as the whole message after the values path, so a different refusal of the same

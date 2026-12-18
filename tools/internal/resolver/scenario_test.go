@@ -38,7 +38,8 @@ import (
 //	scenario.yaml    optional: basedOn, a clusters/_example-cluster-install-*.yaml the values layer
 //	                 on in place of every cluster-install example merged; policies, the only policy
 //	                 directories to resolve; expectError, text the top-level chart must refuse the
-//	                 values with, in which case nothing else runs.
+//	                 values with, in which case nothing else runs; expectPolicyError, text a policy
+//	                 must fail to resolve with, a runtime check the chart cannot make.
 //
 // The run mirrors deployment: the top-level chart renders global.yaml, _example.yaml and the
 // scenario together, so its validation templates run, then the scenario's labels and config are
@@ -97,8 +98,12 @@ func runScenario(t *testing.T, root, dir string, declared map[string]*labels.Dec
 		}
 		return
 	}
-	expected := loadExpected(t, dir)
-	absent := loadAbsent(t, dir)
+	var expected []expectedObject
+	var absent []expectedObject
+	if sc.ExpectPolicyError == "" {
+		expected = loadExpected(t, dir)
+		absent = loadAbsent(t, dir)
+	}
 	renderChart(t, filepath.Join(root, "autoshift"), chartValues...)
 
 	// 2. Labels and config: the example's, with the scenario's applied over them.
@@ -178,6 +183,25 @@ func runScenario(t *testing.T, root, dir string, declared map[string]*labels.Dec
 	}
 	t.Logf("resolved %d policy charts", len(results))
 
+	// A scenario that expects a policy to refuse its config passes when one does, and checks
+	// nothing else: the refusing policy renders no objects to compare.
+	if sc.ExpectPolicyError != "" {
+		var seen []string
+		for _, res := range results {
+			msgs := append(append([]string{}, res.ResolveWarns...), res.SpokeWarns...)
+			if res.Err != nil {
+				msgs = append(msgs, res.Err.Error())
+			}
+			for _, m := range msgs {
+				if strings.Contains(m, sc.ExpectPolicyError) {
+					return
+				}
+				seen = append(seen, res.Policy+": "+m)
+			}
+		}
+		t.Fatalf("no policy refused the values with %q; errors seen:\n%s", sc.ExpectPolicyError, strings.Join(seen, "\n"))
+	}
+
 	// 5. The same hard failures TestPipeline_EndToEnd reports.
 	var objs []renderedObject
 	var unresolved []string
@@ -256,6 +280,9 @@ type scenarioSpec struct {
 	Policies []string `yaml:"policies"`
 	// ExpectError is text the top-level chart must refuse values.yaml with. Nothing else runs.
 	ExpectError string `yaml:"expectError"`
+	// ExpectPolicyError is text a policy must fail to resolve with: a check on the merged config,
+	// which the chart cannot see. The chart must accept the values.
+	ExpectPolicyError string `yaml:"expectPolicyError"`
 }
 
 func loadScenarioSpec(t *testing.T, dir string) scenarioSpec {
@@ -271,7 +298,7 @@ func loadScenarioSpec(t *testing.T, dir string) scenarioSpec {
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
 	if err := dec.Decode(&sc); err != nil {
-		t.Fatalf("scenario.yaml: %v (supported: basedOn, policies, expectError)", err)
+		t.Fatalf("scenario.yaml: %v (supported: basedOn, policies, expectError, expectPolicyError)", err)
 	}
 	if sc.BasedOn != "" && (!strings.HasPrefix(sc.BasedOn, "_example-cluster-install-") || filepath.Base(sc.BasedOn) != sc.BasedOn) {
 		t.Fatalf("scenario.yaml basedOn %q: name a file in autoshift/values/clusters/ starting _example-cluster-install-", sc.BasedOn)

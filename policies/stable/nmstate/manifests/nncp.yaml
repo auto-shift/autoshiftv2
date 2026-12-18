@@ -76,6 +76,36 @@ object-templates-raw: |
     {{hub- if $conflicts hub}}
       {{hub- fail (printf "networking.brEx owns its bond ports, br-ex and br-phy; map VM localnets to br-phy with networking.ovnMappings instead, or list an interface being migrated away in networking.brEx.replaces. Conflicts: %s" (join "; " $conflicts)) hub}}
     {{hub- end hub}}
+    {{- /* A host this policy manages gets a br-ex NodeNetworkConfigurationPolicy built from the
+           merged config, so that config must be complete. Red Hat requires an MTU on every
+           interface of a br-ex policy. */}}
+    {{hub- if or $replaces $managedHosts hub}}
+      {{hub- $missing := list hub}}
+      {{hub- if not (index $brEx "mtu") hub}}
+        {{hub- $missing = append $missing "networking.brEx.mtu (Red Hat requires an MTU on every interface of the br-ex policy)" hub}}
+      {{hub- end hub}}
+      {{hub- if not (has (toString (index $brEx "mode" | default "")) (list "balance-slb" "active-backup")) hub}}
+        {{hub- $missing = append $missing "networking.brEx.mode (balance-slb or active-backup)" hub}}
+      {{hub- end hub}}
+      {{hub- if not (has (toString (index $brEx "ipv4" | default "")) (list "static" "dhcp")) hub}}
+        {{hub- $missing = append $missing "networking.brEx.ipv4 (static or dhcp)" hub}}
+      {{hub- end hub}}
+      {{hub- if and (eq (toString (index $brEx "ipv4" | default "")) "static") (not (index $brEx "gateway")) hub}}
+        {{hub- $missing = append $missing "networking.brEx.gateway (ipv4 is static)" hub}}
+      {{hub- end hub}}
+      {{hub- range $h, $_ := $managedHosts hub}}
+        {{hub- $hostBrEx := (dig "networking" "brEx" dict (index $hosts $h)) hub}}
+        {{hub- if lt (len (index $hostBrEx "ports" | default (index $brEx "ports") | default list)) 2 hub}}
+          {{hub- $missing = append $missing (printf "two or more networking.brEx.ports for host %s" $h) hub}}
+        {{hub- end hub}}
+        {{hub- if and (eq (toString (index $brEx "ipv4" | default "")) "static") (not (dig "ipv4" "addresses" list $hostBrEx)) hub}}
+          {{hub- $missing = append $missing (printf "hosts.%s.networking.brEx.ipv4.addresses (ipv4 is static)" $h) hub}}
+        {{hub- end hub}}
+      {{hub- end hub}}
+      {{hub- if $missing hub}}
+        {{hub- fail (printf "networking.brEx is incomplete for the hosts this policy manages: %s" (join "; " $missing)) hub}}
+      {{hub- end hub}}
+    {{hub- end hub}}
   {{hub- end hub}}
   {{- /* While migrating, the cluster-wide policies stop managing what br-ex replaces. Deleting a
          NodeNetworkConfigurationPolicy leaves the node's network as it is, so hosts not yet migrated

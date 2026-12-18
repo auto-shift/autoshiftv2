@@ -1,2 +1,4 @@
 basedOn: _example-cluster-install-baremetal-ovs-bond.yaml
-expectError: 'networking.brEx port enp1s0 is also used by networking.interfaces.mgmt (from clusterset managed)'
+policies:
+  - stable/nmstate
+expectPolicyError: 'networking.interfaces.mgmt uses enp1s0, owned by networking.brEx.ports'
