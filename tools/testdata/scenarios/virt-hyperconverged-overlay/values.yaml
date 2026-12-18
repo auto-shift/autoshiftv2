@@ -1,0 +1,19 @@
+# OpenShift Virtualization with config.virt.hyperconverged set over a HyperConverged that already
+# exists. Guards the spec AutoShift sends: its defaults for the keys config does not name, config
+# where it does, nothing carried over from the live object (a hand-set migration network and the
+# ignored deprecated feature gates are left out, so mustonlyhave removes them), and Changed Block
+# Tracking from the virt-cbt label on operator 4.22.
+hubClusterSets:
+  hub:
+    labels:
+      virt: 'true'
+      virt-cbt: 'true'
+    config:
+      virt:
+        hyperconverged:
+          enableCommonBootImageImport: false
+          defaultRuntimeClass: performance-rt
+          liveMigrationConfig:
+            parallelMigrationsPerCluster: 10
+          featureGates:
+            downwardMetrics: true
