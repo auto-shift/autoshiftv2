@@ -125,6 +125,54 @@ config:
   the CR is carried over. If `CertManager/cluster` cannot be read, the policy fails and leaves it
   untouched.
 
+## trust-manager and Bundles (opt-in)
+
+`autoshift.io/cert-manager-trust-manager: 'true'` creates the `TrustManager` resource named `cluster`,
+and the cert-manager Operator runs the trust-manager operand in the `cert-manager` namespace.
+trust-manager is a Technology Preview feature of the cert-manager Operator for Red Hat OpenShift.
+
+| Policy | What it does |
+|---|---|
+| `policy-cert-manager-trust-manager` | Creates the `TrustManager`, with `config.certManager.trustManager.config` merged into its `spec.trustManagerConfig` |
+| `policy-cert-manager-trust-manager-ready` | Inform only. Reports the `TrustManager` as `Ready` |
+| `policy-cert-manager-bundles` | Creates one `Bundle` per entry in `config.certManager.trustManager.bundles` |
+
+Each `Bundle` combines CA sources, read from the `cert-manager` namespace, and writes them to a
+ConfigMap or Secret in every namespace its target selects:
+
+```yaml
+config:
+  certManager:
+    trustManager:
+      config:
+        filterExpiredCertificates: Enabled
+      bundles:
+        - name: ca-bundle
+          spec:
+            sources:
+              - secret:
+                  name: autoshift-ca
+                  key: ca.crt
+            target:
+              configMap:
+                key: bundle.pem
+              namespaceSelector:
+                matchLabels:
+                  autoshift.io/ca-bundle: 'true'
+```
+
+`spec` is the `Bundle` spec as trust-manager defines it. The Bundles wait for the `TrustManager` to
+report `Ready` and its `trust-manager` Deployment to be available, because the `Bundle` resource type
+and its admission webhook exist only after the operand runs.
+
+The webhook serving certificate gets an ECDSA P-384 key signed with `ECDSAWithSHA384`. The
+Operator's default is Ed25519, which FIPS mode does not allow, so without this the webhook fails its
+TLS handshake on a FIPS cluster and trust-manager never becomes ready. The `TrustManager` requires the
+key and signature algorithms to match, so to use another key, set `privateKeyAlgorithm`,
+`privateKeySize` and `certificateSignatureAlgorithm` together under
+`config.certManager.trustManager.config.webhookTLS.certManager`. With the label on
+and no Bundle configured, `policy-cert-manager-bundles` fails rather than report Compliant.
+
 ## Status
 ✅ **Operator Installation**: Ready to deploy  
 🔧 **Configuration**: Requires operator-specific setup (see below)

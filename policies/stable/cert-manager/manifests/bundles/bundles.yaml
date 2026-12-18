@@ -1,0 +1,21 @@
+# Bundles from config.certManager.trustManager.bundles: each entry's spec (sources and target) is the
+# Bundle spec. trust-manager reads Bundle sources from its trust namespace, cert-manager, and writes the
+# target ConfigMap or Secret into every namespace the target selects.
+#
+# Fails while no Bundle is configured, rather than rendering nothing and reporting Compliant.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $bundles := (dig "certManager" "trustManager" "bundles" (list) $cfg) hub}}
+  {{hub- if empty $bundles hub}}
+  {{hub- fail "cert-manager-trust-manager is 'true' but config.certManager.trustManager.bundles is empty: declare at least one Bundle" hub}}
+  {{hub- end hub}}
+  {{hub- range $b := $bundles hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: trust.cert-manager.io/v1alpha1
+      kind: Bundle
+      metadata:
+        name: {{hub index $b "name" hub}}
+      spec:
+        {{hub index $b "spec" | toYaml | autoindent hub}}
+  {{hub- end hub}}

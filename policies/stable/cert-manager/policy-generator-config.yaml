@@ -114,3 +114,26 @@ policies:
       - name: policy-cert-manager-ingress-cert
     manifests:
       - path: test/ingress-cert-ready.yaml
+  # Opt-in trust-manager (TrustManager resource) and the Bundles in config.certManager.trustManager.
+  - name: policy-cert-manager-trust-manager
+    placement:
+      placementPath: placement-cert-manager-trust-manager.yaml
+    dependencies:
+      - name: policy-cert-manager-operator-install
+    manifests:
+      - path: manifests/trust-manager
+  - name: policy-cert-manager-trust-manager-ready
+    remediationAction: inform
+    placement:
+      placementPath: placement-cert-manager-trust-manager.yaml
+    dependencies:
+      - name: policy-cert-manager-trust-manager
+    manifests:
+      - path: test/trust-manager-ready.yaml
+  - name: policy-cert-manager-bundles
+    placement:
+      placementPath: placement-cert-manager-trust-manager.yaml
+    dependencies:
+      - name: policy-cert-manager-trust-manager-ready
+    manifests:
+      - path: manifests/bundles

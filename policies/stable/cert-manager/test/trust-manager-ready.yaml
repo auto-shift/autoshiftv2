@@ -1,0 +1,26 @@
+# Readiness gate: the TrustManager reports Ready and its trust-manager Deployment is Available, so the
+# operand and its Bundle admission webhook serve before policy-cert-manager-bundles applies. The
+# Deployment is checked as well because the TrustManager reports Ready while the operand pod is still
+# failing its readiness probe. Its policy entry is remediationAction: inform.
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: operator.openshift.io/v1alpha1
+      kind: TrustManager
+      metadata:
+        name: cluster
+      status:
+        conditions:
+          - type: Ready
+            status: 'True'
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: trust-manager
+        namespace: cert-manager
+      status:
+        conditions:
+          - type: Available
+            status: 'True'
