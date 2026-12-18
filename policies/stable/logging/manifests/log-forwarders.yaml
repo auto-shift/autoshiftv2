@@ -2,18 +2,78 @@
 # list is set.
 #
 # spec is passed through verbatim rather than modelled field by field, so inputs, filters, retention
-# and any output type a later release adds work with no change here. AutoShift adds only the
-# scaffolding a forwarder cannot run without: the collector ServiceAccount and the ClusterRoleBindings
-# that let it read the log sources named in collectorRoles.
+# and any output type a later release adds work with no change here. AutoShift adds the scaffolding a
+# forwarder cannot run without, and fills only what an entry leaves out:
+#   - the collector ServiceAccount, <name>-collector unless spec.serviceAccount.name is set
+#   - no spec.pipelines: one pipeline, <name>-pipeline, from the entry's inputRefs (default
+#     application, infrastructure and audit) to every output. An entry with neither fails.
+#   - no collectorRoles: a ClusterRoleBinding to collect-<type>-logs for each input type the
+#     pipelines read, or collect-audit-logs when they read none of the three
+#   - a lokiStack output without tls: the service CA from the openshift-service-ca.crt ConfigMap,
+#     and a binding to logging-collector-logs-writer, which writing to a LokiStack requires
 #
 # Separate from the `logging` ClusterLogForwarder the loki policy owns, which is bound to a LokiStack.
 # These need only this operator, so a cluster forwarding to an external collector need not run Loki.
+#
+# The rendered-config ConfigMap is read with fromConfigMap, so a missing one fails the policy rather
+# than render nothing; an unset forwarder list still renders nothing.
+#
+# The spec is assembled with dict and set rather than mergeOverwrite, which hub templates on Red Hat
+# Advanced Cluster Management 2.15 and earlier do not have.
 object-templates-raw: |
-  {{hub- $cm := ((lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict) hub}}
-  {{hub- $cfg := ((dig "data" "config" "" $cm) | fromYaml | default dict) hub}}
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- range $fwd := (dig "logging" "forwarders" (list) $cfg) hub}}
   {{hub- $ns := (dig "namespace" "openshift-logging" $fwd) hub}}
   {{hub- $sa := (dig "spec" "serviceAccount" "name" (printf "%s-collector" $fwd.name) $fwd) hub}}
+  {{hub- $spec := dict "managementState" "Managed" "serviceAccount" (dict "name" $sa) hub}}
+  {{hub- range $key, $value := (dig "spec" (dict) $fwd) hub}}
+  {{hub- $_ := set $spec $key $value hub}}
+  {{hub- end hub}}
+  {{hub- $_ := set $spec "serviceAccount" (dict "name" $sa) hub}}
+  {{hub- if not (dig "pipelines" (list) $spec) hub}}
+  {{hub- $outputNames := list hub}}
+  {{hub- range $o := (dig "outputs" (list) $spec) hub}}
+  {{hub- $outputNames = append $outputNames $o.name hub}}
+  {{hub- end hub}}
+  {{hub- if not $outputNames hub}}
+  {{hub- fail (printf "logging: config.logging.forwarders %s sets no spec.pipelines and no spec.outputs, so no pipeline can be built" $fwd.name) hub}}
+  {{hub- end hub}}
+  {{hub- $inputRefs := (dig "inputRefs" (list "application" "infrastructure" "audit") $fwd) hub}}
+  {{hub- $_ := set $spec "pipelines" (list (dict "name" (printf "%s-pipeline" $fwd.name) "inputRefs" $inputRefs "outputRefs" $outputNames)) hub}}
+  {{hub- end hub}}
+  {{hub- $hasLoki := false hub}}
+  {{hub- range $o := (dig "outputs" (list) $spec) hub}}
+  {{hub- if eq (dig "type" "" $o) "lokiStack" hub}}
+  {{hub- $hasLoki = true hub}}
+  {{hub- if not (hasKey $o "tls") hub}}
+  {{hub- $_ := set $o "tls" (dict "ca" (dict "configMapName" "openshift-service-ca.crt" "key" "service-ca.crt")) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $roles := (dig "collectorRoles" (list) $fwd) hub}}
+  {{hub- if not (hasKey $fwd "collectorRoles") hub}}
+  {{hub- $inputTypes := dict "application" "application" "infrastructure" "infrastructure" "audit" "audit" hub}}
+  {{hub- range $in := (dig "inputs" (list) $spec) hub}}
+  {{hub- $_ := set $inputTypes $in.name (dig "type" "" $in) hub}}
+  {{hub- end hub}}
+  {{hub- range $p := (dig "pipelines" (list) $spec) hub}}
+  {{hub- range $ref := (dig "inputRefs" (list) $p) hub}}
+  {{hub- $type := (index $inputTypes $ref | default "") hub}}
+  {{hub- if has $type (list "application" "infrastructure" "audit") hub}}
+  {{hub- $role := (printf "collect-%s-logs" $type) hub}}
+  {{hub- if not (has $role $roles) hub}}
+  {{hub- $roles = append $roles $role hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if not $roles hub}}
+  {{hub- $roles = list "collect-audit-logs" hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if and $hasLoki (not (has "logging-collector-logs-writer" $roles)) hub}}
+  {{hub- $roles = append $roles "logging-collector-logs-writer" hub}}
+  {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -21,7 +81,7 @@ object-templates-raw: |
       metadata:
         name: {{hub $sa hub}}
         namespace: {{hub $ns hub}}
-  {{hub- range $role := (dig "collectorRoles" (list "collect-audit-logs") $fwd) hub}}
+  {{hub- range $role := $roles hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
@@ -45,6 +105,5 @@ object-templates-raw: |
         name: {{hub $fwd.name hub}}
         namespace: {{hub $ns hub}}
       spec:
-        {{hub- $spec := mergeOverwrite (dict "managementState" "Managed" "serviceAccount" (dict "name" $sa)) (dig "spec" dict $fwd) hub}}
         {{hub $spec | toYaml | autoindent hub}}
   {{hub- end hub}}
