@@ -57,6 +57,7 @@ spec:
             {{ "{{-" }} if not (empty $managedClusterLookupResult) {{ "}}" }}
               {{ "{{-" }} $allClusterLabels := (dict) {{ "}}" }}
               {{ "{{-" }} $allClusterSetLabels := (dict) {{ "}}" }}
+              {{ "{{-" }} $allDefaultLabels := (dict) {{ "}}" }}
               {{ "{{-" }} $managedClusters := (index $managedClusterLookupResult "items") | default list {{ "}}" }}
               {{ "{{-" }} $lastIndex := (sub (len $managedClusters) 1) {{ "}}" }}
               {{ "{{-" }} if (ne $lastIndex -1) {{ "}}" }}
@@ -80,6 +81,8 @@ spec:
                     {{ "{{-" }} $clusterLabels := ((($cm).data).labels | default "{}" | fromJson) {{ "}}" }}
                     {{ "{{-" }} $wrapper := (dict $clusterNs (dict $clusterName (dict "labels" $clusterLabels))) {{ "}}" }}
                     {{ "{{-" }} $allClusterLabels = merge $wrapper $allClusterLabels {{ "}}" }}
+                  {{ "{{-" }} else if (hasSuffix "default-labels" $cm.metadata.name) {{ "}}" }}
+                    {{ "{{-" }} $_ := set $allDefaultLabels $cm.metadata.namespace ((($cm).data).labels | default "{}" | fromJson) {{ "}}" }}
                   {{ "{{-" }} end {{ "}}" }}
                 {{ "{{-" }} end {{ "}}" }}
                 {{ "{{-" }} range $index, $cluster := $managedClusters {{ "}}" }}
@@ -101,7 +104,8 @@ spec:
                     {{ "{{-" }} if ne $clusterTenancyNamespace "" {{ "}}" }}
                       {{ "{{-" }} $clusterLabels = (dig $clusterTenancyNamespace $clusterName "labels" (dict) $allClusterLabels) {{ "}}" }}
                       {{ "{{-" }} $clusterSetLabels = (index $allClusterSetLabels $clusterSetName "labels" | default dict) {{ "}}" }}
-                      {{ "{{-" }} $tempLabels := merge (dict) $clusterLabels $clusterSetLabels $existingLabelsNoAutoshift {{ "}}" }}
+                      {{ "{{-" }} $defaultLabels := (index $allDefaultLabels $clusterTenancyNamespace | default dict) {{ "}}" }}
+                      {{ "{{-" }} $tempLabels := merge (dict) $clusterLabels $clusterSetLabels $defaultLabels $existingLabelsNoAutoshift {{ "}}" }}
                       {{ "{{-" }} $_ := set $renderedLabels "autoshift.io/owning-namespace" $clusterTenancyNamespace {{ "}}" }}
                       {{ "{{-" }} $_ := set $renderedLabels "autoshift.io/owning-deployment" (replace "policies-" "" $clusterTenancyNamespace) {{ "}}" }}
                       {{ "{{-" }} range $label, $value := $tempLabels {{ "}}" }}
