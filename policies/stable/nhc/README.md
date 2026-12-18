@@ -22,11 +22,12 @@ further CRs as new `policies[]` entries in `policy-generator-config.yaml` pointi
 
 ## Test Locally
 ```bash
-# Render the policy exactly as the CMP/CI does (needs: make install-policy-generator)
-KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
-  --enable-alpha-plugins --enable-helm --load-restrictor LoadRestrictionsNone \
-  policies/stable/nhc
+# Render the policy locally (needs: make install-policy-generator)
+scripts/pg-render.sh policies/stable/nhc
+```
+**Render issues**: run the render command above; hub templates use bare `{{hub … hub}}`
 
+```
 # Full validation (helm render + hub/spoke template resolution + label contract)
 cd tools && go test -tags integration -count=1 ./internal/resolver/...
 ```
@@ -174,9 +175,9 @@ ConfigurationPolicy wrapper; PolicyGenerator generates it.
    oc get crds | grep nhc
    oc explain <CustomResourceName>
    ```
-2. For a **static** CR, drop a bare manifest into `manifests/`:
+2. For a **static** CR, drop a bare manifest into `manifests/<policy-dir>/`:
    ```yaml
-   # manifests/nhc-config.yaml
+   # manifests/<policy-dir>/nhc-config.yaml
    apiVersion: <operator apiVersion>
    kind: <CustomResource>
    metadata:
