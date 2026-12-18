@@ -80,6 +80,8 @@ spec:
           evaluationInterval:
             compliant: {{ ((($.Values.autoshift).evaluationInterval).compliant) | default "10m" }}
             noncompliant: {{ ((($.Values.autoshift).evaluationInterval).noncompliant) | default "30s" }}
+          customMessage:
+            noncompliant: '{{ "{{" }} regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim {{ "}}" }}'
           object-templates-raw: |
             {{ "{{hub" }} $gitopsNamespace := index .ManagedClusterLabels "autoshift.io/gitops-namespace" | default "{{ .Values.gitopsNamespace | default .Values.gitops.argoNamespace }}" {{ "hub}}" }}
             {{/* Infra ArgoCD tuning (resources, autoscale, processors, rbac) comes from this cluster's
@@ -187,7 +189,10 @@ spec:
                  it is still a release-2.15 build. Its embedded kustomize probes Helm with
                  `helm version -c --short`, and Helm 4 (Red Hat OpenShift GitOps 1.22) removed that
                  shorthand, so every nested Helm render fails. No value fallback: the lookup is the source
-                 of truth, and an empty image fails the ArgoCD CR loudly. */}}
+                 of truth. An empty image is not loud on its own: the ArgoCD CR accepts it, then the
+                 operator cannot create the repo-server Deployment and Argo CD stops, while this policy
+                 would report Compliant. The fail below the env block stops the template instead, which
+                 leaves the running ArgoCD untouched and reports why. */}}
             {{ "{{" }} $acmCliDep := (lookup "apps/v1" "Deployment" "open-cluster-management" "acm-cli-downloads") {{ "}}" }}
             {{ "{{" }} $pgImage := "" {{ "}}" }}
             {{ "{{" }} if $acmCliDep {{ "}}" }}{{ "{{" }} $pgImage = (index $acmCliDep.spec.template.spec.containers 0).image {{ "}}" }}{{ "{{" }} end {{ "}}" }}
@@ -324,6 +329,9 @@ spec:
                         value: "true"
                       - name: KUSTOMIZE_PLUGIN_HOME
                         value: /etc/kustomize/plugin
+                    {{ "{{-" }} if not $pgImage {{ "}}" }}
+                    {{ "{{" }} fail "gitops: Deployment acm-cli-downloads was not found in open-cluster-management and gitops.policyGenerator.acmCliImage is not set, so the repo-server has no PolicyGenerator image. The ArgoCD instance was left as it is. Check that the MultiClusterHub console component is enabled, or set acmCliImage." {{ "}}" }}
+                    {{ "{{-" }} end {{ "}}" }}
                     initContainers:
                       # Stages the PolicyGenerator binary out of the ACM CLI downloads image.
                       - name: policy-generator-install
