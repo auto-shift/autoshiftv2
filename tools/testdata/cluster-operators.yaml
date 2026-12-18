@@ -18,6 +18,17 @@ spec:
   displayName: Stub
   version: "0.0.1"
 ---
+# CloudNativePG below the hold in versions.yaml. The database backup policies read its version and
+# fail from 1.32, which removes the in-tree Barman Cloud backup they configure.
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: cloudnative-pg.v1.31.0
+  namespace: openshift-operators
+spec:
+  displayName: CloudNativePG
+  version: "1.31.0"
+---
 # Stub StorageClass — registers the type and provides one entry for
 # storage policies that iterate storageclasses.items.
 apiVersion: storage.k8s.io/v1

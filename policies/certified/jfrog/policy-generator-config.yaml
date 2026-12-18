@@ -77,6 +77,8 @@ policies:
       - name: policy-storage-cluster-test
     manifests:
       - path: manifests/cnpg-artifactory-backup
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
     placement:
       placementPath: placement-jfrog-backup.yaml
   # 6) Artifactory instance (SCC + secrets + OpenshiftArtifactoryHa + Route) plus readiness gate.

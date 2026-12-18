@@ -3606,6 +3606,8 @@ hubClusterSets:
       cloudnative-pg: 'false'
       cloudnative-pg-subscription-name: cloudnative-pg
       cloudnative-pg-channel: stable-v1
+      # Keep this pin below 1.32 while the database backups use in-tree Barman Cloud: 1.32 removes it.
+      # Unpinned, OLM follows stable-v1 past it. See holds in versions.yaml.
       cloudnative-pg-version: 'cloudnative-pg.v1.31.0'
       cloudnative-pg-source: certified-operators
       cloudnative-pg-source-namespace: openshift-marketplace
