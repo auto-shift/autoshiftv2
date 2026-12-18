@@ -4,7 +4,8 @@
 # resources. Several operator controllers act on those resources with cluster-wide rights.
 #
 # Needs an OpenShift release whose OLMConfig CRD has spec.features.roleAggregation. On an older
-# release the API server prunes the field and this policy stays NonCompliant: upgrade the cluster.
+# release the policy stays NonCompliant with unknown field "spec.features.roleAggregation" and
+# changes nothing: upgrade the cluster.
 #
 # OLMConfig is a cluster singleton named cluster. musthave sets only this field.
 apiVersion: operators.coreos.com/v1

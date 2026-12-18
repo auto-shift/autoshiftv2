@@ -34,6 +34,7 @@ Users who relied on them lose access to those operator APIs in their namespaces.
 label, review the `RoleBinding` and `ClusterRoleBinding` objects that reference `admin`, `edit` or `view`, and
 grant any access users still need with explicit Roles.
 
-The field exists only on OpenShift releases that carry the fix. On an earlier release the API
-server drops it and `policy-olm-role-aggregation` stays `NonCompliant` until you upgrade the cluster.
+The field exists only on OpenShift releases that carry the fix. On an earlier release
+`policy-olm-role-aggregation` stays `NonCompliant` with `unknown field
+"spec.features.roleAggregation"` and changes nothing until you upgrade the cluster.
 Turning off aggregation does not revoke access granted some other way, nor undo earlier misuse.
