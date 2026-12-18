@@ -1,0 +1,17 @@
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: bond0-with-br-data
+spec:
+  desiredState:
+    interfaces:
+      - name: br-data
+        type: ovs-bridge
+        description: A dedicated OVS bridge with bond0 as a port
+        state: up
+        bridge:
+          allow-extra-patch-ports: true
+          options:
+            stp: false
+          port:
+            - name: bond0

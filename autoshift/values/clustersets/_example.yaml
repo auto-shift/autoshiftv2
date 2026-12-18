@@ -2323,17 +2323,25 @@ hubClusterSets:
         #   name               default vlan-<id>; the ClusterUserDefinedNetwork and attachment name
         #   selectorKey        default vlan-<id>, or name without id; a Namespace with this label joins
         #   mtu                optional, 576-65536; on cudn or per entry
+        #   env                optional string. Required on a tagged VLAN when virt-br-data is present
+        #   subnet             optional string. With env, the default bridge-mapping name. Or set mappingName
+        #   bridge             optional, default br-data; on cudn or per entry. The OVN bridge mapping
+        #   mappingName        optional NodeNetworkConfigurationPolicy name. Overrides the default
         # The network spec cannot change after creation; see the openshift-virtualization README.
         cudn:
           physicalNetworkName: physnet1
           mtu: 1500
           vlans:
             - id: 100
+              env: 'lab'
+              subnet: '10.1.100.0/24'
             - id: 200
               name: storage-200
               selectorKey: 'example.com/storage-net'
               physicalNetworkName: physnet1
               mtu: 9000
+              env: 'lab'
+              subnet: '10.1.200.0/24'
         dns:
           servers:
             - '10.0.0.1'
@@ -3549,6 +3557,18 @@ hubClusterSets:
       virt-source: redhat-operators
       virt-source-namespace: openshift-marketplace
       virt-networks: 'false'                 # Localnet ClusterUserDefinedNetworks from config.networking.cudn (needs virt)
+      # Legacy br-data bridge on bond0 (policy-virtualization-br-data). Needs virt: 'true' and
+      # nmstate: 'true'. present also places one OVN bridge mapping per tagged VLAN.
+      #   present — keep the bridge. Refused when networking.brEx is set (balance-slb and
+      #             active-backup already own the bond under br-phy). A cluster that
+      #             still runs virtual machines on this bridge sets present. Copying absent
+      #             into a clusterset that still needs the bridge deletes it.
+      #   absent  — remove the bridge and keep bond0-with-br-data. The profile value, so the
+      #             suite renders the removal. A copied profile does not recreate br-data.
+      #   remove  — delete bond0-with-br-data after absent has applied. Refuses while the
+      #             bridge is still desired.
+      #   false   — do not place the policy. The bridge stays as it is.
+      virt-br-data: 'absent'
 
       # =======================================================================
       # Migration Toolkit for Virtualization

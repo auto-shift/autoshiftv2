@@ -44,6 +44,48 @@ policies:
       - path: test/networks-ready.yaml
     placement:
       placementPath: placement-virt-networks.yaml
+  # One OVN bridge-mapping NodeNetworkConfigurationPolicy per tagged VLAN. Placed only while
+  # virt-br-data is present, so the mappings exist on the legacy br-data bridge and stop when
+  # that bridge is being removed. Waits on nmstate, because an NNCP before the webhook is rejected.
+  - name: policy-virtualization-bridge-map
+    dependencies:
+      - name: policy-nmstate
+      - name: policy-nmstate-test
+    manifests:
+      - path: manifests/bridge-mappings.yaml
+    placement:
+      placementPath: placement-virt-bridge-map.yaml
+  - name: policy-virtualization-bridge-map-ready
+    remediationAction: inform
+    dependencies:
+      - name: policy-virtualization-bridge-map
+    manifests:
+      - path: test/bridge-mappings-ready.yaml
+    placement:
+      placementPath: placement-virt-bridge-map.yaml
+  # Legacy bond0 br-data bridge. present keeps the NodeNetworkConfigurationPolicy production
+  # already has. absent sets br-data to state absent, which removes the bridge; the object stays.
+  # remove deletes that object after absent has applied. Deleting it sooner leaves the bridge.
+  # Not placed unless virt-br-data is one of those values, so a balance-slb cluster does not
+  # receive it. Waits on nmstate, because an NNCP before the webhook is available is rejected.
+  - name: policy-virtualization-br-data
+    dependencies:
+      - name: policy-nmstate
+      - name: policy-nmstate-test
+    manifests:
+      - path: manifests/br-data.yaml
+    placement:
+      placementPath: placement-virt-br-data.yaml
+  # inform: present and absent wait until the NNCP has applied. remove waits until the object
+  # is gone. A separate policy, because a root remediationAction overrides its children.
+  - name: policy-virtualization-br-data-ready
+    remediationAction: inform
+    dependencies:
+      - name: policy-virtualization-br-data
+    manifests:
+      - path: test/br-data-ready.yaml
+    placement:
+      placementPath: placement-virt-br-data.yaml
   # 1) Operator install: raw Namespace (PG wraps -> ConfigurationPolicy) + first-class OperatorPolicy.
   #    2 manifests -> a directory (wildcard).
   - name: policy-virt-operator-install

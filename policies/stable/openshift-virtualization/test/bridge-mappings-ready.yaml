@@ -1,0 +1,38 @@
+# inform-only: each tagged VLAN's bridge-mapping NodeNetworkConfigurationPolicy exists.
+# A separate policy, because a root remediationAction overrides its children.
+# The name defaults match manifests/bridge-mappings.yaml.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $cudn := (dig "networking" "cudn" (dict) $cfg) hub}}
+  {{hub- $vlans := (index $cudn "vlans" | default list) hub}}
+  {{hub- if not $vlans hub}}
+  {{hub- fail "virt-br-data: config.networking.cudn.vlans is missing or empty in the rendered-config ConfigMap" hub}}
+  {{hub- end hub}}
+  {{hub- $tagged := 0 hub}}
+  {{hub- range $v := $vlans hub}}
+  {{hub- $id := (index $v "id" | default 0 | toString | atoi) hub}}
+  {{hub- if gt $id 0 hub}}
+  {{hub- $tagged = add $tagged 1 hub}}
+  {{hub- $env := (index $v "env" | default "") hub}}
+  {{hub- if not $env hub}}
+  {{hub- fail (printf "virt-br-data: config.networking.cudn.vlans: vlan %v needs env" $id) hub}}
+  {{hub- end hub}}
+  {{hub- $subnet := (index $v "subnet" | default "") hub}}
+  {{hub- $mappingName := (index $v "mappingName" | default "") hub}}
+  {{hub- if and (not $mappingName) (not $subnet) hub}}
+  {{hub- fail (printf "virt-br-data: config.networking.cudn.vlans: vlan %v needs subnet or mappingName" $id) hub}}
+  {{hub- end hub}}
+  {{hub- if not $mappingName hub}}
+  {{hub- $mappingName = (printf "%s-%v-vm-general-%s" $env $id ($subnet | replace "/" "-")) hub}}
+  {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: nmstate.io/v1
+      kind: NodeNetworkConfigurationPolicy
+      metadata:
+        name: {{hub $mappingName | toJson hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if not $tagged hub}}
+  {{hub- fail "virt-br-data: config.networking.cudn.vlans has no tagged entry" hub}}
+  {{hub- end hub}}
