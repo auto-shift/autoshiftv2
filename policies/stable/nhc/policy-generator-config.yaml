@@ -37,6 +37,14 @@ policies:
   - name: policy-nhc-operator-install
     manifests:
       - path: manifests/operator-install
+  - name: policy-nhc-console-plugin
+    manifests:
+      - path: manifests/console-plugin
+        complianceType: musthave
+    remediationAction: enforce
+    severity: low
+    dependencies:
+      - name: policy-nhc-operator-install
   - name: policy-nhc-remediation-template-check
     remediationAction: inform
     manifests:
