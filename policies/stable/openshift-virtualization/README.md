@@ -93,12 +93,12 @@ bridge.
 IP address management is always `Disabled`, because OpenShift Virtualization does not support it
 on localnet networks for virtual machines. Addresses come from the physical network or the guest.
 
-The values are validated when the `autoshift` chart renders, by
-`autoshift/templates/_validate-virt-networks.tpl`. `virt-networks: 'true'` with no `vlans` fails
-there, and a placed policy with no `vlans` reports `NonCompliant` rather than `Compliant`. A
-`clusters` entry without `config.clusterSet` is the exception: its clusterset is known only at
-runtime, so the chart cannot check its merged `vlans` or `physicalNetworkName`, and a missing value
-shows up as a `NonCompliant` policy instead of a chart error.
+When the `autoshift` chart renders, `autoshift/templates/_validate-virt-networks.tpl` checks the
+shape of each `cudn` block where it is set: field names, types, VLAN ID and MTU ranges, and names.
+A cluster inherits clusterset and global config that the chart cannot see, so the merged values are
+checked by the policy on the managed cluster's rendered config: with no `vlans`, or an entry with no
+`physicalNetworkName` on the entry or on `cudn`, the policy reports `NonCompliant` and applies
+nothing.
 
 ### Join a network
 
