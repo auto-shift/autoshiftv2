@@ -5,8 +5,7 @@ Shape only: each layer that sets cudn (the global config, each clusterset, each 
 for what it sets. A cluster inherits clusterset and global config the chart cannot see, since which
 clusterset a cluster lands in is not always in git, so whether the merged config has VLANs and a
 physicalNetworkName for every entry is checked by the policy at runtime, on the rendered config.
-name, selectorKey, physicalNetworkName, env, subnet, bridge and mappingName must be strings when
-set. env, subnet, bridge and mappingName are optional. id and mtu are decimal integers without
+name, selectorKey and physicalNetworkName must be strings, and id and mtu decimal integers without
 leading zeros. The policy reads both as base 10 with atoi, so the check keeps the written value and
 the rendered one the same.
 
@@ -25,8 +24,8 @@ The limits follow the ClusterUserDefinedNetwork API: physicalNetworkName 1-253 c
 {{- $dns1123Label := "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }}
 {{- $dnsSubdomain := "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" }}
 {{- $labelName := "^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$" }}
-{{- $cudnKeys := list "physicalNetworkName" "mtu" "vlans" "bridge" }}
-{{- $vlanKeys := list "id" "name" "selectorKey" "physicalNetworkName" "mtu" "env" "subnet" "bridge" "mappingName" }}
+{{- $cudnKeys := list "physicalNetworkName" "mtu" "vlans" }}
+{{- $vlanKeys := list "id" "name" "selectorKey" "physicalNetworkName" "mtu" }}
 
 {{- range $t := $targets }}
   {{- $cudn := dig "networking" "cudn" nil $t.config }}
@@ -78,7 +77,7 @@ The limits follow the ClusterUserDefinedNetwork API: physicalNetworkName 1-253 c
         {{- $errors = append $errors (printf "%s.%s is not a recognized field (valid: %s)" $at $key (join ", " $vlanKeys)) }}
       {{- end }}
     {{- end }}
-    {{- range $key := list "name" "selectorKey" "physicalNetworkName" "env" "subnet" "bridge" "mappingName" }}
+    {{- range $key := list "name" "selectorKey" "physicalNetworkName" }}
       {{- if and (hasKey $v $key) (not (kindIs "string" (index $v $key))) }}
         {{- $errors = append $errors (printf "%s.%s must be a string; quote it" $at $key) }}
       {{- end }}
