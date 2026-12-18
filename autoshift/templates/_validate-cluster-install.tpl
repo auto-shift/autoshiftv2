@@ -709,6 +709,21 @@ Collects all errors and reports them together.
           {{- $errors = append $errors (printf "%s interface %s: %s is not a recognized field (valid: %s)" $path $ifaceId $key (join ", " $validInterfaceKeys)) }}
         {{- end }}
       {{- end }}
+      {{- if hasKey $iface "options" }}
+        {{- if not (has (toString ($iface.type | default "")) (list "bond" "linux-bridge")) }}
+          {{- $errors = append $errors (printf "%s interface %s: options applies only to bond and linux-bridge interfaces (type: %s)" $path $ifaceId (toString ($iface.type | default ""))) }}
+        {{- else if not (kindIs "map" $iface.options) }}
+          {{- $errors = append $errors (printf "%s interface %s: options must be a map of option names to values" $path $ifaceId) }}
+        {{- else }}
+          {{- range $optKey, $optVal := $iface.options }}
+            {{- if kindIs "invalid" $optVal }}
+              {{- $errors = append $errors (printf "%s interface %s: options.%s must not be empty" $path $ifaceId $optKey) }}
+            {{- else if or (kindIs "map" $optVal) (kindIs "slice" $optVal) }}
+              {{- $errors = append $errors (printf "%s interface %s: options.%s must be a single value" $path $ifaceId $optKey) }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
     {{- end }}
 
     {{/* Validate route keys */}}
