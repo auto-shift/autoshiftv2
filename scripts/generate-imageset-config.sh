@@ -1419,6 +1419,7 @@ operator_entry_channels() {
 extract_operators() {
     local values_file="$1"
     local operators=()
+    local seen_labels="|"
 
     # Parse YAML to find enabled operators
     # Look for patterns like: operator-name: 'true' followed by operator-name-channel, operator-name-source
@@ -1436,8 +1437,14 @@ extract_operators() {
             fi
         elif echo "$line" | grep -qE "^[[:space:]]*[a-z0-9-]+:[[:space:]]*['\"]?true['\"]?"; then
             label_name=$(echo "$line" | sed -E 's/^[[:space:]]*([a-z0-9-]+):[[:space:]]*['\''"]?true['\''"]?.*/\1/')
+        elif echo "$line" | grep -qE "^[[:space:]]*[a-z0-9-]+-channel:"; then
+            # A channel override in an entry that inherits the enable flag, such as a cluster file
+            # changing only quay-channel.
+            label_name=$(echo "$line" | sed -E 's/^[[:space:]]*([a-z0-9-]+)-channel:.*/\1/')
         fi
+        [[ "$seen_labels" == *"|$label_name|"* ]] && continue
         if [[ -n "$label_name" ]]; then
+            seen_labels+="$label_name|"
 
             # Get operator subscription name - returns empty for non-operators
             # This is the ONLY filter needed: if no subscription-name mapping exists, it's not an operator
@@ -1451,19 +1458,30 @@ extract_operators() {
             # entry. A file whose entries use different channels of one operator mirrors them all.
             local entries entry_on channel source source_namespace found=""
             entries=$(operator_entry_channels "$values_file" "$label_name") || entries=""
+            local inherits enabled_here=""
+            grep -qE "^[[:space:]]*${label_name}:[[:space:]]*['\"]?true['\"]?" "$values_file" && enabled_here=1
             while IFS='|' read -r entry_on channel source source_namespace; do
-                [[ "$ALL_OPERATORS" != "true" && "$entry_on" != "true" ]] && continue
-                found=1
+                [[ -z "$channel$source$source_namespace" ]] && continue
+                # The runtime trims label values, so 'true ' enables the operator too.
+                entry_on="${entry_on//[[:space:]]/}"
+                inherits=""
+                if [[ "$ALL_OPERATORS" != "true" ]]; then
+                    [[ "$entry_on" == "false" ]] && continue
+                    # No enable flag of its own: the entry inherits it, and the merge keeps its channel
+                    # only if another entry or file enables the operator.
+                    [[ "$entry_on" != "true" ]] && inherits="~"
+                fi
+                [[ -z "$inherits" ]] && found=1
                 # A missing field used to drop the operator without a word. The policy's own default
                 # would apply on the cluster, but this script cannot read it, so name the gap and fail.
                 if [[ -n "$channel" && -n "$source" && -n "$source_namespace" ]]; then
-                    echo "$operator_name|$channel|$source|$source_namespace"
+                    echo "$inherits$operator_name|$channel|$source|$source_namespace"
                 else
                     log_error "$(basename "$values_file"): $label_name is enabled but $label_name-channel, -source or -source-namespace is not set" >&2
                     touch "$EXTRACT_ERRORS_FILE"
                 fi
             done <<< "$entries"
-            if [[ -z "$found" ]]; then
+            if [[ -z "$found" && ( -n "$enabled_here" || "$ALL_OPERATORS" == "true" ) ]]; then
                 log_error "$(basename "$values_file"): $label_name is enabled but $label_name-channel, -source or -source-namespace is not set" >&2
                 touch "$EXTRACT_ERRORS_FILE"
             fi
@@ -1502,6 +1520,7 @@ extract_and_log_operators_multi() {
     local operator_channels=""
     local operator_sources=""
     local operator_source_namespaces=""
+    local inherited=()
     
     # Process each values file
     for values_file in "${values_files_array[@]}"; do
@@ -1547,6 +1566,10 @@ extract_and_log_operators_multi() {
             [[ -z "$operator_info" ]] && continue
             
             IFS='|' read -r name channel source source_namespace <<< "$operator_info"
+            if [[ "$name" == "~"* ]]; then
+                inherited+=("${name#\~}|$channel")
+                continue
+            fi
             
             # Add operator if not seen before, or add channel if operator exists with different channel
             if [[ "$operator_names" != *"|$name|"* ]]; then
@@ -1563,6 +1586,17 @@ extract_and_log_operators_multi() {
                 fi
             fi
         done < <(extract_operators "$input_file")
+    done
+
+    # Channels from entries that inherit the enable flag count once some entry enables the operator.
+    local entry
+    for entry in ${inherited[@]+"${inherited[@]}"}; do
+        name="${entry%%|*}"
+        channel="${entry#*|}"
+        if [[ "$operator_names" == *"|$name|"* && "$operator_channels" != *"|$name:$channel|"* ]]; then
+            operator_channels+="|$name:$channel|"
+            log_step "Added inherited channel for operator: $name (channel: $channel)" >&2
+        fi
     done
     
     # Convert back to the expected format, handling multiple channels per operator

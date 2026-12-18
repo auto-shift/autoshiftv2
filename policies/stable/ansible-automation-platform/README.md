@@ -29,8 +29,8 @@ with `aap-cluster-scoped: 'true'` fails to install, and Operator Lifecycle Manag
 OperatorGroup as unsupported. Platforms that create `AnsibleAutomationPlatform` resources in their own
 namespaces, such as OSAC, need this mode. Choose the mode before the first install.
 
-The switch is the generic `clusterScopedLabel` setting of `components/operator-install`, so any
-operator install can offer the same label.
+The switch is a template in the `targetNamespaces` value that `components/operator-install` passes
+through, so any operator install can offer the same label.
 
 Everything that needs the Operator waits on `policy-aap-operator-ready`, an inform policy that reports
 the `AnsibleAutomationPlatform` resource type as established.

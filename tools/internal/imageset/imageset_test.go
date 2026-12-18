@@ -266,18 +266,23 @@ func TestPinsInOneFileValidatedOnTheirOwnChannels(t *testing.T) {
 }
 
 // One values file alone whose entries subscribe to different channels of one package: each entry's
-// channel is mirrored and its pin validated there, not only the first channel the file names.
+// channel is mirrored and its pin validated there, not only the first channel the file names. Each
+// fixture writes the same two entries a different way.
 func TestOneFileMirrorsEachEntrysChannel(t *testing.T) {
-	log, set, err := generate(t, nil, "cluster-two-channel-pins.yaml")
-	if err != nil {
-		t.Fatalf("generation failed: %v\n%s", err, log)
-	}
-	got := channels(t, set)
-	if c := got["quay-operator/stable-3.17"]; c.MinVersion != "3.17.2" {
-		t.Errorf("quay-operator/stable-3.17 minVersion = %q, want 3.17.2", c.MinVersion)
-	}
-	if c := got["quay-operator/stable-3.18"]; c.MinVersion != "3.18.1" {
-		t.Errorf("quay-operator/stable-3.18 minVersion = %q, want 3.18.1 (the second entry's channel and pin)", c.MinVersion)
+	for _, file := range []string{"cluster-two-channel-pins.yaml", "cluster-inherited-channel.yaml"} {
+		t.Run(file, func(t *testing.T) {
+			log, set, err := generate(t, nil, file)
+			if err != nil {
+				t.Fatalf("generation failed: %v\n%s", err, log)
+			}
+			got := channels(t, set)
+			if c := got["quay-operator/stable-3.17"]; c.MinVersion != "3.17.2" {
+				t.Errorf("quay-operator/stable-3.17 minVersion = %q, want 3.17.2", c.MinVersion)
+			}
+			if c := got["quay-operator/stable-3.18"]; c.MinVersion != "3.18.1" {
+				t.Errorf("quay-operator/stable-3.18 minVersion = %q, want 3.18.1 (the second entry's channel and pin)", c.MinVersion)
+			}
+		})
 	}
 }
 
