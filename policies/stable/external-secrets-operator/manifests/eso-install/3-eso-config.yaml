@@ -1,5 +1,5 @@
 object-templates-raw: |
-  {{hub- $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub- $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $escOverlay := (dig "eso" "externalSecretsConfig" (dict) $clusterConfig) hub}}
   - complianceType: musthave
     objectDefinition:

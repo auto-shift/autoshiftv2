@@ -1,7 +1,7 @@
 object-templates-raw: |
   #Indentation Anchor
   ##### DERIVE (on the hub): this cluster's bootstrap mode from rendered config #####
-  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
   {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
   ##### autoshiftProvisioned (default true): true => the autoshift cert-manager policy must be #####

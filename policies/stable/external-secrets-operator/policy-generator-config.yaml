@@ -271,6 +271,9 @@ policies:
     controls:
       - CM-2 Baseline Configuration
     description: Create the SecretStore/ClusterSecretStore objects declared in config.eso.secretStores plus the spoke-side auth ExternalSecrets and delivered-CA ConfigMaps; sweep removed stores per their baked prune labels.
+    # reads caSource ConfigMaps from any hub namespace, not only the policy namespace
+    hubTemplateOptions:
+      serviceAccountName: autoshift-policy-service-account
     dependencies:
       - name: policy-eso-install
         namespace: ${POLICY_NAMESPACE}

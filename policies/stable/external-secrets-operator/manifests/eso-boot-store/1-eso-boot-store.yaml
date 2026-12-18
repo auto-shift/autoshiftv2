@@ -1,6 +1,6 @@
 object-templates-raw: |
   #Indentation Anchor
-  {{hub- $debugCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub- $debugCfg := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $debug := (dig "eso" "hubBootstrap" "diagnostics" "debugRender" false $debugCfg) hub}}
   {{hub- $readinessOnly := (dig "eso" "hubBootstrap" "diagnostics" "readinessOnly" false $debugCfg) hub}}
   {{hub- if $debug hub}}
@@ -18,7 +18,7 @@ object-templates-raw: |
       data:
         rendered.yaml: |
           ##### DERIVE (on the hub): per-cluster rendered config + the two policy-namespace inputs #####
-          {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+          {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
           {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
           {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
           ##### teardown: EXPLICIT opt-in decommission flag. Deliberately a positive flag (not config absence): #####
@@ -46,7 +46,7 @@ object-templates-raw: |
           {{hub- $pushSecrets := (dig "eso" "pushSecrets" (list) $clusterConfig) hub}}
           {{hub- $consumerNs := (index $hubBootstrap "consumerNamespaces" | default (`[]` | fromJson)) hub}}
           {{hub- $consumerSel := (index $hubBootstrap "consumerNamespaceSelector" | default (`{}` | fromJson)) hub}}
-          {{hub- $dsn := (index $clusterConfig "defaultSecretsNamespace" | default "") hub}}
+          {{hub- $dsn := (index $clusterConfig "defaultSecretsNamespace" | default (dig "externalSecretsOperator" "defaultSecretsNamespace" "" $clusterConfig)) hub}}
           ##### externalCA-mode mint settings: the CN prefix + baseDomain are bridged to the spoke, which derives #####
           ##### its own client cert CN the SAME way as the hub clientca-external policy (from its apiserverurl.openshift.io #####
           ##### clusterClaim real name) so it matches the hub RBAC, plus the user-provided spoke issuer. #####
@@ -604,7 +604,7 @@ object-templates-raw: |
         namespace: ${POLICY_NAMESPACE}
   {{hub- if not $readinessOnly hub}}
   ##### DERIVE (on the hub): per-cluster rendered config + the two policy-namespace inputs #####
-  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
   {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
   ##### teardown: EXPLICIT opt-in decommission flag. Deliberately a positive flag (not config absence): #####
@@ -632,7 +632,7 @@ object-templates-raw: |
   {{hub- $pushSecrets := (dig "eso" "pushSecrets" (list) $clusterConfig) hub}}
   {{hub- $consumerNs := (index $hubBootstrap "consumerNamespaces" | default (`[]` | fromJson)) hub}}
   {{hub- $consumerSel := (index $hubBootstrap "consumerNamespaceSelector" | default (`{}` | fromJson)) hub}}
-  {{hub- $dsn := (index $clusterConfig "defaultSecretsNamespace" | default "") hub}}
+  {{hub- $dsn := (index $clusterConfig "defaultSecretsNamespace" | default (dig "externalSecretsOperator" "defaultSecretsNamespace" "" $clusterConfig)) hub}}
   ##### externalCA-mode mint settings: the CN prefix + baseDomain are bridged to the spoke, which derives #####
   ##### its own client cert CN the SAME way as the hub clientca-external policy (from its apiserverurl.openshift.io #####
   ##### clusterClaim real name) so it matches the hub RBAC, plus the user-provided spoke issuer. #####

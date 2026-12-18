@@ -2340,10 +2340,11 @@ hubClusterSets:
       # materializes external-origin credentials on the hub; ...-cert-auth-rbac creates
       # the RBAC for kubernetes-provider cert auth (driven by certAuthRBAC below).
       # =======================================================================
+      # Default namespace ESO writes provisioned Secrets into. A top-level config key: the
+      # hub-bootstrap store allows it, and policy-eso-secret-reader appends it to
+      # externalSecretsOperator.secretReaderNamespaces.
+      defaultSecretsNamespace: 'app-secrets'
       externalSecretsOperator:
-        # Default namespace ESO writes provisioned Secrets into. Appended to
-        # secretReaderNamespaces for the secret-reader RBAC (policy-eso-secret-reader).
-        defaultSecretsNamespace: 'app-secrets'
         # Namespaces the secret-reader ServiceAccount is granted read on
         # (defaultSecretsNamespace is appended automatically).
         secretReaderNamespaces:
@@ -2717,6 +2718,9 @@ hubClusterSets:
           #     target: { name: app-secrets, creationPolicy: Owner }
           #     data:
           #       - secretKey: db_password
+          #         remoteRef:
+          #           key: app-secrets
+          #           property: db_password
 
       trident:
         # Pin to specific CSV(s). Omit to track the channel.

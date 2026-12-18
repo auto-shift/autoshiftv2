@@ -12,7 +12,7 @@ Deeper material lives elsewhere:
 - [troubleshooting.md](troubleshooting.md) — signal sources, triage flow, runbooks.
 - [responsibilities.md](responsibilities.md) — which policy/PolicySet owns which object.
 
-## What you're deploying
+## What you are deploying
 
 Five layers, each optional beyond the first:
 
@@ -417,13 +417,14 @@ How the two halves of a store entry join up:
   `<hubSecretName>.data.<sources key>` → `<ref name>.data.<ref key>` in the ref's namespace.
 
 ```yaml
-managedClusterSets:
-  managed:
+hubClusterSets:
+  hub:
     config:
       eso:
         secretStores:
-          # Root store: hub-reachable Vault. Auth is one Secret seeded by hand in eso-shared
-          # (native source, no external block). Children with the default store can list it.
+          # Root store: hub-reachable Vault. It lands on the hub, because policy-eso-hub-secrets
+          # pulls through it there. Auth is one Secret seeded by hand in eso-shared (native
+          # source, no external block). Children with the default store can list it.
           - clusterSecretStore:
               name: hub-vault
               authSecretConfig:
@@ -451,6 +452,16 @@ managedClusterSets:
                                                       # bootstrap store:
                                                       #   hub-vault-seed.data.token (eso-shared)
                                                       #     -> hub-vault-token.data.token (this ns)
+managedClusterSets:
+  managed:
+    config:
+      eso:
+        hubBootstrap:
+          # The auth ExternalSecret lands in the store's namespace and reads through the
+          # bootstrap store, so that namespace must be allowed to use it.
+          consumerNamespaces:
+            - 'team-a'
+        secretStores:
           # Team store: its token is materialized on the hub FROM the root store (hop 1),
           # then delivered to the spoke through the bootstrap store (hop 2).
           - secretStore:

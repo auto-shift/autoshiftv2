@@ -1,6 +1,6 @@
 object-templates-raw: |
   #Indentation Anchor
-  {{hub- $debugCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub- $debugCfg := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $debug := (dig "eso" "hubBootstrap" "diagnostics" "debugRender" false $debugCfg) hub}}
   {{hub- $readinessOnly := (dig "eso" "hubBootstrap" "diagnostics" "readinessOnly" false $debugCfg) hub}}
   {{hub- if $debug hub}}
@@ -18,7 +18,7 @@ object-templates-raw: |
       data:
         rendered.yaml: |
           ##### DERIVE (hub): load THIS cluster's rendered config + its hubBootstrap cert settings #####
-          {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+          {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
           {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
           {{hub- $writebackNs := "eso-writeback" hub}}
           {{hub- if hasKey $hubBootstrap "writebackNamespace" hub}}{{hub- $writebackNs = (printf "%v" (index $hubBootstrap "writebackNamespace")) hub}}{{hub- end hub}}
@@ -305,7 +305,7 @@ object-templates-raw: |
             {{- $fan := (index $sharedFanout $sharedNs | default list) }}
             {{- if not (has $cn $fan) }}{{- $fan = append $fan $cn }}{{- end }}
             {{- $_ := set $sharedFanout $sharedNs $fan }}
-          - complianceType: musthave
+          - complianceType: mustonlyhave
             objectDefinition:
               apiVersion: rbac.authorization.k8s.io/v1
               kind: Role
@@ -356,7 +356,7 @@ object-templates-raw: |
             {{- end }}
             {{- range $sns, $cns := $sharedFanout }}
             {{- $_ := set $expectRBAC (printf "%s/%s" $sns "hub-bootstrap-reader") true }}
-          - complianceType: musthave
+          - complianceType: mustonlyhave
             objectDefinition:
               apiVersion: rbac.authorization.k8s.io/v1
               kind: Role
@@ -391,7 +391,7 @@ object-templates-raw: |
             {{- end }}
             {{- range $ownerNs, $cns := $rollbackNs }}
             {{- $_ := set $expectRBAC (printf "%s/%s" $ownerNs "hub-bootstrap-reader") true }}
-          - complianceType: musthave
+          - complianceType: mustonlyhave
             objectDefinition:
               apiVersion: rbac.authorization.k8s.io/v1
               kind: Role
@@ -432,7 +432,7 @@ object-templates-raw: |
               {{- $pSeg := (index $pp 2) }}
               {{- $wbRole := (printf "%s-%s" "hub-bootstrap-writeback" $pSeg) }}
               {{- $_ := set $expectRBAC (printf "%s/%s" $writebackNs $wbRole) true }}
-          - complianceType: musthave
+          - complianceType: mustonlyhave
             objectDefinition:
               apiVersion: rbac.authorization.k8s.io/v1
               kind: Role
@@ -449,7 +449,7 @@ object-templates-raw: |
                   resources: ["secrets"]
                   resourceNames: {{ $pushNames | toRawJson }}
                   verbs: ["get", "update", "patch"]
-          - complianceType: musthave
+          - complianceType: mustonlyhave
             objectDefinition:
               apiVersion: rbac.authorization.k8s.io/v1
               kind: RoleBinding
@@ -568,15 +568,14 @@ object-templates-raw: |
           ##### stale and cert-manager will renew it forever — sweep it AND its generated Secret (named by #####
           ##### spec.secretName; the secretTemplate above also labels the Secret for manual teardown). Two cases #####
           ##### fall out of one expected set: in selfSigned the set is exactly $eligible, so a DEPARTED cluster's #####
-          ##### cert is swept; in the external modes the set is empty, so the WHOLE mint estate is swept (the #####
-          ##### spoke mints its own cert there; the external companion creates no cert-manager objects, so this #####
-          ##### can never delete anything the active mode owns). Guarded by a CRD lookup: an external-mode hub #####
+          ##### cert is swept; on teardown the set is empty, so the WHOLE mint estate is swept. A switch to an #####
+          ##### external mode sweeps nothing: removal is explicit, through teardown. Guarded by a CRD lookup: a hub #####
           ##### may not have cert-manager, and lookup on an unregistered kind errors the whole template (the CRD #####
           ##### kind itself is always registered). If cert-manager was UNINSTALLED before a mode switch, the #####
           ##### orphaned cert Secrets cannot be discovered here — delete them manually by the label. Skipped #####
           ##### while $errors is non-empty: a derivation error can drop a live cluster from $eligible, and #####
           ##### sweeping its cert on a transient error would revoke its access (same rule as the binding sweep). #####
-          {{- if and (or (eq $teardown "1") (eq $mode "selfSigned") (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) }}
+          {{- if and (or (eq $teardown "1") (eq $mode "selfSigned")) (not $errors) }}
             {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "certificates.cert-manager.io") }}
               {{- $expectedCerts := dict }}
               {{- range $entry := $eligible }}
@@ -607,14 +606,14 @@ object-templates-raw: |
               {{- end }}
             {{- end }}
           {{- end }}
-          ##### CLEANUP (hub-global mint estate on leaving selfSigned): in the external modes nothing on the hub #####
-          ##### should be minting — sweep the two ClusterIssuers and the CA Certificate. These have stable #####
+          ##### CLEANUP (hub-global mint estate on teardown only): sweep the two ClusterIssuers, the Issuer and #####
+          ##### the CA Certificate. A switch to an external mode leaves them in place, so switching back reuses the #####
+          ##### same CA and every spoke keeps its client cert; remove them with teardown. These have stable #####
           ##### chart-derived names and are only ever created by THIS policy's selfSigned arm, so the sweep can #####
           ##### never fight the external companion (which creates no cert-manager objects). The CA Secret is a #####
           ##### core kind, so its mustnothave needs no CRD guard — it is swept even if cert-manager was already #####
-          ##### uninstalled (cert-manager does not GC the secrets its Certificates generated). Also runs on #####
-          ##### teardown (explicit decommission removes the mint estate regardless of mode). #####
-          {{- if and (or (eq $teardown "1") (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) }}
+          ##### uninstalled (cert-manager does not GC the secrets its Certificates generated). #####
+          {{- if and (eq $teardown "1") (not $errors) }}
             {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "certificates.cert-manager.io") }}
           - complianceType: mustnothave
             objectDefinition:
@@ -699,7 +698,7 @@ object-templates-raw: |
         namespace: ${POLICY_NAMESPACE}
   {{hub- if not $readinessOnly hub}}
   ##### DERIVE (hub): load THIS cluster's rendered config + its hubBootstrap cert settings #####
-  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
   {{hub- $writebackNs := "eso-writeback" hub}}
   {{hub- if hasKey $hubBootstrap "writebackNamespace" hub}}{{hub- $writebackNs = (printf "%v" (index $hubBootstrap "writebackNamespace")) hub}}{{hub- end hub}}
@@ -967,7 +966,7 @@ object-templates-raw: |
     {{- $fan := (index $sharedFanout $sharedNs | default list) }}
     {{- if not (has $cn $fan) }}{{- $fan = append $fan $cn }}{{- end }}
     {{- $_ := set $sharedFanout $sharedNs $fan }}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: Role
@@ -1018,7 +1017,7 @@ object-templates-raw: |
     {{- end }}
     {{- range $sns, $cns := $sharedFanout }}
     {{- $_ := set $expectRBAC (printf "%s/%s" $sns "hub-bootstrap-reader") true }}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: Role
@@ -1053,7 +1052,7 @@ object-templates-raw: |
     {{- end }}
     {{- range $ownerNs, $cns := $rollbackNs }}
     {{- $_ := set $expectRBAC (printf "%s/%s" $ownerNs "hub-bootstrap-reader") true }}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: Role
@@ -1094,7 +1093,7 @@ object-templates-raw: |
       {{- $pSeg := (index $pp 2) }}
       {{- $wbRole := (printf "%s-%s" "hub-bootstrap-writeback" $pSeg) }}
       {{- $_ := set $expectRBAC (printf "%s/%s" $writebackNs $wbRole) true }}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: Role
@@ -1111,7 +1110,7 @@ object-templates-raw: |
           resources: ["secrets"]
           resourceNames: {{ $pushNames | toRawJson }}
           verbs: ["get", "update", "patch"]
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding
@@ -1230,15 +1229,14 @@ object-templates-raw: |
   ##### stale and cert-manager will renew it forever — sweep it AND its generated Secret (named by #####
   ##### spec.secretName; the secretTemplate above also labels the Secret for manual teardown). Two cases #####
   ##### fall out of one expected set: in selfSigned the set is exactly $eligible, so a DEPARTED cluster's #####
-  ##### cert is swept; in the external modes the set is empty, so the WHOLE mint estate is swept (the #####
-  ##### spoke mints its own cert there; the external companion creates no cert-manager objects, so this #####
-  ##### can never delete anything the active mode owns). Guarded by a CRD lookup: an external-mode hub #####
+  ##### cert is swept; on teardown the set is empty, so the WHOLE mint estate is swept. A switch to an #####
+  ##### external mode sweeps nothing: removal is explicit, through teardown. Guarded by a CRD lookup: a hub #####
   ##### may not have cert-manager, and lookup on an unregistered kind errors the whole template (the CRD #####
   ##### kind itself is always registered). If cert-manager was UNINSTALLED before a mode switch, the #####
   ##### orphaned cert Secrets cannot be discovered here — delete them manually by the label. Skipped #####
   ##### while $errors is non-empty: a derivation error can drop a live cluster from $eligible, and #####
   ##### sweeping its cert on a transient error would revoke its access (same rule as the binding sweep). #####
-  {{- if and (or (eq $teardown "1") (eq $mode "selfSigned") (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) }}
+  {{- if and (or (eq $teardown "1") (eq $mode "selfSigned")) (not $errors) }}
     {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "certificates.cert-manager.io") }}
       {{- $expectedCerts := dict }}
       {{- range $entry := $eligible }}
@@ -1269,14 +1267,14 @@ object-templates-raw: |
       {{- end }}
     {{- end }}
   {{- end }}
-  ##### CLEANUP (hub-global mint estate on leaving selfSigned): in the external modes nothing on the hub #####
-  ##### should be minting — sweep the two ClusterIssuers and the CA Certificate. These have stable #####
+  ##### CLEANUP (hub-global mint estate on teardown only): sweep the two ClusterIssuers, the Issuer and #####
+  ##### the CA Certificate. A switch to an external mode leaves them in place, so switching back reuses the #####
+  ##### same CA and every spoke keeps its client cert; remove them with teardown. These have stable #####
   ##### chart-derived names and are only ever created by THIS policy's selfSigned arm, so the sweep can #####
   ##### never fight the external companion (which creates no cert-manager objects). The CA Secret is a #####
   ##### core kind, so its mustnothave needs no CRD guard — it is swept even if cert-manager was already #####
-  ##### uninstalled (cert-manager does not GC the secrets its Certificates generated). Also runs on #####
-  ##### teardown (explicit decommission removes the mint estate regardless of mode). #####
-  {{- if and (or (eq $teardown "1") (eq $mode "externalCA") (eq $mode "externalCAReuseServingCert")) (not $errors) }}
+  ##### uninstalled (cert-manager does not GC the secrets its Certificates generated). #####
+  {{- if and (eq $teardown "1") (not $errors) }}
     {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "certificates.cert-manager.io") }}
   - complianceType: mustnothave
     objectDefinition:

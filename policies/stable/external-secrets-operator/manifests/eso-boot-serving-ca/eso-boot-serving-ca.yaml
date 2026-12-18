@@ -1,6 +1,6 @@
 object-templates-raw: |
   #Indentation Anchor
-  {{hub- $debugCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub- $debugCfg := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $debug := (dig "eso" "hubBootstrap" "diagnostics" "debugRender" false $debugCfg) hub}}
   {{hub- $readinessOnly := (dig "eso" "hubBootstrap" "diagnostics" "readinessOnly" false $debugCfg) hub}}
   {{hub- if $debug hub}}
@@ -19,7 +19,7 @@ object-templates-raw: |
         rendered.yaml: |
           ##### DERIVE (hub): the explicit teardown flag from THIS cluster's rendered config — a positive flag, #####
           ##### never inferred from config absence, so a transient read miss can never trigger a teardown. #####
-          {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+          {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
           {{hub- $teardown := (dig "eso" "hubBootstrap" "teardown" false $clusterConfig) hub}}
           {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
           ##### Tenancy namespaces to stash/remove: owning-namespaces this hub sees, plus #####
@@ -96,7 +96,7 @@ object-templates-raw: |
   {{hub- if not $readinessOnly hub}}
   ##### DERIVE (hub): the explicit teardown flag from THIS cluster's rendered config — a positive flag, #####
   ##### never inferred from config absence, so a transient read miss can never trigger a teardown. #####
-  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $teardown := (dig "eso" "hubBootstrap" "teardown" false $clusterConfig) hub}}
   {{- $teardown := `{{hub if $teardown hub}}1{{hub end hub}}` }}
   ##### Tenancy namespaces to stash/remove: owning-namespaces this hub sees, plus #####

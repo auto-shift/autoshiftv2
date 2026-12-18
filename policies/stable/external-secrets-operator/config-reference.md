@@ -180,7 +180,7 @@ values files (per-cluster files may override). Everything here is evaluated **pe
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `defaultSecretsNamespace` | string | unset | Default namespace ESO writes provisioned Secrets into. Appended automatically to `secretReaderNamespaces` for the secret-reader RBAC. Shared top-level key (not ESO-specific). |
+| `defaultSecretsNamespace` | string | unset | Default namespace ESO writes provisioned Secrets into. Appended automatically to `secretReaderNamespaces` for the secret-reader RBAC. Shared top-level key (not ESO-specific). Also always allowed on the hub-bootstrap store. `config.externalSecretsOperator.defaultSecretsNamespace` is read when this key is unset. |
 
 ### `config.externalSecretsOperator`
 

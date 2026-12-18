@@ -328,7 +328,7 @@ label.
 
 ### ClusterSecretStore versus SecretStore — what changes in `spec`
 
-These rules come from the ESO API (see `eso-vault-reference.md` §1); the policy does
+These rules come from the ESO API (see the [ESO API reference](https://external-secrets.io/latest/api/spec/)); the policy does
 not enforce them, so set them correctly in config:
 
 - `caProvider.namespace` and `serviceAccountRef.namespace` / `secretRef.namespace` on
@@ -650,8 +650,8 @@ points at by pulling it from the hub (through the bootstrap store):
 
 ### Vault auth methods
 
-Set exactly one of these under `spec.provider.vault.auth`. Fields/defaults are from
-`eso-vault-reference.md` §2.2. On a `ClusterSecretStore` you may add `.namespace` to any
+Set exactly one of these under `spec.provider.vault.auth`. Fields/defaults are from the
+[ESO Vault provider](https://external-secrets.io/latest/provider/hashicorp-vault/). On a `ClusterSecretStore` you may add `.namespace` to any
 `secretRef` / `serviceAccountRef` to pin it to a central namespace; on a `SecretStore`
 those `.namespace` fields are ignored. `auth.namespace` (Vault Enterprise auth namespace)
 may be set alongside any method.
@@ -787,7 +787,7 @@ auth:
 ### Kubernetes provider — read Secrets from a remote cluster
 
 Use this when the source of truth is native `Secret`s in another cluster's API server
-(`eso-vault-reference.md` §3.2). ESO connects to the remote apiserver and reads
+([ESO Kubernetes provider](https://external-secrets.io/latest/provider/kubernetes/)). ESO connects to the remote apiserver and reads
 Secrets from `remoteNamespace`.
 
 ```yaml
@@ -1180,9 +1180,11 @@ What happens, in order (each step self-heals until its input exists):
 > `ClusterSecretStore`, every deployment's configs on that hub can name it in `external.storeRef`,
 > and the single hub-resident `policy-eso-hub-secrets` (which serves all owned clusters, emitting
 > into `sharedNamespace`, `eso-shared` by default) will pull through it. One such store and one
-> seed can bootstrap **every deployment on the hub**. To isolate a tenant, give it its own
-> root store and seed. The policy treats that identically, and no code path differs. The tradeoff is
-> the usual one: a shared root store means its Vault identity spans every tenant that pulls from it.
+> seed can bootstrap **every deployment on the hub**. A separate root store and seed per tenant
+> separates their Vault identities, but it does not isolate their credentials: children can list
+> every Secret in `sharedNamespace`, so each tenant also needs its own `sharedNamespace`. The
+> policy treats that identically, and no code path differs. The tradeoff is the usual one: a shared
+> root store means its Vault identity spans every tenant that pulls from it.
 
 ### Per-store server-CA delivery (`caSource`)
 
@@ -1842,9 +1844,12 @@ on/off in any mode; explicitly-set fields always win.
   the Secret `cert-manager/hub-bootstrap-ca`. cert-manager reissues the CA with a new key, and the
   wiring policy updates `clientCA` (a kube-apiserver rollout). cert-manager does not reissue a
   certificate because its issuer's CA changed, so also delete the client certificate Secrets
-  (`oc delete secret -n cert-manager -l autoshift.io/hub-bootstrap-client-cert`). cert-manager
-  reissues them from the new CA, and each spoke copies its new certificate. Spoke stores fail from
-  the `clientCA` change until that copy lands.
+  (`oc delete secret -n cert-manager -l autoshift.io/hub-bootstrap-client-cert=<storePrefix>`).
+  cert-manager reissues them from the new CA, and each spoke copies its new certificate. Spoke
+  stores fail from the `clientCA` change until that copy lands. When `APIServer.spec.clientCA`
+  points at a bundle AutoShift does not manage, the wiring policy does not update it: replace the
+  old bootstrap CA in that bundle with `ca.crt` from the new `cert-manager/hub-bootstrap-ca`
+  Secret yourself.
 - **Upgrading from a release that minted through the `ClusterIssuer`:** with versioned clustersets,
   the hub mint runs under whichever release owns the hub's clusterset, and it mints for every
   cluster. Move the spokes first and the hub last for no interruption: while the old release still
@@ -1852,7 +1857,8 @@ on/off in any mode; explicitly-set fields always win.
   new release copies it from there until the hub moves. Moving the hub first closes the
   `ClusterIssuer` exposure immediately, but spokes still on the old release then keep only their
   last copied certificate, which with the default `certDuration` and `certRenewBefore` has at least
-  20 days left: move them within that window. Never move the hub back to a release that predates the
+  20 days left if its last copy succeeded. Check the expiry of each spoke's copied certificate
+  before you move the hub, and move the spokes within that window. Never move the hub back to a release that predates the
   namespaced `Issuer`; it recreates the `ClusterIssuer`.
 - **Owning-namespace label is a hard invariant:** the trust policy mints a client cert only for
   `ManagedCluster`s whose `autoshift.io/owning-namespace` label equals this policy namespace. A spoke
@@ -1985,8 +1991,10 @@ when it has no `apiserverurl.openshift.io` ClusterClaim, whether or not
 when its first `managedClusterClientConfigs` entry has no URL. A URL that is present but not
 usable is pending as well. They do not fail
 `policy-eso-boot-clientca-ext` or block reader RBAC for clusters that already have an identity.
-Hard config errors (missing external CA bundle, identity collision, exhausted CN budget) still
-fail the policy via `eso-boot-clientca-ext-status`.
+Hard config errors still fail the policy. An empty external CA bundle key, an identity collision
+and an exhausted CN budget are listed in `eso-boot-clientca-ext-status`. A missing bundle
+ConfigMap fails template resolution instead, and the policy status names it. The bundle is checked
+only once at least one cluster is eligible.
 
 The three cert-creation paths — what mints the client cert, what the hub `clientCA` trusts, and
 what the per-cluster RBAC binds to:
@@ -2081,19 +2089,19 @@ externalCertAuthority:
 
 ### Mode switches — what gets cleaned up automatically
 
-Switching `mode` on a live hub converges without manual steps; the policies sweep the previous
-mode's cert-manager objects rather than leaving them to renew (and fight the new mode) forever:
+Switching `mode` on a live hub converges without manual steps. The spoke sweeps the certificate
+that would fight the new mode. The hub keeps its self-signed CA, so removal stays explicit:
 
 - **Leaving `externalCA`** (spoke side, `policy-eso-boot-store`): the spoke-minted `Certificate`
   `<prefix>-client` is deleted — otherwise cert-manager would keep renewing it and **rewriting the
   client secret the new mode's copy enforces**, flapping auth on every renewal. The secret itself
   is kept: it is the copy target the new mode overwrites.
-- **Leaving `selfSigned`** (hub side, `policy-eso-boot-clientca-self`): the `ClusterIssuer`
-  `hub-bootstrap-selfsigned`, the `Issuer` `hub-bootstrap-ca-issuer`,
-  the CA `Certificate` **and its CA `Secret`**, and every per-cluster client `Certificate` (labeled
-  `autoshift.io/hub-bootstrap-client-cert`) plus its generated `Secret` are deleted. The clientCA
-  ConfigMap and `APIServer.spec.clientCA` are **not** removed — the new mode's wiring policy
-  overwrites the same ConfigMap in place.
+- **Leaving `selfSigned`** (hub side, `policy-eso-boot-clientca-self`): nothing is deleted. The
+  `ClusterIssuer` `hub-bootstrap-selfsigned`, the `Issuer` `hub-bootstrap-ca-issuer`, the CA
+  `Certificate` and its CA `Secret`, and every per-cluster client `Certificate` stay in place, so a
+  switch back to `selfSigned` reuses the same CA and every spoke keeps its client certificate. The
+  new mode's wiring policy overwrites the clientCA ConfigMap in place. Set `teardown: true` to
+  remove the self-signed estate once the new mode is healthy.
 - **A departed cluster** (owning-namespace label removed / cluster deleted) has its client
   `Certificate` + `Secret` swept in `selfSigned` even without a mode switch (its RoleBinding
   subject was already dropped by `mustonlyhave`; this removes the renewing cert too).
@@ -2104,14 +2112,14 @@ mode's cert-manager objects rather than leaving them to renew (and fight the new
 
 All cert-manager sweeps are guarded by a CRD-existence lookup, so a cluster that never had
 cert-manager installed (e.g. a `selfSigned`-mode spoke) renders cleanly. One consequence: if
-cert-manager is **uninstalled before** a mode switch, the orphaned cert `Secret`s can no longer be
-discovered through their `Certificate`s. Delete the labeled Secrets with their own command
-so cleanup still runs when the Certificate CRD is gone, and delete labeled Certificates only
-when that CRD exists:
+cert-manager is **uninstalled before** teardown, the orphaned client certificate `Secret`s can no
+longer be discovered through their `Certificate`s. Delete them by hand, scoped to the
+`cert-manager` namespace and to this deployment's `storePrefix`, so another deployment on the
+same hub keeps its credentials. Run this only after teardown reports Compliant:
 
 ```bash
-oc delete secret -A -l autoshift.io/hub-bootstrap-client-cert
-oc get crd certificates.cert-manager.io && oc delete certificate -A -l autoshift.io/hub-bootstrap-client-cert
+oc delete secret -n cert-manager -l autoshift.io/hub-bootstrap-client-cert=<storePrefix>
+oc get crd certificates.cert-manager.io && oc delete certificate -n cert-manager -l autoshift.io/hub-bootstrap-client-cert=<storePrefix>
 ```
 
 Sweeps are also
@@ -2168,7 +2176,6 @@ links to the section with the full mechanics:
 | *(same trigger)* | its hub-side credential `ExternalSecret`s — prune is ANDed across declaring stores, so any store wanting retention wins | `policy-eso-hub-secrets` |
 | *(same trigger)* | its cert-auth RBAC (`ClusterRole`/`ClusterRoleBinding`/`Role`/`RoleBinding`) | `policy-eso-cert-auth-rbac` |
 | mode switch **leaving `externalCA`** | the spoke-minted `Certificate` `<prefix>-client` (its Secret is kept — the new mode's copy target) | `policy-eso-boot-store` — [mode switches](#mode-switches-what-gets-cleaned-up-automatically) |
-| mode switch **leaving `selfSigned`** | the hub mint estate: the selfSigned ClusterIssuer and the CA Issuer, the CA `Certificate` + `Secret`, every labeled client `Certificate` + generated `Secret` | `policy-eso-boot-clientca-self` |
 | a cluster **departs the deployment** (`selfSigned`) | that cluster's client `Certificate` + generated `Secret` | `policy-eso-boot-clientca-self` |
 | an owning namespace has **no clusters left** this evaluation | its labeled reader `Role` + `RoleBinding` (each kind swept independently, so half-deleted pairs converge) | the active mode's clientca policy |
 | `diagnostics.debugRender` switched **off** | that policy's `<configpolicy>-debug-render` preview ConfigMap | every cert boot policy — [diagnostics](#diagnostics-readinessonly-debugrender-per-cluster) |
@@ -2181,9 +2188,9 @@ Deliberate **non-removals** (all safety-motivated):
   `teardown: true` flag, so a transient rendered-config read miss can never dismantle a fleet.
 - **Flipping `pruneRemovedStores` after a store is already gone does nothing** — the decision was
   baked into the live objects' `eso-prune` label at emission. Relabel or delete manually.
-- **Leaving `selfSigned` does not remove the clientCA ConfigMap or unset `APIServer.spec.clientCA`** —
-  the new mode's wiring overwrites the same ConfigMap in place (no apiserver rollout). Only
-  `teardown` unsets the field.
+- **Leaving `selfSigned` removes nothing on the hub.** The self-signed CA, its issuers and the
+  client certificates stay, and the new mode's wiring overwrites the clientCA ConfigMap in place
+  (no apiserver rollout). Only `teardown` removes the estate and unsets the field.
 - **Unlabeled objects are never sweep candidates** — anything created manually or by another tool is
   invisible to every sweep.
 
@@ -2195,7 +2202,7 @@ or revoke a live cert), and when the per-cluster rendered config could not be re
 
 Every object the chart may later need to find again is labeled at creation. Useful for auditing
 what the chart owns, and for manual cleanup when automation cannot run (e.g. cert-manager
-uninstalled before a mode switch):
+uninstalled before teardown):
 
 | Label | Value | On |
 |---|---|---|
@@ -2225,10 +2232,10 @@ oc get rolebinding -A -l autoshift.io/secret-reader-rolebinding
 # change a removed store's baked prune decision (the sweep honors the new value next evaluation)
 oc label clustersecretstore <name> autoshift.io/eso-prune=true --overwrite
 
-# manual fallback when cert-manager was uninstalled before a mode switch
-# (the sweep cannot discover these Secrets once the Certificate CRD is gone)
-oc delete secret -A -l autoshift.io/hub-bootstrap-client-cert
-oc get crd certificates.cert-manager.io && oc delete certificate -A -l autoshift.io/hub-bootstrap-client-cert
+# manual fallback when cert-manager was uninstalled before teardown; run only after teardown
+# reports Compliant (the sweep cannot discover these Secrets once the Certificate CRD is gone)
+oc delete secret -n cert-manager -l autoshift.io/hub-bootstrap-client-cert=<storePrefix>
+oc get crd certificates.cert-manager.io && oc delete certificate -n cert-manager -l autoshift.io/hub-bootstrap-client-cert=<storePrefix>
 ```
 
 ### Values-file examples — what to put in the AutoShift application (all three modes)
@@ -2587,7 +2594,7 @@ The namespace set is read from the per-cluster rendered config and de-duplicated
 | Config key | Shape | Role |
 |---|---|---|
 | `config.externalSecretsOperator.secretReaderNamespaces` | list | namespaces to grant read on |
-| `config.defaultSecretsNamespace` | string (top-level) | the cluster's default Secrets namespace; **appended** to the list above |
+| `config.defaultSecretsNamespace` | string (top-level) | the cluster's default Secrets namespace; **appended** to the list above. `config.externalSecretsOperator.defaultSecretsNamespace` is read when the top-level key is unset |
 
 ```yaml
 config:
@@ -2696,6 +2703,8 @@ policySets:
     policies:
       - policy-eso-secret-stores
       - policy-eso-cert-auth-rbac
+      - policy-eso-cluster-secrets
+      - policy-eso-cluster-push-secrets
       - policy-eso-config
     placement:
       placementPath: placement-eso-secret-stores.yaml

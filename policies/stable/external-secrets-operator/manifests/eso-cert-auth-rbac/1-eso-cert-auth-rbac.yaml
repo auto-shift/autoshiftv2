@@ -1,7 +1,7 @@
 object-templates-raw: |
   #Indentation Anchor
   ##### LOAD PER-CLUSTER RENDERED CONFIG #####
-  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub $secretStores := (dig "eso" "secretStores" (list) $clusterConfig) hub}}
   ##### Collect hub-template precondition problems into $hubErrors (no `fail`, which buries the reason #####
   ##### under the whole policy string). Each is tagged [hub] (originating template layer) and bridged #####
@@ -57,7 +57,7 @@ object-templates-raw: |
       {{hub- $roleName := (printf "eso-cert-%s-%s" (lower $storeKind) $storeName) hub}}
       {{hub- if eq $storeKind "ClusterSecretStore" hub}}
       {{hub- $_ := set $expectedRBAC (printf "ClusterRole||%s" $roleName) true hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: ClusterRole
@@ -73,7 +73,7 @@ object-templates-raw: |
         {{hub- if $rbacNamespaces hub}}
         {{hub- range $namespace := $rbacNamespaces hub}}
         {{hub- $_ := set $expectedRBAC (printf "RoleBinding|%s|%s" $namespace $roleName) true hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding
@@ -97,7 +97,7 @@ object-templates-raw: |
         ##### stores got a ClusterRole with NO binding (silent zero access for the cert CN). #####
         {{hub- else hub}}
         {{hub- $_ := set $expectedRBAC (printf "ClusterRoleBinding||%s" $roleName) true hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: ClusterRoleBinding
@@ -119,7 +119,7 @@ object-templates-raw: |
       {{hub- range $namespace := $rbacNamespaces hub}}
       {{hub- $_ := set $expectedRBAC (printf "Role|%s|%s" $namespace $roleName) true hub}}
       {{hub- $_ := set $expectedRBAC (printf "RoleBinding|%s|%s" $namespace $roleName) true hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: Role
@@ -133,7 +133,7 @@ object-templates-raw: |
         - apiGroups: [""]
           resources: ["secrets"]
           verbs: {{hub $verbs | toJson hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding

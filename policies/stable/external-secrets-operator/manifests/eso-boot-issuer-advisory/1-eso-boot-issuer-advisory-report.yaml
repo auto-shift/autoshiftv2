@@ -3,7 +3,7 @@ object-templates-raw: |
   ##### Advisory only: nothing depends on this policy, so a finding never blocks the bootstrap store. #####
   ##### externalCA with a ClusterIssuer lets any namespace admin on this cluster mint a client cert the #####
   ##### hub trusts, including O=system:masters, which is cluster-admin on the hub. #####
-  {{hub $clusterConfig := (dig "data" "config" "" ((lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName)) | default dict) | fromYaml | default dict) hub}}
+  {{hub $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub $hubBootstrap := (dig "eso" "hubBootstrap" (dict) $clusterConfig) hub}}
   {{hub- $mode := (index $hubBootstrap "mode" | default "selfSigned") hub}}
   {{hub- $spokeIssuer := (dig "externalCertAuthority" "certIssuer" (dict) $hubBootstrap) hub}}
