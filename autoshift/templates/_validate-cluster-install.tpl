@@ -391,7 +391,8 @@ Collects all errors and reports them together.
          key. The autoshift- prefix is reserved: on AWS and VMware the partition MachineConfigs
          share that ConfigMap. The installer applies each value as an object, so it needs the
          fields every object has. */}}
-    {{- $extraManifests := (dig "config" "clusterInstall" "extraManifests" dict $cluster) }}
+    {{- /* null clears an inherited value, so it counts as unset, as the policy reads it. */}}
+    {{- $extraManifests := (dig "config" "clusterInstall" "extraManifests" dict $cluster | default dict) }}
     {{- if not (kindIs "map" $extraManifests) }}
       {{- $errors = append $errors (printf "%s: clusterInstall.extraManifests must be a map of file name to manifest" $path) }}
     {{- else }}

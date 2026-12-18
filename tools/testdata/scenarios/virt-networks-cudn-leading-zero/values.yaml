@@ -1,0 +1,9 @@
+# A VLAN ID with a leading zero. The policy reads IDs as base 10, but 0100 is easy to mean as
+# octal or as a typo, so the chart refuses it.
+hubClusterSets:
+  hub:
+    config:
+      networking:
+        cudn:
+          vlans:
+            - id: '0100'

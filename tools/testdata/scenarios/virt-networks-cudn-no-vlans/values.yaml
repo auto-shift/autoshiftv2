@@ -1,0 +1,11 @@
+# virt-networks on a cluster whose merged config has no VLANs. Another level could supply them, so
+# the chart accepts it; the policy refuses it rather than report Compliant with nothing applied.
+clusters:
+  my-cluster:
+    labels:
+      virt: 'true'
+      virt-networks: 'true'
+    config:
+      networking:
+        cudn:
+          vlans: []

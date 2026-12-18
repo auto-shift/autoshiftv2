@@ -8,6 +8,10 @@ clusters:
       nmstate: 'true'
       cluster-install: 'true'
     config:
+      # The example's own extraManifests would render the ConfigMap regardless; drop them so the
+      # absent check below still means no br-ex machine configs.
+      clusterInstall:
+        extraManifests: null
       networking:
         brEx:
           mode: 'balance-slb'

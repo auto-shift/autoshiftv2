@@ -41,7 +41,8 @@ The limits follow the ClusterUserDefinedNetwork API: physicalNetworkName 1-253 c
       {{- $errors = append $errors (printf "%s: config.networking.cudn.%s is not a recognized field (valid: %s)" $t.where $key (join ", " $cudnKeys)) }}
     {{- end }}
   {{- end }}
-  {{- if hasKey $cudn "physicalNetworkName" }}
+  {{- /* null clears an inherited value, so it counts as unset. */}}
+  {{- if not (kindIs "invalid" (index $cudn "physicalNetworkName")) }}
     {{- $p := toString (index $cudn "physicalNetworkName") }}
     {{- if not (kindIs "string" (index $cudn "physicalNetworkName")) }}
       {{- $errors = append $errors (printf "%s: config.networking.cudn.physicalNetworkName must be a string; quote it" $t.where) }}
