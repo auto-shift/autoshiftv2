@@ -1,0 +1,48 @@
+# managed as a string: a quoted 'yes' would read as true to a template and must be refused.
+clusters:
+  my-cluster:
+    labels:
+      nmstate: 'true'
+    config:
+      networking:
+        brEx:
+          mode: 'balance-slb'
+          ports:
+            - 'eno1'
+            - 'eno2'
+          ipv4: 'static'
+          gateway: '10.0.0.1'
+          vlan: 100
+          mtu: 1500
+          portMtu: 9000
+          replaces:
+            - 'br1'
+            - 'bond0.100'
+            - 'bond0'
+        ovnMappings:
+          vm:
+            localnet: 'physnet-vm'
+            bridge: 'br-phy'
+      hosts:
+        master-0:
+          networking:
+            brEx:
+              managed: 'yes'
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.10'
+                    prefixLength: 25
+        master-1:
+          networking:
+            brEx:
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.11'
+                    prefixLength: 25
+        master-2:
+          networking:
+            brEx:
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.12'
+                    prefixLength: 25

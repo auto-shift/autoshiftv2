@@ -48,6 +48,7 @@ var policyNameInMessage = regexp.MustCompile(`policy-[a-z0-9-]+`)
 // the provider label, so they never land on a vSphere cluster. Every other policy in
 // the node charts must resolve with no error and no <no value>.
 func TestNodePolicies_VSphereOnlyWorkers(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	testdataDir := t.TempDir()
 	if err := copyTree(filepath.Join(root, "tools", "testdata"), testdataDir); err != nil {
@@ -90,7 +91,8 @@ func TestNodePolicies_VSphereOnlyWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSpokeResolver: %v", err)
 	}
-	_, results, err := RunPipeline(filepath.Join(root, "policies"), ctx, nil, r, spokeR, declared, configs, testdataDir)
+	_, results, err := RunPipelineWithOptions(filepath.Join(root, "policies"), ctx, nil, r, spokeR, declared, configs, testdataDir,
+		PipelineOptions{Only: []string{"stable/infra-nodes", "stable/storage-nodes", "stable/worker-nodes"}})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)
 	}

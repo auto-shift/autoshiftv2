@@ -160,6 +160,13 @@ clusters:
           search:
             - example.com
 
+        # Localnet networks for virtual machines, read by openshift-virtualization when virt-networks
+        # is 'true'. physicalNetworkName names an OVN bridge mapping on the nodes.
+        cudn:
+          physicalNetworkName: physnet-vm
+          vlans:
+            - id: 300
+
       # =====================================================================
       # Hosts — per-host hardware config, shared with other policies
       # =====================================================================

@@ -278,6 +278,10 @@ type PipelineOptions struct {
 	// TestResources replaces the stubs otherwise loaded from testdataDir, for a caller that adds,
 	// replaces or removes some of them. Nil loads testdataDir.
 	TestResources []unstructured.Unstructured
+	// Only limits the run to the named policy directories, such as "stable/nmstate", for a test
+	// that checks a few of them. cluster-config-maps always runs, because its output feeds the
+	// others. Empty runs every policy.
+	Only []string
 }
 
 // RunPipelineWithOptions is RunPipeline with caller-supplied stubs.
@@ -295,6 +299,26 @@ func RunPipelineWithOptions(
 	charts, err := discoverCharts(policiesDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("discover charts: %w", err)
+	}
+	if len(opts.Only) > 0 {
+		keep := map[string]bool{}
+		for _, p := range opts.Only {
+			keep[p] = true
+		}
+		var filtered []chartInfo
+		found := map[string]bool{}
+		for _, c := range charts {
+			if keep[c.policy] || strings.Contains(c.policy, "cluster-config-maps") {
+				filtered = append(filtered, c)
+				found[c.policy] = true
+			}
+		}
+		for _, p := range opts.Only {
+			if !found[p] {
+				return nil, nil, fmt.Errorf("policy %q does not exist under %s", p, policiesDir)
+			}
+		}
+		charts = filtered
 	}
 
 	tmpDir, err := os.MkdirTemp("", "autoshift-lint-*")

@@ -226,7 +226,17 @@ object-templates-raw: |
          <first port>.<vlan>. */}}
       {{- $brExVlan := (index $brEx "vlan" | default 0 | toInt) }}
       {{- $brExFiles := dict }}
-      {{- if $brEx }}
+  {{- /* Once the nmstate policy manages br-ex (brEx.replaces while migrating an installed
+         cluster, or any host with networking.brEx.managed), br-ex changes reach the nodes through
+         it. The installed AgentClusterInstall rejects a change to the extra manifests, so none are
+         added. */}}
+      {{- $brExOnCluster := (index $brEx "replaces" | default list | len | ne 0) }}
+      {{- range $_, $h := $hosts }}
+      {{- if eq (toString (dig "networking" "brEx" "managed" false $h)) "true" }}
+      {{- $brExOnCluster = true }}
+      {{- end }}
+      {{- end }}
+      {{- if and $brEx (not $brExOnCluster) }}
       {{- $brOther := dict }}
       {{- range $k, $v := (index $brEx "bondOtherConfig" | default dict) }}
       {{- $_ := set $brOther $k (printf "%v" $v) }}

@@ -1,0 +1,52 @@
+# The baremetal example's active-backup bond0 and bond0.100 moving onto br-ex over an OVS
+# balance-slb bond, partway through: master-0 is managed, master-1 and master-2 are not.
+# Guards the per-host br-ex policy, the cluster-wide policies giving up the replaced interfaces,
+# the br-phy localnet mapping staying off unmigrated hosts, and no install-time machine configs.
+clusters:
+  my-cluster:
+    labels:
+      nmstate: 'true'
+      cluster-install: 'true'
+    config:
+      networking:
+        brEx:
+          mode: 'balance-slb'
+          ports:
+            - 'eno1'
+            - 'eno2'
+          ipv4: 'static'
+          gateway: '10.0.0.1'
+          vlan: 100
+          mtu: 1500
+          portMtu: 9000
+          replaces:
+            - 'br1'
+            - 'bond0.100'
+            - 'bond0'
+        ovnMappings:
+          vm:
+            localnet: 'physnet-vm'
+            bridge: 'br-phy'
+      hosts:
+        master-0:
+          networking:
+            brEx:
+              managed: true
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.10'
+                    prefixLength: 25
+        master-1:
+          networking:
+            brEx:
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.11'
+                    prefixLength: 25
+        master-2:
+          networking:
+            brEx:
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.12'
+                    prefixLength: 25
