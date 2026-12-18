@@ -1280,6 +1280,8 @@ Labels install the operator and select modes. Instance settings live in `config.
 | `aap-version`                    | string    | (optional)                 | Specific CSV version for controlled upgrades |
 | `aap-noobaa-s3-storage`          | bool      | `false`                    | 'true' creates an OpenShift Data Foundation NooBaa bucket and backs Hub content with it. |
 | `aap-custom-cabundle`            | bool      | `false`                    | 'true' injects the cluster CA bundle into the instance through the `user-ca-bundle` Secret. |
+| `aap-cluster-scoped`             | bool      | `false`                    | 'true' installs the Operator cluster-scoped, watching every namespace. Set `aap-channel` to a cluster-scoped channel too, such as `stable-2.7-cluster-scoped`. |
+| `aap-instance`                   | bool      | `true`                     | 'false' installs the Operator only, without an `AnsibleAutomationPlatform` instance. |
 
 **Config block** (`config.aap`):
 

@@ -1,0 +1,25 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: placement-aap-instance
+  namespace: ${POLICY_NAMESPACE}
+spec:
+  # The AnsibleAutomationPlatform instance and what follows it: aap on, aap-instance not 'false'
+  # (NotIn also matches the label's absence, so the instance is on by default).
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: 'autoshift.io/aap'
+              operator: In
+              values:
+                - 'true'
+            - key: 'autoshift.io/aap-instance'
+              operator: NotIn
+              values:
+                - 'false'
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists

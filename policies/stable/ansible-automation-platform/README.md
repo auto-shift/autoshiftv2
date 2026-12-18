@@ -7,6 +7,39 @@ Labels in your clusterset values file (for example, `autoshift/values/clusterset
 * `aap: 'true'` → AutoShift deploys the policies and installs the operator and its controller.
 * `aap-noobaa-s3-storage: 'true'` → Creates an ODF NooBaa bucket in the AAP namespace and backs Hub content with it.
 * `aap-custom-cabundle: 'true'` → Injects the cluster CA bundle into AAP.
+* `aap-cluster-scoped: 'true'` → Installs the operator cluster-scoped. See [Install mode](#install-mode).
+* `aap-instance: 'false'` → Installs the operator only. See [Operator only](#operator-only).
+
+## Install mode
+
+By default the Operator is installed namespaced: its OperatorGroup targets
+`ansible-automation-platform`.
+
+A cluster-scoped install sets two labels:
+
+```yaml
+aap-cluster-scoped: 'true'
+aap-channel: stable-2.7-cluster-scoped
+```
+
+`aap-cluster-scoped: 'true'` drops the OperatorGroup's target namespaces, so the Operator watches
+every namespace. The channel is not derived from it: name the cluster-scoped channel in
+`aap-channel`, which is also the channel the image set configuration mirrors. A namespaced channel
+with `aap-cluster-scoped: 'true'` fails to install, and Operator Lifecycle Manager reports the
+OperatorGroup as unsupported. Platforms that create `AnsibleAutomationPlatform` resources in their own
+namespaces, such as OSAC, need this mode. Choose the mode before the first install.
+
+The switch is a template in the `targetNamespaces` value that `components/operator-install` passes
+through, so any operator install can offer the same label.
+
+Everything that needs the Operator waits on `policy-aap-operator-ready`, an inform policy that reports
+the `AnsibleAutomationPlatform` resource type as established.
+
+## Operator only
+
+With `aap-instance: 'false'`, only the Operator is installed. `policy-aap-instance`,
+`policy-aap-ready-test`, `policy-aap-hub-s3-test` and `policy-aap-consolelink` are not placed, so
+another owner can create the `AnsibleAutomationPlatform` resource.
 
 ## Configuring the instance
 
