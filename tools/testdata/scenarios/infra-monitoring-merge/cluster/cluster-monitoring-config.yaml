@@ -1,0 +1,18 @@
+# The live ConfigMap: enableUserWorkload from user-workload-monitoring, and the Prometheus storage
+# cluster-monitoring has already merged.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-monitoring-config
+  namespace: openshift-monitoring
+data:
+  config.yaml: |
+    enableUserWorkload: true
+    prometheusK8s:
+      retention: 15d
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3-csi
+          resources:
+            requests:
+              storage: 100Gi

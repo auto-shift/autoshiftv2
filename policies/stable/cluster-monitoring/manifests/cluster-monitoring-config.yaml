@@ -1,0 +1,55 @@
+# Platform monitoring settings: config.clusterMonitoring is a fragment of the config.yaml in
+# openshift-monitoring/cluster-monitoring-config, merged over what the cluster already has.
+#
+# Typical use is persistent storage and retention for the platform Prometheus and Alertmanager,
+# which run on emptyDir by default and lose their history whenever a pod restarts:
+#
+#   clusterMonitoring:
+#     prometheusK8s:
+#       retention: 15d
+#       retentionSize: 85GB
+#       volumeClaimTemplate:
+#         spec:
+#           storageClassName: ocs-storagecluster-ceph-rbd
+#           resources:
+#             requests:
+#               storage: 100Gi
+#
+# Any key of config.yaml can be set the same way (nodeSelector, tolerations, resources, and so on).
+#
+# Read-modify-write, asserted only when the value is wrong. config.yaml is ONE opaque string, and
+# other writers own other keys of it: the user-workload-monitoring policy sets enableUserWorkload,
+# and ACM Observability's endpoint-monitoring-operator rewrites it every few seconds. So the
+# fragment is merged over the live document (maps key by key, the fragment wins, lists are replaced
+# whole), and the ConfigMap is asserted only when the merge changes something. In the steady state
+# this emits nothing and cannot lose a race with the other writers; drift is still caught because
+# the comparison re-reads on every evaluation. The merge cannot set a key to false, 0 or an empty
+# string over an existing value: remove such a key from the ConfigMap by hand.
+#
+# The infra-nodes policy's cluster-infra-monitoring merges its nodeSelector and tolerations the same
+# way, so the two coexist: each keeps the other's keys, including inside the same component.
+#
+# config.clusterMonitoring is required: a placed policy without it fails loudly rather than
+# reporting Compliant with nothing applied.
+object-templates-raw: |
+  {{hub- $raw := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | default "") hub}}
+  {{hub- $want := (index ($raw | fromYaml | default dict) "clusterMonitoring" | default dict) hub}}
+  {{hub- if not $want hub}}
+  {{hub- fail "cluster-monitoring: config.clusterMonitoring is required (a fragment of cluster-monitoring-config's config.yaml)" hub}}
+  {{hub- end hub}}
+  {{- $cm := (lookup "v1" "ConfigMap" "openshift-monitoring" "cluster-monitoring-config") | default dict }}
+  {{- $text := (index ($cm.data | default dict) "config.yaml" | default "") }}
+  {{- $have := ($text | fromYaml | default dict) }}
+  {{- $merged := mergeOverwrite ($text | fromYaml | default dict) (fromJson `{{hub $want | toJson hub}}`) }}
+  {{- if ne ($merged | toJson) ($have | toJson) }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: cluster-monitoring-config
+        namespace: openshift-monitoring
+      data:
+        config.yaml: |
+          {{ $merged | toYaml | autoindent }}
+  {{- end }}

@@ -1,0 +1,12 @@
+# Inform-only: the monitoring ClusterOperator accepted the configuration. A config.yaml it cannot
+# use (bad key, unknown StorageClass, PVC that never binds) turns it Degraded or not Available.
+apiVersion: config.openshift.io/v1
+kind: ClusterOperator
+metadata:
+  name: monitoring
+status:
+  conditions:
+    - type: Available
+      status: 'True'
+    - type: Degraded
+      status: 'False'

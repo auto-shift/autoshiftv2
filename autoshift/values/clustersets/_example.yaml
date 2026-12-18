@@ -424,6 +424,30 @@ hubClusterSets:
               cpu: '100m'
               memory: '256Mi'
       # =======================================================================
+      # Platform monitoring (config section - read via rendered-config)
+      # =======================================================================
+      # A fragment of openshift-monitoring/cluster-monitoring-config config.yaml, merged over the
+      # cluster's existing document (keeps enableUserWorkload and keys other controllers write).
+      # Required when cluster-monitoring is 'true'. Changing a volumeClaimTemplate recreates the
+      # Prometheus and Alertmanager pods, and history held on emptyDir is lost.
+      clusterMonitoring:
+        prometheusK8s:
+          retention: '15d'
+          retentionSize: '85GB'                 # under the PVC size: WAL and compaction need room
+          volumeClaimTemplate:
+            spec:
+              storageClassName: 'gp3-csi'
+              resources:
+                requests:
+                  storage: '100Gi'
+        alertmanagerMain:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: 'gp3-csi'
+              resources:
+                requests:
+                  storage: '10Gi'
+      # =======================================================================
       # Red Hat Advanced Cluster Management
       # =======================================================================
       # versions and startingCSV pin the operator, overriding the acm-version label.
@@ -3479,6 +3503,11 @@ hubClusterSets:
       # User Workload Monitoring (settings in config section above)
       # =======================================================================
       uwm: 'false'                              # Enable UWM (placement label only)
+
+      # =======================================================================
+      # Platform monitoring (settings in config.clusterMonitoring above)
+      # =======================================================================
+      cluster-monitoring: 'false'               # Manage cluster-monitoring-config (placement label only)
 
       # =======================================================================
       # Compliance Operator STIG Apply
