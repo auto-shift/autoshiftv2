@@ -1399,7 +1399,8 @@ get_operator_subscription_name() {
 # Uses dynamic discovery - only labels with {label}-subscription-name: are considered operators
 # operator_entry_channels prints "enabled|channel|source|source-namespace" for every labels block in a
 # values file (top level, each hubClusterSets, managedClusterSets and clusters entry) that names the
-# operator, one line per distinct channel. A field an entry leaves out is taken from the first entry
+# operator, one line per distinct record, in the order the file declares them (the first channel
+# becomes the package's defaultChannel). A field an entry leaves out is taken from the first entry
 # that sets it, as the policies read one file's labels.
 operator_entry_channels() {
     local values_file="$1" label="$2"
@@ -1413,7 +1414,7 @@ operator_entry_channels() {
       $all[] | select(has($l + "-channel") or has($l)) |
       ((.[$l] // "") | tostring) + "|" + ((.[$l + "-channel"] // $ch) | tostring) + "|" +
         ((.[$l + "-source"] // $src) | tostring) + "|" + ((.[$l + "-source-namespace"] // $srcns) | tostring)
-    ' "$values_file" 2>/dev/null | tr -d "'\"\r" | sort -u
+    ' "$values_file" 2>/dev/null | tr -d "'\"\r" | awk '!seen[$0]++'
 }
 
 extract_operators() {
@@ -1471,11 +1472,17 @@ extract_operators() {
                     # only if another entry or file enables the operator.
                     [[ "$entry_on" != "true" ]] && inherits="~"
                 fi
-                [[ -z "$inherits" ]] && found=1
+                if [[ -n "$inherits" ]]; then
+                    # Only the channel is taken from an inheriting entry: the source comes from the
+                    # entry that enables the operator, possibly in another file, so none is required.
+                    [[ -n "$channel" ]] && echo "~$operator_name|$channel||"
+                    continue
+                fi
+                found=1
                 # A missing field used to drop the operator without a word. The policy's own default
                 # would apply on the cluster, but this script cannot read it, so name the gap and fail.
                 if [[ -n "$channel" && -n "$source" && -n "$source_namespace" ]]; then
-                    echo "$inherits$operator_name|$channel|$source|$source_namespace"
+                    echo "$operator_name|$channel|$source|$source_namespace"
                 else
                     log_error "$(basename "$values_file"): $label_name is enabled but $label_name-channel, -source or -source-namespace is not set" >&2
                     touch "$EXTRACT_ERRORS_FILE"

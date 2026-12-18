@@ -27,8 +27,9 @@ type channel struct {
 }
 
 type pkg struct {
-	Name     string    `yaml:"name"`
-	Channels []channel `yaml:"channels"`
+	Name           string    `yaml:"name"`
+	DefaultChannel string    `yaml:"defaultChannel"`
+	Channels       []channel `yaml:"channels"`
 }
 
 type imageSet struct {
@@ -250,18 +251,23 @@ func TestPinValidatedOnItsOwnChannel(t *testing.T) {
 // Two clusters in one values file, each on a different channel of the same package, each
 // pinning a CSV only its own channel carries. Each pin must be validated and emitted on the
 // channel of the entry that supplied it: the file's first -channel label must not be assigned
-// to both pins. clusterset.yaml requests stable-3.18, so both channels are mirrored.
+// to both pins. clusterset.yaml requests stable-3.18, so both channels are mirrored. Each cluster file
+// asks for stable-3.17 a different way, one of them inheriting the enable flag and source.
 func TestPinsInOneFileValidatedOnTheirOwnChannels(t *testing.T) {
-	log, set, err := generate(t, nil, "clusterset.yaml", "cluster-two-channel-pins.yaml")
-	if err != nil {
-		t.Fatalf("generation failed: %v\n%s", err, log)
-	}
-	got := channels(t, set)
-	if c := got["quay-operator/stable-3.17"]; c.MinVersion != "3.17.2" {
-		t.Errorf("quay-operator/stable-3.17 minVersion = %q, want 3.17.2 (the first entry's pin, on its own channel)", c.MinVersion)
-	}
-	if c := got["quay-operator/stable-3.18"]; c.MinVersion != "3.18.0" {
-		t.Errorf("quay-operator/stable-3.18 minVersion = %q, want 3.18.0 (3.18.0 from clusterset.yaml and 3.18.1 from the second entry)", c.MinVersion)
+	for _, file := range []string{"cluster-two-channel-pins.yaml", "cluster-channel-only.yaml"} {
+		t.Run(file, func(t *testing.T) {
+			log, set, err := generate(t, nil, "clusterset.yaml", file)
+			if err != nil {
+				t.Fatalf("generation failed: %v\n%s", err, log)
+			}
+			got := channels(t, set)
+			if c := got["quay-operator/stable-3.17"]; c.MinVersion != "3.17.2" {
+				t.Errorf("quay-operator/stable-3.17 minVersion = %q, want 3.17.2 (the cluster's pin, on its own channel)", c.MinVersion)
+			}
+			if c := got["quay-operator/stable-3.18"]; c.MinVersion != "3.18.0" {
+				t.Errorf("quay-operator/stable-3.18 minVersion = %q, want 3.18.0 (from clusterset.yaml)", c.MinVersion)
+			}
+		})
 	}
 }
 
@@ -269,7 +275,10 @@ func TestPinsInOneFileValidatedOnTheirOwnChannels(t *testing.T) {
 // channel is mirrored and its pin validated there, not only the first channel the file names. Each
 // fixture writes the same two entries a different way.
 func TestOneFileMirrorsEachEntrysChannel(t *testing.T) {
-	for _, file := range []string{"cluster-two-channel-pins.yaml", "cluster-inherited-channel.yaml"} {
+	for file, wantDefault := range map[string]string{
+		"cluster-two-channel-pins.yaml":  "stable-3.18", // declared first
+		"cluster-inherited-channel.yaml": "stable-3.17", // the entry that enables Quay
+	} {
 		t.Run(file, func(t *testing.T) {
 			log, set, err := generate(t, nil, file)
 			if err != nil {
@@ -281,6 +290,13 @@ func TestOneFileMirrorsEachEntrysChannel(t *testing.T) {
 			}
 			if c := got["quay-operator/stable-3.18"]; c.MinVersion != "3.18.1" {
 				t.Errorf("quay-operator/stable-3.18 minVersion = %q, want 3.18.1 (the second entry's channel and pin)", c.MinVersion)
+			}
+			for _, op := range set.Mirror.Operators {
+				for _, p := range op.Packages {
+					if p.Name == "quay-operator" && p.DefaultChannel != wantDefault {
+						t.Errorf("quay-operator defaultChannel = %q, want %q", p.DefaultChannel, wantDefault)
+					}
+				}
 			}
 		})
 	}
