@@ -1,19 +1,39 @@
 # OLM configuration
 
-Turns off OLM's copied ClusterServiceVersions (`OLMConfig cluster`,
-`spec.features.disableCopiedCSVs: true`). An operator installed for all namespaces otherwise has a
-copy of its CSV in every namespace, which adds hundreds of large objects to etcd on a hub with many
-namespaces.
+Sets cluster-wide Operator Lifecycle Manager Classic options on the `OLMConfig cluster` singleton.
+Each option has its own policy and its own label.
 
-| Policy | What it does |
-|---|---|
-| `policy-olm-config` | Sets `disableCopiedCSVs: true` on the `OLMConfig` singleton |
-| `policy-olm-config-ready-test` | Inform: OLM reports the `DisabledCopiedCSVs` condition as True |
+| Policy | Label | What it does |
+|---|---|---|
+| `policy-olm-config` | `olm-disable-copied-csvs: 'true'` | Sets `disableCopiedCSVs: true` |
+| `policy-olm-config-ready-test` | `olm-disable-copied-csvs: 'true'` | Inform: OLM reports the `DisabledCopiedCSVs` condition as True |
+| `policy-olm-role-aggregation` | `olm-disable-role-aggregation: 'true'` | Sets `roleAggregation.disable: true` |
 
-Enable it with the label `olm-disable-copied-csvs: 'true'`.
+AutoShift does not prune, so a field stays as it was last set after its policy is removed. To turn an
+option back on, remove its label first. Wait until the policy no longer applies to the cluster, then
+set the field back by hand. Setting the field earlier lets enforcement set it back.
+
+## Copied CSVs
+
+An operator installed for all namespaces otherwise has a copy of its CSV in every namespace, which
+adds hundreds of large objects to etcd on a hub with many namespaces.
 
 Users without cluster-wide rights stop seeing cluster-wide operators listed in their own namespaces
-in the web console. Operators keep working. To turn copies on again, remove the label first. Wait
-until the policy no longer applies to the cluster, then set the field back to `false` by hand.
-Setting the field earlier lets enforcement set it back to `true`. AutoShift does not prune, so the
-field stays as you set it after the policy is removed.
+in the web console. Operators keep working.
+
+## Role aggregation
+
+Mitigates Red Hat security bulletin [RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022)
+(CVE-2026-133354). For every CRD that a `ClusterServiceVersion` owns, Operator Lifecycle Manager
+Classic creates a `ClusterRole` that aggregates into the default `admin` and `edit` cluster roles. Any
+user with namespace-scoped `admin` or `edit` can then create that operator's custom resources, and
+some operator controllers act on those resources with cluster-wide privileges.
+
+With aggregation turned off, OLM removes the aggregated rules when each operator next reconciles.
+Users who relied on them lose access to those operator APIs in their namespaces. Before you set the
+label, review the `RoleBinding` and `ClusterRoleBinding` objects that reference `admin`, `edit` or `view`, and
+grant any access users still need with explicit Roles.
+
+The field exists only on OpenShift releases that carry the fix. On an earlier release the API
+server drops it and `policy-olm-role-aggregation` stays `NonCompliant` until you upgrade the cluster.
+Turning off aggregation does not revoke access granted some other way, nor undo earlier misuse.

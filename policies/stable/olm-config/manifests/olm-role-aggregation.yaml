@@ -1,0 +1,17 @@
+# Turns off OLM Classic role aggregation (RHSB-2026-022, CVE-2026-133354). For every CRD a CSV
+# owns, OLM Classic creates a ClusterRole that aggregates into the cluster-wide admin and edit
+# ClusterRoles, so any user with namespace-scoped admin or edit can create that operator's custom
+# resources. Several operator controllers act on those resources with cluster-wide rights.
+#
+# Needs an OpenShift release whose OLMConfig CRD has spec.features.roleAggregation. On an older
+# release the API server prunes the field and this policy stays NonCompliant: upgrade the cluster.
+#
+# OLMConfig is a cluster singleton named cluster. musthave sets only this field.
+apiVersion: operators.coreos.com/v1
+kind: OLMConfig
+metadata:
+  name: cluster
+spec:
+  features:
+    roleAggregation:
+      disable: true

@@ -3096,6 +3096,9 @@ hubClusterSets:
       # =======================================================================
       # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
       olm-disable-copied-csvs: 'true'
+      # Turns off OLM Classic role aggregation (RHSB-2026-022): namespace admin and edit users stop
+      # inheriting rights on operator APIs. Grant any access they still need with explicit RBAC first.
+      olm-disable-role-aggregation: 'true'
 
       # =======================================================================
       # Master Node Kubelet Configuration (SNO / Compact clusters)

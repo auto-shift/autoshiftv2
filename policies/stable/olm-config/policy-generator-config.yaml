@@ -50,3 +50,16 @@ policies:
         on a cluster with many namespaces.
     manifests:
       - path: test/olm-config-ready.yaml
+  # OLMConfig with role aggregation turned off (RHSB-2026-022).
+  - name: policy-olm-role-aggregation
+    severity: high
+    standards:
+      - NIST SP 800-53
+    categories:
+      - AC Access Control
+    controls:
+      - AC-6 Least Privilege
+    placement:
+      placementPath: placement-olm-role-aggregation.yaml
+    manifests:
+      - path: manifests/olm-role-aggregation.yaml
