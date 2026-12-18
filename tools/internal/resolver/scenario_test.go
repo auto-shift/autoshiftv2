@@ -45,6 +45,7 @@ import (
 // Every policy chart resolves in every scenario, so a scenario also catches its settings breaking a
 // policy it was not written for. A full run costs a few seconds per scenario.
 func TestScenarios(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	scenariosDir := filepath.Join(root, "tools", "testdata", "scenarios")
 	specs, err := filepath.Glob(filepath.Join(scenariosDir, "*", "values.yaml"))

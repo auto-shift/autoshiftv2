@@ -41,6 +41,7 @@ func runMutated(
 	configs *ExampleConfigs,
 	declared map[string]*labels.Declared,
 	mutateLabels func(map[string]string),
+	only []string,
 ) (map[string]ChartResult, *labels.Report) {
 	t.Helper()
 
@@ -73,7 +74,8 @@ func runMutated(
 		t.Fatalf("NewSpokeResolver: %v", err)
 	}
 
-	consumed, results, err := RunPipeline(policiesDir, ctx, nil, r, spokeR, declared, configs, testdataDir)
+	consumed, results, err := RunPipelineWithOptions(policiesDir, ctx, nil, r, spokeR, declared, configs, testdataDir,
+		PipelineOptions{Only: only})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)
 	}
@@ -95,6 +97,7 @@ func runMutated(
 // This is the negative-test counterpart of TestPipeline_EndToEnd: it proves
 // the detection mechanism works, not just that the current config is clean.
 func TestPipeline_MutationSweep(t *testing.T) {
+	t.Parallel()
 	// Suppress klog output — mutation cases intentionally trigger hub-resolution
 	// errors which klog logs with full policy JSON. All assertions use t.Error,
 	// so suppressing the library noise keeps the output readable.
@@ -358,7 +361,13 @@ func TestPipeline_MutationSweep(t *testing.T) {
 				tc.mutateDeclared(decl)
 			}
 
-			byPolicy, report := runMutated(t, root, cfg, decl, tc.mutateLabels)
+			// A case that checks one policy renders only that one. A label contract case needs
+			// every policy's consumed labels, so it renders them all.
+			var only []string
+			if tc.expectMissingLabel == "" && tc.expectAbsentInPolicy != "" {
+				only = []string{tc.expectAbsentInPolicy}
+			}
+			byPolicy, report := runMutated(t, root, cfg, decl, tc.mutateLabels, only)
 
 			// --- output absence check ---
 			if tc.expectAbsentInPolicy != "" {

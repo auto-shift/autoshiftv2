@@ -86,11 +86,22 @@ install-policy-generator: ## Install kustomize + ACM PolicyGenerator plugin (rep
 	@printf "    export KUSTOMIZE_BIN=$(TOOLS_DIR)/kustomize\n"
 	@printf "    export KUSTOMIZE_PLUGIN_HOME=$(KUSTOMIZE_PLUGIN_HOME)\n"
 
+# The imageset generator tests take minutes and exercise only scripts/generate-imageset-config.sh
+# against their own fixtures, so they run in test-imageset, not on every test run.
+IMAGESET_PKG := ./internal/imageset
+GOTESTFLAGS ?=
+
 .PHONY: test
-test: ## Run the policy validation suite (what CI runs: render, resolution, label contract, detection)
+test: ## Run the policy validation suite (render, resolution, label contract, detection); excludes the imageset generator tests
 	@printf "$(BLUE)[INFO]$(NC) Validating policies...\n"
-	@cd tools && go test -tags integration ./... -count=1
+	@cd tools && go test -tags integration $(GOTESTFLAGS) -count=1 $$(go list ./... | grep -v '/internal/imageset$$')
 	@printf "$(GREEN)✓$(NC) Policies validated\n"
+
+.PHONY: test-imageset
+test-imageset: ## Run the imageset generator tests (slow; run after changing scripts/generate-imageset-config.sh)
+	@printf "$(BLUE)[INFO]$(NC) Testing the imageset generator...\n"
+	@cd tools && go test -tags integration $(GOTESTFLAGS) -count=1 $(IMAGESET_PKG)
+	@printf "$(GREEN)✓$(NC) Imageset generator tested\n"
 
 .PHONY: verify
 verify: test lint ## The suite plus helm lint, prose lint and the docs build

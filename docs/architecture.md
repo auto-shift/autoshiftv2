@@ -21,12 +21,12 @@ Two product architectures do the actual work.
 runs the central controllers. Every other cluster runs a klusterlet agent registered to exactly
 one hub, which is the constraint that shapes the hub-of-hubs topology described later on this
 page. See
-[Multicluster architecture](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.17/html/about/welcome-to-red-hat-advanced-cluster-management-for-kubernetes#multicluster-architecture).
+[Multicluster architecture](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html/about/welcome-to-red-hat-advanced-cluster-management-for-kubernetes#multicluster-architecture).
 
 Its governance policy framework is what distributes AutoShift's policies. A policy propagator on
 the hub creates a replicated policy in each managed cluster namespace, and a configuration policy
 controller on the managed cluster enforces it and reports compliance back. Reading
-[Governance policy framework architecture](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/2.17/html/governance/governance#governance-architecture)
+[Governance policy framework architecture](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html/governance/governance#governance-architecture)
 is worthwhile before treating any AutoShift policy behavior as unexpected, because most of what
 looks like AutoShift is this framework.
 

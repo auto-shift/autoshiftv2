@@ -185,10 +185,33 @@ jobs:
           govulncheck ./...
 
       - name: Validate policies (render, hub/spoke resolution, config coverage, label contract, policy name lengths, detection)
-        working-directory: tools
-        run: go test -tags integration ./... -v -count=1
+        run: make test GOTESTFLAGS=-v
         env:
           LABEL_REPORT_OUTPUT: ${{ github.workspace }}/label-contract-report.md
+
+      # The imageset generator tests take minutes and read only the generator and their own fixtures,
+      # so a pull request runs them only when one of those, the Makefile or this workflow changes.
+      # Every other event runs them.
+      - name: Check for imageset generator changes
+        id: imageset
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(scripts/generate-imageset-config\.sh|tools/internal/imageset/|tools/go\.(mod|sum)$|Makefile$|\.github/workflows/ci\.yaml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test the imageset generator
+        if: steps.imageset.outputs.run == 'true'
+        run: make test-imageset GOTESTFLAGS=-v
 
       - name: Upload label contract report
         if: always()
@@ -300,7 +323,7 @@ jobs:
           # an unexplained "vale: command not found".
           set -euo pipefail
           # renovate: datasource=github-releases depName=errata-ai/vale extractVersion=^v(?<version>.+)$
-          VALE_VERSION=3.31.0
+          VALE_VERSION=3.32.0
           mkdir -p "$HOME/.local/bin"
           curl -sfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
             | tar -xz -C "$HOME/.local/bin" vale

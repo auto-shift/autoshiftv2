@@ -17,7 +17,7 @@ and its managed clusters. Read [docs/architecture.md](docs/architecture.md) befo
 | `autoshift/values/clustersets/` | Per-clusterset profiles plus `_example.yaml`, the full label catalog |
 | `autoshift/values/clusters/` | Per-cluster overrides plus `_example*.yaml` reference files |
 | `policies/{stable,certified,community}/<name>/` | One policy per directory, auto-discovered |
-| `components/operator-install/` | Shared source-agnostic operator install interface |
+| `components/operator-install/`, `operator-uninstall/` | Shared operator install interface, and the teardown behind `autoshift.io/<component>: uninstall` ([removing an operator](docs/policy-behavior.md#removing-an-operator)) |
 | `tools/` | Go module holding the policy validation suite |
 | `versions.yaml` | Every pinned version, what it derives from, and each file that must agree. `TestVersionPins` enforces it |
 
@@ -54,12 +54,13 @@ Every pinned version lives in `versions.yaml`. When adding one, record it there 
 
 ```bash
 make install-policy-generator   # one-time: kustomize + PolicyGenerator plugin into .tools/
-make test                       # the validation suite, what CI's validate-policies job runs (~30s)
+make test                       # the validation suite, what CI's validate-policies job runs (under a minute)
 make verify                     # make test + helm lint + prose lint + docs build
 ```
 
 `make test` is the one command after changing `policies/`, `autoshift/values/` or `tools/`. It is
-what CI's `validate-policies` job runs, and CI adds only `govulncheck`; the pre-commit hook adds
+what CI's `validate-policies` job runs, and CI adds only `govulncheck` and, when the imageset
+generator changes, `make test-imageset`; the pre-commit hook adds
 gitleaks and helm lint. `make verify` adds helm lint on every chart, Vale and the docs build, which
 report skipped outside the devcontainer.
 

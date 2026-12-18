@@ -144,3 +144,36 @@ policies:
       placementPath: placement-backup.yaml
     manifests:
       - path: manifests/backup
+  # ---- Teardown. Runs only when autoshift.io/quay reads 'uninstall' or 'uninstall-operands' ----
+  # Operands first, while the operator is alive to clear their finalizers, then the operator.
+  # Deleting a QuayRegistry deletes the registry it runs, including its database.
+  - name: policy-quay-remove-operands
+    placement:
+      placementPath: placement-remove-operands.yaml
+    manifests:
+      - path: manifests/remove-operands
+    customMessage:
+      compliant: >-
+        Every top-level Quay operand has been deleted, or none exist. This reports the delete
+        calls, not completion: policy-quay-operands-gone says when they are gone.
+  # The barrier. enforce mustnothave reports Compliant once the delete call returns, so an inform
+  # copy that issues no call is what truthfully says the operands are gone.
+  - name: policy-quay-operands-gone
+    remediationAction: inform
+    placement:
+      placementPath: placement-operands-gone.yaml
+    manifests:
+      - path: manifests/operands-gone
+    customMessage:
+      compliant: >-
+        No Quay operand remains on this cluster.
+      noncompliant: >-
+        Quay operands are still present, most often Terminating while the operator clears their
+        finalizers. The operator is not removed until this is Compliant.
+  - name: policy-quay-remove-operator
+    dependencies:
+      - name: policy-quay-operands-gone
+    placement:
+      placementPath: placement-remove-operator.yaml
+    manifests:
+      - path: manifests/remove-operator

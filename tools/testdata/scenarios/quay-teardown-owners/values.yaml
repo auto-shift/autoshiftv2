@@ -1,0 +1,12 @@
+# A per-cluster override, shaped exactly like autoshift/values/clusters/<cluster>.yaml and layered
+# on autoshift/values/clustersets/_example.yaml.
+#
+# Red Hat Quay torn down with quay: 'uninstall', on a cluster where one QuayRegistry is owned both by
+# another QuayRegistry and by an object of another operator. Garbage collection keeps that object
+# while the foreign owner exists, so the teardown must treat it as foreign and not wait on it, or
+# policy-quay-operands-gone stays NonCompliant and the operator is never removed. A child whose only
+# owner is a QuayRegistry is still waited for.
+clusters:
+  quay-teardown-owners:
+    labels:
+      quay: 'uninstall'

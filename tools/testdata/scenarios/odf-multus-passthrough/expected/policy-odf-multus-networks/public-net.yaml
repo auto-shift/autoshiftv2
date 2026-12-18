@@ -1,0 +1,16 @@
+# The public NAD under its configured name, with the structured defaults: macvlan, bridge mode,
+# whereabouts.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: storage-public
+  namespace: openshift-storage
+spec:
+  config:
+    cniVersion: 0.3.1
+    type: macvlan
+    master: eno8403
+    mode: bridge
+    ipam:
+      type: whereabouts
+      range: 10.10.30.0/24

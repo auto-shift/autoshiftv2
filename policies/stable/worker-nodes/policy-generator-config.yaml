@@ -30,6 +30,8 @@ policies:
       - path: manifests/worker-node-config.yaml
     placement:
       placementPath: placement-worker-node-config.yaml
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   - name: policy-worker-nodes-aws
     pruneObjectBehavior: None
     manifests:
