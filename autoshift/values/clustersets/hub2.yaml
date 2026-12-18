@@ -2,6 +2,9 @@
 hubClusterSets:
   hub2:
     config:
+      acm:
+        search:
+          storageClass: 'gp3-csi' # loki-storageclass on this profile
       # Compliance Operator scans. Profiles are PINNED to a version: ocp4-stig tracks whatever
       # DISA publishes next, so an unpinned name would silently change what is measured and, with
       # autoApply on, change the cluster. Adopting a new release means adding an entry.
@@ -51,9 +54,7 @@ hubClusterSets:
       autoshift-console: 'true'
       ### Advanced Cluster Management
       acm-observability: 'true'
-      acm-search-storage: 'true'
-      # acm-search-storage-class: 'ocs-storagecluster-ceph-rbd'
-      # acm-search-storage-size: '100Gi'
+      acm-search: 'true' # settings are config.acm.search
       # Import this hub into Global Hub. Per managed hub: the global hub's own clusterset
       # does not set this. Default mode needs self-managed 'false', as set above. Removing this
       # stops AutoShift importing the hub but does not detach it; see the global-hub README.

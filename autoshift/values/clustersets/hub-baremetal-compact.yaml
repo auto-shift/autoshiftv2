@@ -11,6 +11,9 @@ excludePolicies:
 hubClusterSets:
   hub:
     config:
+      acm:
+        search:
+          storageClass: 'ocs-storagecluster-ceph-rbd' # loki-storageclass on this profile
       # Images for AutoShift's own helper Jobs, which need only the oc command.
       # Blank is the right value on bare metal: each Job resolves its image from
       # this cluster's openshift/cli ImageStream, a digest against the release
@@ -43,9 +46,7 @@ hubClusterSets:
       acm-availability-config: 'High'
       acm-observability: 'true'
       # acm-enable-provisioning: 'false'
-      acm-search-storage: 'true'
-      # acm-search-storage-class: 'ocs-storagecluster-ceph-rbd'
-      # acm-search-storage-size: '100Gi'
+      acm-search: 'true' # settings are config.acm.search
       ### OpenShift Gitops
       gitops: 'true' # is expected to be installed on all hub clusters
       gitops-subscription-name: openshift-gitops-operator

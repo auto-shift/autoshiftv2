@@ -2,7 +2,7 @@
 
 This policy installs and configures Red Hat Advanced Cluster Management. Like every other policy it is
 rendered by **PolicyGenerator** (`kustomization.yaml` → `policy-generator-config.yaml`), generating the
-policies for operator install, MultiClusterHub, observability, search-storage, add-on tuning, and
+policies for operator install, MultiClusterHub, observability, search, add-on tuning, and
 provisioning.
 
 The operator install uses the **shared `components/operator-install` chart** (like quay/odf/etc.) —
@@ -77,6 +77,10 @@ oc create secret generic thanos-s3-credentials \
 ```
 
 Create that Secret on every hub that runs observability, including each intermediate hub. The policy reads `access-key` and `secret-key` from it. Bucket, endpoint, and TLS come from `thanosStorage`. Set `useClusterCA: true` when the endpoint should be verified with the hub cluster CA. NooBaa still splits its bucket coordinates and credentials across the ConfigMap and Secret its claim controller writes.
+
+## Search
+
+`autoshift.io/acm-search` places `policy-acm-search`. `config.acm.search` accepts `storageClass`, `database`, `indexer`, `collector`, and `queryapi`. `database` accepts `storage`, `storageClass`, and `resources`. The other pods accept `resources`. `resources` accepts `requests` and `limits`, and those accept `cpu` and `memory`. Any other field fails the policy. `database.storage` defaults to `100Gi`. `database.storageClass` overrides the shared class. The policy fails when no storage class is set, because Search keeps its database on `emptyDir` until a storage class is named. Removing a pod's `resources` block removes that map from the Search object, so the operator defaults apply again. Fields this policy does not set stay on the object.
 
 ## Version pinning
 

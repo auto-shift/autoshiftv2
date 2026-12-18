@@ -1,7 +1,7 @@
 apiVersion: cluster.open-cluster-management.io/v1beta1
 kind: Placement
 metadata:
-  name: placement-acm-search-storage
+  name: placement-acm-search
   namespace: ${POLICY_NAMESPACE}
 spec:
   # No spec.clusterSets: selects across the namespace's ManagedClusterSetBindings filtered by the
@@ -15,7 +15,7 @@ spec:
               operator: In
               values:
                 - 'hub'
-            - key: 'autoshift.io/acm-search-storage'
+            - key: 'autoshift.io/acm-search'
               operator: In
               values:
                 - 'true'
