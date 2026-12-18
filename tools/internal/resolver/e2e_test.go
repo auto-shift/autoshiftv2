@@ -49,6 +49,7 @@ func lookupHint(errMsg string) string {
 //   - fails if any hub or spoke resolution error occurs
 //   - fails if the label contract has Missing keys (consumed but not declared)
 func TestPipeline_EndToEnd(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 
 	policiesDir := filepath.Join(root, "policies")

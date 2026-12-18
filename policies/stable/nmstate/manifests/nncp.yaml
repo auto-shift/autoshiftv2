@@ -161,7 +161,15 @@ object-templates-raw: |
     {{hub- $stp := (index $bridge "stp" | default false) hub}}
     {{hub- $allowExtraPatch := (index $bridge "allowExtraPatchPorts" | default true) hub}}
     {{hub- $bridgePorts := (index $bridge "ports" | default list) hub}}
-    {{hub- $mcastSnooping := (index $bridge "mcastSnooping" | default "") hub}}
+    {{hub- /* hasKey, not default: default treats false as empty, so mcastSnooping: false never rendered */hub}}
+    {{hub- $hasMcastSnooping := hasKey $bridge "mcastSnooping" hub}}
+    {{hub- /* OpenShift docs (dedicated OVS bridge for a localnet): "Even when no IP address is needed,
+           the internal OVS interface is required for correct OVS operation", named like the bridge.
+           On by default; internalInterface: false opts out. */hub}}
+    {{hub- $internal := ternary (index $bridge "internalInterface") true (hasKey $bridge "internalInterface") hub}}
+    {{hub- if and $internal (not (has $bridgeName $bridgePorts)) hub}}
+      {{hub- $bridgePorts = append $bridgePorts $bridgeName hub}}
+    {{hub- end hub}}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: nmstate.io/v1
@@ -182,14 +190,23 @@ object-templates-raw: |
                 allow-extra-patch-ports: {{hub $allowExtraPatch hub}}
                 options:
                   stp: {{hub $stp hub}}
-      {{hub- if $mcastSnooping hub}}
-                  mcast-snooping-enable: {{hub $mcastSnooping hub}}
+      {{hub- if $hasMcastSnooping hub}}
+                  mcast-snooping-enable: {{hub index $bridge "mcastSnooping" hub}}
       {{hub- end hub}}
       {{hub- if (gt (len $bridgePorts) 0) hub}}
                 port:
         {{hub- range $_, $port := $bridgePorts hub}}
                   - name: {{hub $port hub}}
         {{hub- end hub}}
+      {{hub- end hub}}
+      {{hub- if $internal hub}}
+            - name: {{hub $bridgeName hub}}
+              type: ovs-interface
+              state: up
+              ipv4:
+                enabled: false
+              ipv6:
+                enabled: false
       {{hub- end hub}}
   {{hub- end hub}}
   {{hub- $dnsServers := (index $dns "servers" | default list) hub}}
