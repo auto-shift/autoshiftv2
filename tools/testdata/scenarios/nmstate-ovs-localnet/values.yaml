@@ -1,0 +1,37 @@
+# OVN localnet on dedicated OVS bridges (VMs on physical networks through ClusterUserDefinedNetworks):
+# a process-bus bridge on its own NIC, a station bridge on a VLAN sub-interface of the machine-network
+# NIC (br-ex sits on another VLAN of it, so its physnet can't carry these VLANs), the bridge mappings,
+# and one bridge that opts out of the internal interface. Guards the ovsBridges internal
+# ovs-interface (default on, not duplicated when listed in ports, internalInterface: false) and
+# ovnMappings.
+hubClusterSets:
+  hub:
+    labels:
+      nmstate: 'true'
+    config:
+      networking:
+        interfaces:
+          station21-vlan:
+            type: vlan
+            name: eno8303.21
+            state: up
+            id: 21
+            base: eno8303
+        ovsBridges:
+          procbus:
+            name: br-procbus
+            ports: [eno8503]
+            mcastSnooping: false
+          station21:
+            name: br-station21
+            ports: [eno8303.21, br-station21]
+          isolated:
+            name: br-isolated
+            internalInterface: false
+        ovnMappings:
+          procbus:
+            localnet: procbus
+            bridge: br-procbus
+          station21:
+            localnet: station21
+            bridge: br-station21

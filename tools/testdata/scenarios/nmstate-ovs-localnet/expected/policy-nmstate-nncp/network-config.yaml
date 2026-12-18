@@ -1,0 +1,14 @@
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: nmstate-network-config
+spec:
+  desiredState:
+    ovn:
+      bridge-mappings:
+        - localnet: procbus
+          bridge: br-procbus
+          state: present
+        - localnet: station21
+          bridge: br-station21
+          state: present

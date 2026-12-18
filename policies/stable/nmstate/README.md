@@ -197,7 +197,13 @@ macvlan, the host cannot reach the Ceph pods through the parent interface, so ea
         stp: false                   # default: false
         allowExtraPatchPorts: true   # default: true
         mcastSnooping: false         # optional
+        internalInterface: true      # default: true
 ```
+
+Each OVS bridge gets its internal `ovs-interface` (same name as the bridge, no IPv4/IPv6) and that
+interface as a bridge port, as OpenShift documents for a dedicated OVS bridge carrying a localnet:
+the internal interface is required for correct OVS operation even without an IP. Set
+`internalInterface: false` to leave it out.
 
 ### OVN Bridge Mappings
 
