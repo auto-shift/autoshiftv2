@@ -6,6 +6,7 @@
 package versions
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -236,10 +237,16 @@ func TestVersionHolds(t *testing.T) {
 				// nothing for it. config.<label>.versions takes precedence over the label, so its
 				// entries and startingCSV are held too.
 				for _, e := range heldEntities(t, rel, body, h.Label) {
-					if e.Channel && e.Version == "" && len(e.Config.Versions) == 0 {
-						t.Errorf(`%s: %s sets %s-channel without %s-version or config.%s.versions.
+					// An entry that enables the operator subscribes to the default channel even
+					// without setting one, so it needs a pin as much as one that names a channel.
+					if (e.Channel || e.Enabled) && e.Version == "" && len(e.Config.Versions) == 0 {
+						t.Errorf(`%s: %s enables %s or sets %s-channel without %s-version or config.%s.versions.
 	       Unpinned, OLM follows the channel to %s and later. Pin a version below %s (%s).`,
-							rel, e.Where, h.Label, h.Label, h.Label, h.Below, h.Below, h.Issue)
+							rel, e.Where, h.Label, h.Label, h.Label, h.Label, h.Below, h.Below, h.Issue)
+					}
+					// The decoded label, so a quoted key the line pattern above misses is held too.
+					if e.Version != "" {
+						checkCSV(rel, e.Where+" "+h.Label+"-version", e.Version)
 					}
 					for _, csv := range e.Config.Versions {
 						checkCSV(rel, e.Where+" config."+h.Label+".versions entry", csv)
@@ -265,6 +272,7 @@ type heldConfig struct {
 type heldEntity struct {
 	Where   string // section/name
 	Channel bool   // sets <label>-channel
+	Enabled bool   // sets <label>: 'true'
 	Version string // its <label>-version label
 	Config  heldConfig
 }
@@ -298,6 +306,7 @@ func heldEntities(t *testing.T, rel string, body []byte, label string) []heldEnt
 		for name, e := range section.entities {
 			he := heldEntity{Where: section.name + "." + name}
 			_, he.Channel = e.Labels[label+"-channel"]
+			he.Enabled = strings.TrimSpace(fmt.Sprint(e.Labels[label])) == "true"
 			he.Version, _ = e.Labels[label+"-version"].(string)
 			if node, ok := e.Config[label]; ok {
 				if err := node.Decode(&he.Config); err != nil {
