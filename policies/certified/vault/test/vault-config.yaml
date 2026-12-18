@@ -1,0 +1,38 @@
+# Preflight for policy-vault, which depends on this policy. Inform only: it creates nothing.
+# - The seal settings policy-vault renders into the Vault config. Kept out of the large chart
+#   template so a failure message fits in the policy status: inside that template the template
+#   text comes first and the 4096-byte limit cuts the message off.
+# - The vault-tls Secret the Vault pods mount. policy-vault-tls is Compliant once the Certificate
+#   exists, before cert-manager issues it, so without this Vault starts on a missing Secret.
+object-templates-raw: |
+  {{hub- $vault := (dig "vault" (dict) (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml)) hub}}
+  {{hub- $labels := .ManagedClusterLabels hub}}
+  {{hub- $sealType := (index $labels "autoshift.io/vault-seal-type" | default "shamir") hub}}
+  {{hub- $kmsKeyId := (dig "kms" "keyId" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-key-id")) hub}}
+  {{hub- if eq $sealType "transit" hub}}
+  {{hub- $transitAddress := (dig "transit" "address" "" $vault | default (index $labels "autoshift.io/vault-transit-address")) hub}}
+  {{hub- if not (or $transitAddress (dig "spec" "host" "" (lookup "route.openshift.io/v1" "Route" "vault" "vault" | default dict))) hub}}
+  {{hub- fail "vault-seal-type transit needs config.vault.transit.address, or the hub Vault Route vault/vault to discover it from" hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if and (eq $sealType "awskms") (not $kmsKeyId) hub}}
+  {{hub- fail "vault-seal-type awskms needs config.vault.kms.keyId" hub}}
+  {{hub- end hub}}
+  {{hub- if eq $sealType "gcpckms" hub}}
+  {{hub- if not (and (dig "kms" "project" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-project")) (dig "kms" "keyRing" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-key-ring")) $kmsKeyId) hub}}
+  {{hub- fail "vault-seal-type gcpckms needs config.vault.kms.project, keyRing and keyId" hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- if eq $sealType "azurekeyvault" hub}}
+  {{hub- if not (and (dig "kms" "tenantId" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-tenant-id")) (dig "kms" "vaultName" "" $vault | default (index $labels "autoshift.io/vault-seal-kms-vault-name")) $kmsKeyId) hub}}
+  {{hub- fail "vault-seal-type azurekeyvault needs config.vault.kms.tenantId, vaultName and keyId" hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: vault-tls
+        namespace: vault
+      type: kubernetes.io/tls

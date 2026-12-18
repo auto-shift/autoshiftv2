@@ -1,0 +1,14 @@
+# Stub for the hub Vault's serving certificate Secret, which cert-manager writes from the vault-tls
+# Certificate. policy-vault-transit-token reads its PUBLIC ca.crt so transit spokes trust the CA that
+# issued the hub Vault certificate. Low-entropy fake values.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: vault-tls
+  namespace: vault
+type: kubernetes.io/tls
+data:
+  # fake: base64 of "test-ca-cert"
+  ca.crt: dGVzdC1jYS1jZXJ0
+  tls.crt: dGVzdC12YXVsdC1jZXJ0
+  tls.key: dGVzdC12YXVsdC1rZXk=
