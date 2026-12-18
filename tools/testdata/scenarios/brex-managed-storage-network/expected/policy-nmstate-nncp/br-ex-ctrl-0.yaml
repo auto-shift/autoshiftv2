@@ -1,0 +1,33 @@
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: nmstate-br-ex-ctrl-0
+spec:
+  desiredState:
+    interfaces:
+      - name: br-ex
+        type: ovs-interface
+        mtu: 1500
+        ipv4:
+          address:
+            - ip: 192.168.12.120
+            - ip: 169.254.0.2
+              prefix-length: 17
+      - name: br-phy
+        type: ovs-bridge
+        bridge:
+          port:
+            - name: storage-a
+              vlan:
+                mode: access
+                tag: 200
+            - name: storage-b
+              vlan:
+                mode: access
+                tag: 201
+      - name: storage-a
+        type: ovs-interface
+        mtu: 9000
+        ipv4:
+          address:
+            - ip: 10.20.0.120

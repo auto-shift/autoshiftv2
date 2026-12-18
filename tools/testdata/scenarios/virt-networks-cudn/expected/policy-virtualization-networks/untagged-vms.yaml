@@ -1,0 +1,17 @@
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: untagged-vms
+spec:
+  namespaceSelector:
+    matchExpressions:
+      - key: example.com/untagged
+        operator: Exists
+  network:
+    topology: Localnet
+    localnet:
+      role: Secondary
+      physicalNetworkName: physnet-vm
+      mtu: 9000
+      ipam:
+        mode: Disabled

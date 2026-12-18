@@ -1,0 +1,21 @@
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: vlan-300
+spec:
+  namespaceSelector:
+    matchExpressions:
+      - key: vlan-300
+        operator: Exists
+  network:
+    topology: Localnet
+    localnet:
+      role: Secondary
+      physicalNetworkName: physnet-vm
+      mtu: 1500
+      ipam:
+        mode: Disabled
+      vlan:
+        mode: Access
+        access:
+          id: 300

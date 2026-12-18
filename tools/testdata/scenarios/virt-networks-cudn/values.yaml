@@ -1,0 +1,18 @@
+# Localnet ClusterUserDefinedNetworks from config.networking.cudn: a tagged network named for its
+# VLAN, and an untagged one with its own name, selector key and MTU. Guards the vlan-<id> name and
+# selector defaults, the shared physicalNetworkName, access-mode VLANs and the per-entry MTU.
+clusters:
+  my-cluster:
+    labels:
+      virt: 'true'
+      virt-networks: 'true'
+    config:
+      networking:
+        cudn:
+          physicalNetworkName: 'physnet-vm'
+          mtu: 1500
+          vlans:
+            - id: 300
+            - name: 'untagged-vms'
+              selectorKey: 'example.com/untagged'
+              mtu: 9000
