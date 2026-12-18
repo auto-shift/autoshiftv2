@@ -181,10 +181,10 @@ object-templates-raw: |
                       {{- if and (ne $nm "") (not (has $nm $scopeNames)) }}{{- $scopeNames = append $scopeNames $nm }}{{- end }}
                     {{- end }}
                   {{- end }}
-                  ##### Fan-out namespace this cluster's store reads. Empty rolls back to the tenancy #####
-                  ##### namespace (historical broad grant). Default is eso-shared. #####
+                  ##### Fan-out namespace this cluster's store reads. Empty means eso-shared, as in the #####
+                  ##### store, so the grant never widens to the policy namespace. #####
                   {{- $clusterShared := (dig "eso" "hubBootstrap" "sharedNamespace" "eso-shared" $scopeCfg) }}
-                  {{- if eq $clusterShared "" }}{{- $clusterShared = $tenancyNs }}{{- end }}
+                  {{- if eq $clusterShared "" }}{{- $clusterShared = "eso-shared" }}{{- end }}
                   {{- $pushNames := list }}
                   {{- range $se := (dig "eso" "pushSecrets" (list) $scopeCfg) }}
                     {{- $se = ($se | default dict) }}
@@ -853,7 +853,7 @@ object-templates-raw: |
             {{- end }}
           {{- end }}
           {{- $clusterShared := (dig "eso" "hubBootstrap" "sharedNamespace" "eso-shared" $scopeCfg) }}
-          {{- if eq $clusterShared "" }}{{- $clusterShared = $tenancyNs }}{{- end }}
+          {{- if eq $clusterShared "" }}{{- $clusterShared = "eso-shared" }}{{- end }}
           {{- $pushNames := list }}
                   {{- range $se := (dig "eso" "pushSecrets" (list) $scopeCfg) }}
                     {{- $se = ($se | default dict) }}

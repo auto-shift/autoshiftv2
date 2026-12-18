@@ -8,7 +8,7 @@ object-templates-raw: |
   ##### credential is published into it. Skipped when it IS the policy namespace (that one is #####
   ##### owned by policy-foundation) so this stays a no-op on the historical default. #####
   {{hub- $sharedNs := (dig "eso" "hubBootstrap" "sharedNamespace" "eso-shared" $clusterConfig) hub}}
-  {{hub- if eq $sharedNs "" hub}}{{hub- $sharedNs = "${POLICY_NAMESPACE}" hub}}{{hub- end hub}}
+  {{hub- if eq $sharedNs "" hub}}{{hub- $sharedNs = "eso-shared" hub}}{{hub- end hub}}
   {{hub- if ne $sharedNs "${POLICY_NAMESPACE}" hub}}
   - complianceType: musthave
     objectDefinition:

@@ -37,8 +37,7 @@ object-templates-raw: |
           {{hub- end hub}}
           {{hub- $storeName := (index $hubBootstrap "storeName" | default "hub-bootstrap") hub}}
           {{hub- $sharedNs := (index $hubBootstrap "sharedNamespace" | default "eso-shared") hub}}
-          {{hub- if eq $sharedNs "" hub}}{{hub- $sharedNs = "${POLICY_NAMESPACE}" hub}}{{hub- end hub}}
-          {{hub- $writebackNs := "eso-writeback" hub}}
+                    {{hub- $writebackNs := "eso-writeback" hub}}
           {{hub- if hasKey $hubBootstrap "writebackNamespace" hub}}{{hub- $writebackNs = (printf "%v" (index $hubBootstrap "writebackNamespace")) hub}}{{hub- end hub}}
           ##### Optional additional read stores: same cert/hub URL as hub-bootstrap, each with its #####
           ##### own remoteNamespace on the parent (hubBootstrap.additionalReadStores[]). #####
@@ -623,8 +622,7 @@ object-templates-raw: |
   {{hub- end hub}}
   {{hub- $storeName := (index $hubBootstrap "storeName" | default "hub-bootstrap") hub}}
   {{hub- $sharedNs := (index $hubBootstrap "sharedNamespace" | default "eso-shared") hub}}
-  {{hub- if eq $sharedNs "" hub}}{{hub- $sharedNs = "${POLICY_NAMESPACE}" hub}}{{hub- end hub}}
-  {{hub- $writebackNs := "eso-writeback" hub}}
+    {{hub- $writebackNs := "eso-writeback" hub}}
   {{hub- if hasKey $hubBootstrap "writebackNamespace" hub}}{{hub- $writebackNs = (printf "%v" (index $hubBootstrap "writebackNamespace")) hub}}{{hub- end hub}}
   ##### Optional additional read stores: same cert/hub URL as hub-bootstrap, each with its #####
   ##### own remoteNamespace on the parent (hubBootstrap.additionalReadStores[]). #####

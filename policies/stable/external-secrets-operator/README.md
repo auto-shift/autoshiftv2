@@ -104,8 +104,8 @@ flowchart TB
 > hop's *detection* latency is its **compliant** `evaluationInterval` (default 10m), not the 30s
 > noncompliant one — so the fail-window can be tens of minutes with defaults. During it,
 > already-synced Secrets persist; only refreshes/new pulls error. The **default-signer path has
-> no such window** (it ships the CA bundle, not a leaf). To avoid leaf-pinning with a custom
-> serving cert, point `hubCASource{Namespace,Name,Key}` at a stable CA bundle.
+> no such window** (it ships the CA bundle, not a leaf). A named serving cert for the external
+> host always selects the leaf path; there is no setting that substitutes a CA bundle for it.
 
 The same server-trust pattern, decoupled from the bootstrap hub, is available **per store** for a
 *user-defined* kubernetes store reading an *arbitrary* remote apiserver: add a `caSource` to the
@@ -1868,10 +1868,12 @@ on/off in any mode; explicitly-set fields always win.
   message calls this out explicitly.
 - **Serving CA is resolved on the hub** by the serving-ca policy (custom named cert for the external
   apiserver host → operator-managed serving-CA bundle), stashed in the policy namespace, then copied
-  to spokes. The fallback bundle is `values.yaml` `hubCASource{Namespace,Name,Key}`. **Named-cert
+  to spokes. The fallback is the operator-managed bundle
+  `openshift-config-managed/kube-apiserver-server-ca` (key `ca-bundle.crt`). **Named-cert
   caveat:** that path pins the serving leaf chain (not a CA), so on serving-cert rotation there is a
   one-`evalInterval` window where the spoke trusts the stale leaf and reads fail closed; the
-  operator-managed fallback is rotation-clean. Point `hubCASource*` at a stable custom CA to avoid it.
+  operator-managed fallback is rotation-clean. The window closes on the next evaluation; no setting
+  substitutes a CA bundle for a named cert.
 
 ### What a child may read (`sharedNamespace`)
 
@@ -1905,8 +1907,10 @@ The store also carries `spec.conditions`. By default only the operand namespace,
 `config.defaultSecretsNamespace` may create ExternalSecrets against hub-bootstrap. Add more with
 `consumerNamespaces` or `consumerNamespaceSelector`.
 
-An empty `sharedNamespace` does not select the policy namespace. The store applies `default`
-before that empty check, and `default` treats `""` as missing, so the value stays `eso-shared`.
+An empty `sharedNamespace` does not select the policy namespace. The store and the client CA
+policies both treat `""` as `eso-shared`, so the reader grant matches the namespace the store
+reads. A broad reader Role that an earlier release created in the policy namespace is swept on
+the next evaluation.
 
 ### Additional parent-read stores (`additionalReadStores`)
 
@@ -2634,7 +2638,8 @@ oc get rolebinding -A | grep eso-secret-reader
 oc get configmap remote-ca -n <ManagedClusterName>   # e.g. local-cluster (= the store's caProvider.name)
 
 # hub bootstrap (policy-eso-boot-clientca-self), on the hub:
-oc get clusterissuer hub-bootstrap-selfsigned hub-bootstrap-ca-issuer
+oc get clusterissuer hub-bootstrap-selfsigned
+oc get issuer hub-bootstrap-ca-issuer -n cert-manager
 oc get certificate hub-bootstrap-ca -n cert-manager          # the self-signed bootstrap CA
 oc get configmap hub-bootstrap-client-ca -n openshift-config # CA wired into apiserver clientCA
 oc get apiserver cluster -o jsonpath='{.spec.clientCA.name}'
