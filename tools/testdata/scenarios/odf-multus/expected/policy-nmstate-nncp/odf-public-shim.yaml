@@ -1,0 +1,38 @@
+# The node shim ODF requires on the public network: a mac-vlan on the storage NIC, in bridge mode
+# and promiscuous, with the host's own static address, so the host and the Ceph pods on the same
+# NIC can reach each other. The parent NIC itself carries no address.
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: nmstate-host-master-0
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: master-0.test-cluster.test.example.com
+  desiredState:
+    interfaces:
+      - name: odf-pub-shim
+        type: mac-vlan
+        state: up
+        mac-vlan:
+          base-iface: ens3f0
+          mode: bridge
+          promiscuous: true
+        ipv4:
+          enabled: true
+          dhcp: false
+          address:
+            - ip: 10.10.30.41
+              prefix-length: 24
+---
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: nmstate-ethernet-storage-nic
+spec:
+  desiredState:
+    interfaces:
+      - name: ens3f0
+        type: ethernet
+        mtu: 9000
+        ipv4:
+          enabled: false

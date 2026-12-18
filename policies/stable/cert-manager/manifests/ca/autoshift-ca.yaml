@@ -41,10 +41,12 @@ object-templates-raw: |
         commonName: autoshift-ca
         secretName: autoshift-ca
         # Long-lived root per NIST SP 800-57 (roots are long-lived; the SERVING certs it signs rotate).
-        # rotationPolicy defaults to Never, so renewal REUSES the key — CA identity/trust is unchanged.
+        # rotationPolicy Never makes renewal REUSE the key, so CA identity and trust are unchanged. It is
+        # set explicitly: cert-manager 1.18 changed the default to Always, which rotates the key.
         duration: 17520h0m0s        # 2y
         renewBefore: 2160h0m0s      # renew 90d before expiry
         privateKey:
+          rotationPolicy: Never
           algorithm: ECDSA
           size: 384                 # P-384: FIPS 140-approved, higher-assurance curve for FedRAMP High
         issuerRef:

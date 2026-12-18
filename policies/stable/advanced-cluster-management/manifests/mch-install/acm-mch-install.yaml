@@ -6,6 +6,13 @@ object-templates-raw: |
       metadata:
         name: multiclusterhub
         namespace: open-cluster-management
+        {{- /* From 5.0 the MultiClusterHub copies its own Subscription's approval onto the
+               multicluster engine Subscription. A pinned acm-version makes the ACM Subscription
+               Manual, so the engine would turn Manual too, and nothing approves its InstallPlans:
+               its upgrades would wait forever. The annotation keeps the engine on Automatic, as
+               on 2.17. It moves only within the channel the MultiClusterHub sets for it. */}}
+        annotations:
+          installer.open-cluster-management.io/mce-subscription-spec: '{"installPlanApproval":"Automatic"}'
       spec:
         availabilityConfig: '{{hub $availability_config := index .ManagedClusterLabels "autoshift.io/acm-availability-config" | default "High" -hub}} {{hub print (substr 0 1 $availability_config | upper) (substr 1 (len $availability_config) $availability_config) -hub}}'
         {{- $selfmanaged := {{hub (index .ManagedClusterLabels "autoshift.io/self-managed") | default "true" hub}} }}

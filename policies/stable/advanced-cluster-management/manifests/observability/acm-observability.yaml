@@ -1,19 +1,24 @@
 # Base MultiCluster Observability on a hub: pull secret, the MultiClusterObservability
 # object, and its MCOA capabilities. Capabilities come from
-# config.acm.observability.capabilities and default to all enabled. A toggle set to
-# "false" omits that capability. musthave does not remove a capability that was
-# previously applied, so clearing one that is already on the object has to be done
-# on the object itself.
+# config.acm.observability.capabilities. Each capability is switched on by its own
+# `enabled: true`: an empty block is present but off. Platform and user workload metrics
+# and right-sizing default to on. Log collection, traces, the metrics UI and incident
+# detection default to off, because each starts a pipeline with prerequisites of its own.
+# A toggle set to "false" omits that capability. musthave does not remove a capability
+# that was previously applied, so clearing one that is already on the object has to be
+# done on the object itself.
 object-templates-raw: |
   {{hub- $raw := fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" hub}}
   {{hub- $obs := dig "acm" "observability" dict ($raw | fromYaml) hub}}
   {{hub- $capabilities := index $obs "capabilities" | default dict hub}}
-  {{hub- $platformAnalytics := index $capabilities "platformAnalytics" | default "true" hub}}
-  {{hub- $platformLogs := index $capabilities "platformLogs" | default "true" hub}}
-  {{hub- $platformMetrics := index $capabilities "platformMetrics" | default "true" hub}}
-  {{hub- $userWorkloadLogs := index $capabilities "userWorkloadLogs" | default "true" hub}}
-  {{hub- $userWorkloadMetrics := index $capabilities "userWorkloadMetrics" | default "true" hub}}
-  {{hub- $userWorkloadTraces := index $capabilities "userWorkloadTraces" | default "true" hub}}
+  {{hub- $platformAnalytics := index $capabilities "platformAnalytics" | default "true" | toString hub}}
+  {{hub- $incidentDetection := index $capabilities "incidentDetection" | default "false" | toString hub}}
+  {{hub- $platformLogs := index $capabilities "platformLogs" | default "false" | toString hub}}
+  {{hub- $platformMetrics := index $capabilities "platformMetrics" | default "true" | toString hub}}
+  {{hub- $platformMetricsUI := index $capabilities "platformMetricsUI" | default "false" | toString hub}}
+  {{hub- $userWorkloadLogs := index $capabilities "userWorkloadLogs" | default "false" | toString hub}}
+  {{hub- $userWorkloadMetrics := index $capabilities "userWorkloadMetrics" | default "true" | toString hub}}
+  {{hub- $userWorkloadTraces := index $capabilities "userWorkloadTraces" | default "false" | toString hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -43,19 +48,24 @@ object-templates-raw: |
           platform:
             {{hub- if eq $platformAnalytics "true" hub}}
             analytics:
-              incidentDetection: {}
-              namespaceRightSizingRecommendation: {}
-              virtualizationRightSizingRecommendation: {}
+              incidentDetection:
+                enabled: {{hub eq $incidentDetection "true" hub}}
+              namespaceRightSizingRecommendation:
+                enabled: true
+              virtualizationRightSizingRecommendation:
+                enabled: true
             {{hub- end hub}}
             {{hub- if eq $platformLogs "true" hub}}
             logs:
-              collection: {}
+              collection:
+                enabled: true
             {{hub- end hub}}
             {{hub- if eq $platformMetrics "true" hub}}
             metrics:
               default:
                 enabled: true
-              ui: {}
+              ui:
+                enabled: {{hub eq $platformMetricsUI "true" hub}}
             {{hub- end hub}}
           {{hub- end hub}}
           {{hub- if or (eq $userWorkloadLogs "true") (eq $userWorkloadMetrics "true") (eq $userWorkloadTraces "true") hub}}
@@ -63,7 +73,8 @@ object-templates-raw: |
             {{hub- if eq $userWorkloadLogs "true" hub}}
             logs:
               collection:
-                clusterLogForwarder: {}
+                clusterLogForwarder:
+                  enabled: true
             {{hub- end hub}}
             {{hub- if eq $userWorkloadMetrics "true" hub}}
             metrics:
@@ -73,8 +84,10 @@ object-templates-raw: |
             {{hub- if eq $userWorkloadTraces "true" hub}}
             traces:
               collection:
-                collector: {}
-                instrumentation: {}
+                collector:
+                  enabled: true
+                instrumentation:
+                  enabled: true
             {{hub- end hub}}
           {{hub- end hub}}
         {{hub- end hub}}

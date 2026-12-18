@@ -24,6 +24,7 @@ import (
 // alone cannot catch this: the reconstructed form is valid YAML, so only an assertion on
 // the values does.
 func TestAWSNodePolicies_CopyWorkerSubnet(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	policiesDir := filepath.Join(root, "policies")
 	valuesDir := filepath.Join(root, "autoshift", "values")
@@ -61,7 +62,7 @@ func TestAWSNodePolicies_CopyWorkerSubnet(t *testing.T) {
 		t.Fatalf("NewSpokeResolver: %v", err)
 	}
 	_, results, err := RunPipelineWithOptions(policiesDir, ctx, nil, r, spokeR, declared, configs, testdataDir,
-		PipelineOptions{TestResources: testResources})
+		PipelineOptions{TestResources: testResources, Only: []string{"stable/infra-nodes", "stable/storage-nodes"}})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)
 	}
@@ -97,6 +98,7 @@ func TestAWSNodePolicies_CopyWorkerSubnet(t *testing.T) {
 // subset of the worker's list: that must resolve, and musthave adds the rest. A security group
 // the worker does not have, or a different subnet, must fail with a message naming the MachineSet.
 func TestAWSNodePolicies_ExistingMachineSet(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		subnet  map[string]interface{}
@@ -198,7 +200,7 @@ func runAWSNodePolicies(t *testing.T, extra []unstructured.Unstructured) map[str
 		t.Fatalf("NewSpokeResolver: %v", err)
 	}
 	_, results, err := RunPipelineWithOptions(policiesDir, ctx, nil, r, spokeR, declared, configs, testdataDir,
-		PipelineOptions{TestResources: testResources})
+		PipelineOptions{TestResources: testResources, Only: []string{"stable/infra-nodes", "stable/storage-nodes"}})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)
 	}
