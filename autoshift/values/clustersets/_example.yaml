@@ -515,6 +515,7 @@ hubClusterSets:
           - 'node-healthcheck-operator.v0.12.1'
         startingCSV: 'node-healthcheck-operator.v0.12.1'
         templates:
+        # On compact clusters without dedicated workers, use only the control-plane check.
         - name: nodehealthcheck-default-test
           spec:
             selector:
@@ -522,9 +523,29 @@ hubClusterSets:
                 beta.kubernetes.io/os: linux
               matchExpressions:
                 - {key: node-role.kubernetes.io/worker, operator: Exists}
+                - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
             minHealthy: 2
             unhealthyConditions:
               - {type: Ready, status: "False", duration: 300s}
+              - {type: Ready, status: "Unknown", duration: 300s}
+            # Install the Fence Agents Remediation operator and ensure
+            # fenceagentsremediationtemplate-default exists in openshift-workload-availability.
+            remediationTemplate:
+              apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
+              kind: FenceAgentsRemediationTemplate
+              name: fenceagentsremediationtemplate-default
+              namespace: openshift-workload-availability
+        - name: nodehealthcheck-control-plane
+          spec:
+            selector:
+              matchExpressions:
+                - {key: node-role.kubernetes.io/control-plane, operator: Exists}
+            minHealthy: 2 # For three control-plane nodes.
+            unhealthyConditions:
+              - {type: Ready, status: "False", duration: 300s}
+              - {type: Ready, status: "Unknown", duration: 300s}
+            # Install the Fence Agents Remediation operator and ensure
+            # fenceagentsremediationtemplate-default exists in openshift-workload-availability.
             remediationTemplate:
               apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
               kind: FenceAgentsRemediationTemplate
