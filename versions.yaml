@@ -88,6 +88,9 @@ pins:
     locations:
       - file: autoshift/values/clustersets/_example.yaml
         pattern: "acm-version: '(\\S+)'"
+      # What the bootstrap chart installs, so the policy finds the version it approves.
+      - file: advanced-cluster-management/values.yaml
+        pattern: '^  startingCSV: (\S+)'
 
   - name: acm-badge
     value: '5.0'
@@ -113,6 +116,11 @@ pins:
     locations:
       - file: autoshift/values/clustersets/_example.yaml
         pattern: "gitops-version: '(\\S+)'"
+      # What the bootstrap chart installs, so the policy finds the version it approves.
+      - file: policies/stable/openshift-gitops/values.yaml
+        pattern: '^  startingCSV: (\S+)'
+      - file: openshift-gitops/values.yaml
+        pattern: '^  startingCSV: (\S+)'
 
   - name: gitops-badge
     value: '1.22'
@@ -151,6 +159,10 @@ pins:
     derivedFrom: gitops
     locations:
       - file: .github/workflows/ci.yaml
+        pattern: '^          version: (v\S+)'
+      - file: .github/workflows/kind-e2e.yaml
+        pattern: '^          version: (v\S+)'
+      - file: .github/workflows/kind-survey.yaml
         pattern: '^          version: (v\S+)'
       - file: .gitlab-ci.yml
         pattern: 'HELM_VERSION: "(\S+)"'
@@ -236,3 +248,47 @@ pins:
         pattern: '^go (\S+)'
       - file: README.md
         pattern: '\| Go \| (\S+) \|'
+
+  # The end-to-end tests (tests/kind/), on MicroShift in a container (MINC). Test-harness pins, not
+  # fleet pins: nothing they install reaches a customer cluster. The MINC image follows the OpenShift
+  # minor in inputs.openshift; run.sh derives the oc image and the catalog indexes from that input
+  # directly. OLM is rendered only for its packageserver, and must stay at v0.46.0 or later. Renovate
+  # proposes each through the annotations in versions.env.
+  - name: minc
+    # renovate: datasource=github-releases depName=minc-org/minc
+    value: v0.2.0
+    derivedFrom: none
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^MINC_VERSION=(\S+)'
+
+  - name: minc-image
+    # renovate: datasource=docker depName=quay.io/minc-org/minc
+    value: 4.22.0-okd-scos.ec.10
+    derivedFrom: openshift
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^MINC_IMAGE_TAG=(\S+)'
+
+  - name: olm
+    # renovate: datasource=go depName=github.com/operator-framework/operator-lifecycle-manager
+    value: v0.46.0
+    derivedFrom: none
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^OLM_VERSION=(\S+)'
+
+  - name: prometheus-operator-crds
+    # renovate: datasource=go depName=github.com/prometheus-operator/prometheus-operator
+    value: v0.91.0
+    derivedFrom: openshift
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^PROMETHEUS_OPERATOR_VERSION=(\S+)'
+
+  - name: openshift-api
+    value: v0.0.0-20261113170707-5e2e49130034
+    derivedFrom: openshift
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^OPENSHIFT_API_VERSION=(\S+)'

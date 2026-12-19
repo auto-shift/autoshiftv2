@@ -11,6 +11,12 @@ gitops:
   sourceNamespace: openshift-marketplace
   name: openshift-gitops-operator
   argoName: infra-gitops
+  # The version the bootstrap chart installs: the gitops-version pin, so this policy finds the version
+  # it approves rather than the newest release in the channel, which it would report NonCompliant and
+  # OLM can never downgrade. Read only by the bootstrap chart; the policy reads the gitops-version
+  # label. Set, it makes the bootstrap Subscription Manual and a hook approves only this CSV. Empty
+  # installs the newest release in the channel. versions.yaml pins it; TestVersionPins enforces it.
+  startingCSV: openshift-gitops-operator.v1.22.6
   disableDefaultArgoCD: true
   # Namespaces of pre-existing Argo CD instances that must stay cluster-scoped next to AutoShift's own
   # instance in argoNamespace. The operator grants cluster scope only to the namespaces in its

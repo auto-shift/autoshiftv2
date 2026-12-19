@@ -1,0 +1,33 @@
+# Installs CloudNativePG through policies/certified/cloudnative-pg from the OperatorHub.io community
+# catalog, so it needs no pull secret. The labels are the ones _example.yaml declares, with only the
+# catalog source swapped: the policy's hub templates read them from the cluster after cluster-labels
+# stamps them, exactly as on a real hub.
+hubClusterSets:
+  kind:
+    labels:
+      cloudnative-pg: 'true'
+      cloudnative-pg-subscription-name: cloudnative-pg
+      cloudnative-pg-channel: stable-v1
+      cloudnative-pg-version: 'cloudnative-pg.v1.31.0'
+      cloudnative-pg-source: operatorhubio-catalog
+      cloudnative-pg-source-namespace: openshift-marketplace
+
+kindTest:
+  description: CloudNativePG installs at the pinned version from the community catalog
+  policies:
+    - cloudnative-pg
+  expect:
+    compliant:
+      - policy-cloudnative-pg-operator-install
+  checks:
+    - name: The Subscription starts at the version label
+      resource: subscriptions.operators.coreos.com/cloudnative-pg
+      namespace: openshift-operators
+      jsonpath: '{.spec.startingCSV}'
+      equals: cloudnative-pg.v1.31.0
+    - name: The pinned operator version installs and succeeds
+      resource: clusterserviceversions.operators.coreos.com/cloudnative-pg.v1.31.0
+      namespace: openshift-operators
+      jsonpath: '{.status.phase}'
+      equals: Succeeded
+  timeout: 900

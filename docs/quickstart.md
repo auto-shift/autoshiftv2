@@ -82,6 +82,16 @@ If your clone of AutoShiftv2 requires credentials or you want to add credentials
 >   --set image=<registry>/openshift4/ose-cli:latest
 > ```
 
+> [!NOTE]
+> Both bootstrap charts install the operator version AutoShift pins, `startingCSV` in each chart's
+> values, which matches the `acm-version` and `gitops-version` labels in `_example.yaml`. The
+> Subscription is `Manual` while the pin is set, and a second short-lived Job approves only the
+> InstallPlan for that version. Without the pin, Operator Lifecycle Manager would install the newest
+> release in the channel, and the AutoShift policy, which approves only the pinned version, would
+> report the operator NonCompliant; Operator Lifecycle Manager never downgrades. If you change a
+> `-version` label, set the same CSV with `--set acm.startingCSV=<csv>` or
+> `--set gitops.startingCSV=<csv>`, or set it empty to install the newest release.
+
 Using helm, install OpenShift Red Hat Advanced Cluster Management on the hub cluster:
 
 ```console

@@ -9,5 +9,14 @@ spec:
   channel: {{ .Values.acm.channel }}
   sourceNamespace: {{ .Values.acm.sourceNamespace }}
   source: {{ .Values.acm.source }}
+  {{- /* A startingCSV needs Manual approval to hold, and approve-install-plan.yaml approves it.
+         Without the hooks nothing would approve it, so the configured approval stays. */}}
+  {{- if and .Values.acm.startingCSV (not .Values.ignoreHelmHooks) }}
+  installPlanApproval: Manual
+  {{- else }}
   installPlanApproval: {{ .Values.acm.installPlanApproval }}
+  {{- end }}
+  {{- with .Values.acm.startingCSV }}
+  startingCSV: {{ . }}
+  {{- end }}
   name: {{ .Values.acm.name }}

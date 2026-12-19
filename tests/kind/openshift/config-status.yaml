@@ -1,0 +1,62 @@
+# Status for the singletons in config.yaml, which on OpenShift the cluster-version and config
+# operators write. run.sh applies each document to the status subresource.
+apiVersion: config.openshift.io/v1
+kind: ClusterVersion
+metadata:
+  name: version
+status:
+  observedGeneration: 1
+  versionHash: kind
+  availableUpdates: null
+  desired:
+    version: ${OPENSHIFT_VERSION}
+    image: quay.io/openshift-release-dev/ocp-release:${OPENSHIFT_VERSION}-x86_64
+  history:
+    - state: Completed
+      version: ${OPENSHIFT_VERSION}
+      image: quay.io/openshift-release-dev/ocp-release:${OPENSHIFT_VERSION}-x86_64
+      verified: false
+      startedTime: '2026-01-01T00:00:00Z'
+      completionTime: '2026-01-01T00:00:00Z'
+  # The capabilities a default install enables. Red Hat Advanced Cluster Management deploys its
+  # console component, which carries acm-cli-downloads and so the PolicyGenerator image the GitOps
+  # bootstrap reads, only when Console is listed here.
+  capabilities:
+    enabledCapabilities: [Build, CSISnapshot, CloudControllerManager, CloudCredential, Console, DeploymentConfig, ImageRegistry, Ingress, Insights, MachineAPI, NodeTuning, OperatorLifecycleManager, OperatorLifecycleManagerV1, Storage, marketplace, openshift-samples]
+    knownCapabilities: [Build, CSISnapshot, CloudControllerManager, CloudCredential, Console, DeploymentConfig, ImageRegistry, Ingress, Insights, MachineAPI, NodeTuning, OperatorLifecycleManager, OperatorLifecycleManagerV1, Storage, baremetal, marketplace, openshift-samples]
+  conditions:
+    - type: Available
+      status: 'True'
+      lastTransitionTime: '2026-01-01T00:00:00Z'
+      message: Done applying ${OPENSHIFT_VERSION}
+    - type: Progressing
+      status: 'False'
+      lastTransitionTime: '2026-01-01T00:00:00Z'
+    - type: Failing
+      status: 'False'
+      lastTransitionTime: '2026-01-01T00:00:00Z'
+---
+apiVersion: config.openshift.io/v1
+kind: Infrastructure
+metadata:
+  name: cluster
+status:
+  infrastructureName: kind
+  platform: None
+  platformStatus:
+    type: None
+  apiServerURL: ${API_SERVER_URL}
+  apiServerInternalURI: ${API_SERVER_URL}
+  etcdDiscoveryDomain: ''
+  controlPlaneTopology: SingleReplica
+  infrastructureTopology: SingleReplica
+  cpuPartitioning: None
+---
+# The console operator writes the console's address here. Nothing serves it on kind; operators such
+# as the multicluster engine read it to build console links, and log a failure each reconcile without it.
+apiVersion: config.openshift.io/v1
+kind: Console
+metadata:
+  name: cluster
+status:
+  consoleURL: https://console-openshift-console.apps.kind.local

@@ -8,7 +8,16 @@ metadata:
     helm.sh/hook-weight: "2"
 spec:
   channel: {{ .Values.gitops.channel | default "latest" }}
+  {{- /* A startingCSV needs Manual approval to hold, and approve-install-plan.yaml approves it.
+         Without the hooks nothing would approve it, so the configured approval stays. */}}
+  {{- if and .Values.gitops.startingCSV (not .Values.ignoreHelmHooks) }}
+  installPlanApproval: Manual
+  {{- else }}
   installPlanApproval: {{ .Values.gitops.installPlanApproval | default "Automatic" }}
+  {{- end }}
+  {{- with .Values.gitops.startingCSV }}
+  startingCSV: {{ . }}
+  {{- end }}
   name: {{ .Values.gitops.name | default "openshift-gitops-operator" }}
   source: {{ .Values.gitops.source | default "redhat-operators" }}
   sourceNamespace: {{ .Values.gitops.sourceNamespace | default "openshift-marketplace" }}

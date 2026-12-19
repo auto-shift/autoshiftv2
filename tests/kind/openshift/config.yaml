@@ -1,0 +1,120 @@
+# The cluster-scoped singletons every OpenShift cluster has, which Red Hat operators read at start:
+# Red Hat Advanced Cluster Management's multiclusterhub-operator waits for ClusterVersion and the
+# APIServer TLS profile. run.sh installs the config.openshift.io CRDs from openshift/api first,
+# applies these, then sets the status of ClusterVersion and Infrastructure from config-status.yaml.
+#
+# They describe a single-node cluster on no platform, which is what kind is. ${OPENSHIFT_VERSION},
+# ${CLUSTER_ID} and ${API_SERVER_URL} are substituted by run.sh.
+#
+# The two namespaces are how several operators detect OpenShift: the multicluster engine operator
+# looks for openshift-config, and without it takes a plain Kubernetes path that does not work there.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-config
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-config-managed
+---
+apiVersion: config.openshift.io/v1
+kind: ClusterVersion
+metadata:
+  name: version
+spec:
+  clusterID: ${CLUSTER_ID}
+  channel: stable-${OPENSHIFT_MINOR}
+---
+apiVersion: config.openshift.io/v1
+kind: Infrastructure
+metadata:
+  name: cluster
+spec:
+  platformSpec:
+    type: None
+---
+apiVersion: config.openshift.io/v1
+kind: APIServer
+metadata:
+  name: cluster
+spec: {}
+---
+apiVersion: config.openshift.io/v1
+kind: Ingress
+metadata:
+  name: cluster
+spec:
+  domain: apps.kind.local
+---
+apiVersion: config.openshift.io/v1
+kind: DNS
+metadata:
+  name: cluster
+spec:
+  baseDomain: kind.local
+---
+apiVersion: config.openshift.io/v1
+kind: Network
+metadata:
+  name: cluster
+spec:
+  clusterNetwork:
+    - cidr: 10.244.0.0/16
+      hostPrefix: 24
+  serviceNetwork:
+    - 10.96.0.0/16
+  networkType: OVNKubernetes
+---
+apiVersion: config.openshift.io/v1
+kind: Image
+metadata:
+  name: cluster
+spec: {}
+---
+apiVersion: config.openshift.io/v1
+kind: Proxy
+metadata:
+  name: cluster
+spec: {}
+---
+apiVersion: config.openshift.io/v1
+kind: OAuth
+metadata:
+  name: cluster
+spec: {}
+---
+apiVersion: config.openshift.io/v1
+kind: Console
+metadata:
+  name: cluster
+spec: {}
+---
+apiVersion: config.openshift.io/v1
+kind: FeatureGate
+metadata:
+  name: cluster
+spec: {}
+---
+# The console operator's config, where an operator such as the multicluster engine adds its console
+# plugin. Nothing serves a console here; the plugin list is stored and unused.
+apiVersion: operator.openshift.io/v1
+kind: Console
+metadata:
+  name: cluster
+spec:
+  managementState: Managed
+---
+# The console operator always publishes the oc download. Operators treat any ConsoleCLIDownload as
+# the sign that a console exists: the multicluster engine's hypershift add-on deploys its own
+# hcp-cli-download only when one is present, and the engine reports Available only once it runs.
+apiVersion: console.openshift.io/v1
+kind: ConsoleCLIDownload
+metadata:
+  name: oc-cli-downloads
+spec:
+  displayName: oc - OpenShift Command Line Interface (CLI)
+  description: The OpenShift command line interface. This kind cluster serves no download.
+  links:
+    - href: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/
+      text: Download oc from the OpenShift mirror

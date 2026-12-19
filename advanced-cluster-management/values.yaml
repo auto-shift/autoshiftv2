@@ -40,3 +40,8 @@ acm:
     #     labels:
     #       test4: 'test'
   installPlanApproval: Automatic
+  # The version the bootstrap installs: the acm-version pin, so AutoShift's policy finds the version it
+  # approves rather than the newest release in the channel, which it would report NonCompliant and
+  # OLM can never downgrade. Set, it makes the Subscription Manual and a hook approves only this CSV.
+  # Empty installs the newest release in the channel. versions.yaml pins it; TestVersionPins enforces it.
+  startingCSV: advanced-cluster-management.v5.0.1

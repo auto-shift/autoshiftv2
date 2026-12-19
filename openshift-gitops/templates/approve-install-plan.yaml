@@ -1,0 +1,89 @@
+{{- /* Holds the bootstrap install at gitops.startingCSV. The Subscription is Manual whenever a
+       startingCSV is set (gitops-sub.yaml), because under Automatic approval OLM installs the
+       startingCSV and then upgrades straight to the newest release in the channel, past the
+       version AutoShift's policy pins. This hook approves only the InstallPlan that installs the
+       pinned CSV, then exits; from then on the policy's OperatorPolicy approves upgrades. It exits
+       at once when the Subscription has already installed a CSV, so a helm upgrade is a no-op.
+       A startingCSV the catalog no longer carries never gets an InstallPlan, and the install
+       fails at the helm timeout instead of quietly installing another version. */}}
+{{- if and (not .Values.ignoreHelmHooks) (not .Values.skipOperatorInstall) .Values.gitops.startingCSV }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: install-plan-approver
+  namespace: {{ .Values.gitops.namespace | default "openshift-gitops-operator" }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+rules:
+- apiGroups: [operators.coreos.com]
+  resources: [subscriptions]
+  verbs: [get]
+- apiGroups: [operators.coreos.com]
+  resources: [installplans]
+  verbs: [get, list, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: install-plan-approver
+  namespace: {{ .Values.gitops.namespace | default "openshift-gitops-operator" }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: install-plan-approver
+subjects:
+- kind: ServiceAccount
+  name: default
+  namespace: {{ .Values.gitops.argoNamespace }}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: approve-install-plan
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "-3"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  namespace: {{ .Values.gitops.argoNamespace }}
+spec:
+  containers:
+  - name: approve-install-plan
+    image: {{ include "autoshift.cliImage" . }}
+    imagePullPolicy: IfNotPresent
+    env:
+    - name: NAMESPACE
+      value: {{ .Values.gitops.namespace | default "openshift-gitops-operator" | quote }}
+    - name: SUBSCRIPTION
+      value: {{ .Values.gitops.name | default "openshift-gitops-operator" | quote }}
+    - name: CSV
+      value: {{ .Values.gitops.startingCSV | quote }}
+    command:
+    - sh
+    - -c
+    - |
+      while true; do
+        installed="$(oc -n "$NAMESPACE" get subscriptions.operators.coreos.com "$SUBSCRIPTION" -o jsonpath='{.status.installedCSV}' 2>/dev/null)"
+        if [ -n "$installed" ]; then echo "installed: $installed"; exit 0; fi
+        for ip in $(oc -n "$NAMESPACE" get installplans.operators.coreos.com -o jsonpath='{range .items[?(@.spec.approved==false)]}{.metadata.name}{"\n"}{end}' 2>/dev/null); do
+          if oc -n "$NAMESPACE" get installplans.operators.coreos.com "$ip" -o jsonpath='{.spec.clusterServiceVersionNames}' | grep -q "\"$CSV\""; then
+            oc -n "$NAMESPACE" patch installplans.operators.coreos.com "$ip" --type merge -p '{"spec":{"approved":true}}' && echo "approved $ip for $CSV"
+          fi
+        done
+        sleep 5
+      done
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 0
+  serviceAccount: default
+  serviceAccountName: default
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+{{- end }}

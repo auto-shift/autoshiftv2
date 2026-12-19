@@ -10,6 +10,11 @@ metadata:
     # policy-acm-mch-install, which reconciles any spec change.
     "helm.sh/hook": post-install
     "helm.sh/hook-weight": "25"
+    # The MultiClusterHub copies its own Subscription's approval onto the multicluster engine
+    # Subscription it creates. A pinned acm.startingCSV makes the ACM Subscription Manual, so the
+    # engine would turn Manual too and its InstallPlan would wait forever. The same annotation as
+    # policy-acm-mch-install keeps the engine on Automatic, within the channel the hub sets for it.
+    installer.open-cluster-management.io/mce-subscription-spec: '{"installPlanApproval":"Automatic"}'
 spec:
   availabilityConfig: {{ .Values.acm.availabilityConfig }}
 {{ if .Values.acm.disable_hub_self_management }}
