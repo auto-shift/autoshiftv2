@@ -25,15 +25,26 @@ SURVEY_DIR="$WORK/survey"
 SURVEY_TIMEOUT="${SURVEY_TIMEOUT:-900}"
 EXAMPLE="$ROOT/autoshift/values/clustersets/_example.yaml"
 
-# component<TAB>policy directory name<TAB>install kustomization, one line per component.
+# component<TAB>policy directory name<TAB>install file, one line per component. The install file is
+# the kustomization that renders components/operator-install, or, for a Helm holdout that writes its
+# own OperatorPolicy (openshift-gitops), the template that holds it.
 survey_index() {
   local f c rel
-  while IFS= read -r f; do
-    c="$(yq '[.helmCharts[]? | select(.name == "operator-install") | .valuesInline.name][0] // ""' "$f")"
-    [[ -z "$c" ]] && continue
-    rel="${f#"$ROOT"/policies/}"; rel="${rel#*/}"
-    printf '%s\t%s\t%s\n' "$c" "${rel%%/*}" "$f"
-  done < <(find "$ROOT/policies" -path '*/manifests/*' -name kustomization.yaml | sort) | awk -F'\t' '!seen[$1]++'
+  {
+    while IFS= read -r f; do
+      c="$(yq '[.helmCharts[]? | select(.name == "operator-install") | .valuesInline.name][0] // ""' "$f")"
+      [[ -z "$c" ]] && continue
+      rel="${f#"$ROOT"/policies/}"; rel="${rel#*/}"
+      printf '%s\t%s\t%s\n' "$c" "${rel%%/*}" "$f"
+    done < <(find "$ROOT/policies" -path '*/manifests/*' -name kustomization.yaml | sort)
+    # Helm templates are not YAML, so the holdouts are found by text.
+    while IFS= read -r f; do
+      c="$(grep -oE 'name: install-operator-[a-z0-9-]+' "$f" | head -1 | sed 's/^name: install-operator-//')"
+      [[ -z "$c" ]] && continue
+      rel="${f#"$ROOT"/policies/}"; rel="${rel#*/}"
+      printf '%s\t%s\t%s\n' "$c" "${rel%%/*}" "$f"
+    done < <(grep -l 'kind: OperatorPolicy' "$ROOT"/policies/*/*/templates/*.yaml 2>/dev/null | sort)
+  } | awk -F'\t' '!seen[$1]++'
 }
 
 survey_lookup() {
@@ -62,13 +73,23 @@ survey_profile() {
   line="$(survey_lookup "$comp")"
   IFS=$'\t' read -r _ pol kfile <<<"$line"
   dir="$(policy_dir "$pol")"
-  cfg="$dir/policy-generator-config.yaml"
-  install="$(yq '[.policies[].name | select(test("operator-install$"))][0] // ""' "$cfg")"
-  [[ -n "$install" ]] || die "$pol declares no *-operator-install policy"
-  placement="$(yq ".policies[] | select(.name == \"$install\") | .placement.placementPath // \"\"" "$cfg")"
-  [[ -n "$placement" ]] || placement="$(yq '.policyDefaults.placement.placementPath // "placement.yaml"' "$cfg")"
   out="$SURVEY_DIR/$comp"
   mkdir -p "$out"
+  local holdout=false
+  if [[ "$kfile" == */templates/* ]]; then
+    # A Helm holdout: the template names its policy, and its Placement is a Helm template that yq
+    # cannot read, so the labels come only from the template's own autoshift.io reads below. That
+    # covers the enable label, which the Placement selects on and the template documents.
+    holdout=true
+    install="$(grep -oE 'policy-[a-z0-9-]*operator-install' "$kfile" | head -1)"
+    placement="${kfile#"$dir"/}"
+  else
+    cfg="$dir/policy-generator-config.yaml"
+    install="$(yq '[.policies[].name | select(test("operator-install$"))][0] // ""' "$cfg")"
+    placement="$(yq ".policies[] | select(.name == \"$install\") | .placement.placementPath // \"\"" "$cfg")"
+    [[ -n "$placement" ]] || placement="$(yq '.policyDefaults.placement.placementPath // "placement.yaml"' "$cfg")"
+  fi
+  [[ -n "$install" ]] || die "$pol declares no *-operator-install policy"
 
   # The labels the install kustomization reads, at their _example.yaml values. The mirror switches
   # stay unset: the survey installs from the live catalogs.
@@ -80,7 +101,7 @@ survey_profile() {
              | grep -vxE 'disconnected-mirror|mirror-catalog-suffix' || true)
   # Then what the install policy's placement requires, which wins over _example.yaml: the example
   # ships most components disabled. cluster-type is derived by the chart, so it is left alone.
-  yq '(.spec.predicates[]?.requiredClusterSelector.labelSelector.matchExpressions[]?
+  $holdout || yq '(.spec.predicates[]?.requiredClusterSelector.labelSelector.matchExpressions[]?
         | select(.operator == "In" and (.key | test("^autoshift\.io/")))
         | (.key | sub("^autoshift\.io/"; "")) + "=" + .values[0]),
       (.spec.predicates[]?.requiredClusterSelector.labelSelector.matchLabels // {} | to_entries[]
@@ -96,8 +117,11 @@ survey_profile() {
     KEY="$key" VAL="$val" yq -i '.hubClusterSets.kind.labels[strenv(KEY)] = strenv(VAL)' "$prof"
   done < "$out/labels.txt"
 
+  # The install namespace. A holdout's comes from its render, once survey_run has one.
+  local ns=""
+  $holdout || ns="$(yq '[.helmCharts[] | select(.name == "operator-install") | .valuesInline.namespace][0]' "$kfile")"
   yq -n -o json ".component = \"$comp\" | .policy = \"$pol\" | .installPolicy = \"$install\"
-    | .namespace = \"$(yq '[.helmCharts[] | select(.name == "operator-install") | .valuesInline.namespace][0]' "$kfile")\"
+    | .namespace = \"$ns\"
     | .placement = \"$placement\" | .kustomization = \"${kfile#"$ROOT"/}\"" > "$out/meta.json"
   echo "$prof"
 }
@@ -199,8 +223,15 @@ survey_run() {
     return 0
   fi
   endgroup
-  yq ea -o json -I0 '[select(.kind == "Policy") | .metadata.name]' \
-    "$WORK/render/$(profile_name "$prof")/policy-$(jq -r .policy "$out/meta.json").yaml" > "$out/policies.json"
+  local rendered ns
+  rendered="$WORK/render/$(profile_name "$prof")/policy-$(jq -r .policy "$out/meta.json").yaml"
+  yq ea -o json -I0 '[select(.kind == "Policy") | .metadata.name]' "$rendered" > "$out/policies.json"
+  if [[ -z "$(jq -r .namespace "$out/meta.json")" ]]; then
+    ns="$(yq ea "[select(.kind == \"Policy\") | .spec[\"policy-templates\"][].objectDefinition
+      | select(.kind == \"OperatorPolicy\" and .metadata.name == \"install-operator-$comp\")
+      | .spec.subscription.namespace // .spec.operatorGroup.namespace][0] // \"\"" "$rendered")"
+    jq --arg ns "$ns" '.namespace = $ns' "$out/meta.json" > "$out/meta.json.tmp" && mv "$out/meta.json.tmp" "$out/meta.json"
+  fi
 
   group "Wait for $comp (up to ${SURVEY_TIMEOUT}s)"
   deadline=$(( start + SURVEY_TIMEOUT ))

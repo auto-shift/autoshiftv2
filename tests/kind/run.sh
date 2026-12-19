@@ -199,11 +199,14 @@ install_olm() {
 
 install_ocm() {
   group "Install Open Cluster Management ${OCM_VERSION} and the policy framework"
-  local bundle="${OCM_VERSION#v}" token ip
+  local bundle="${OCM_VERSION#v}" token server
   clusteradm init --wait --context "$CONTEXT" --bundle-version "$bundle" >/dev/null
   token="$(clusteradm get token --context "$CONTEXT" -o json | yq -p json '.["hub-token"]')"
-  ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${CLUSTER}-control-plane")"
-  clusteradm join --context "$CONTEXT" --hub-token "$token" --hub-apiserver "https://${ip}:6443" \
+  # Join through the API server address in the kubeconfig, which this host can reach under Docker and
+  # rootless Podman alike; a node's container IP is not reachable from the host under rootless
+  # Podman. --force-internal-endpoint-lookup makes the klusterlet use the in-cluster address instead.
+  server="$(k config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+  clusteradm join --context "$CONTEXT" --hub-token "$token" --hub-apiserver "$server" \
     --cluster-name local-cluster --bundle-version "$bundle" --force-internal-endpoint-lookup \
     --wait >/dev/null
   retry 300 "local-cluster CSR" -- clusteradm accept --context "$CONTEXT" --clusters local-cluster
