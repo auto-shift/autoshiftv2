@@ -1,0 +1,152 @@
+name: Kind operator survey
+
+# Installs every operator-install policy on its own kind cluster, from the Red Hat catalogs, and
+# reports how far each gets: installed, crashing, unresolved, and why. It measures which operators
+# run on Kubernetes without OpenShift, so the Kind e2e profiles can cover them. It never fails on an
+# operator's result, only on a broken harness. tests/kind/README.md describes the survey.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/kind/survey.sh'
+      - '.github/workflows/kind-survey.yaml'
+  # Catalogs and operators move without a commit here, so the survey also runs monthly.
+  schedule:
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+    inputs:
+      components:
+        description: 'Components to survey, space separated (operator-install names), or "all"'
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kind-survey-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  targets:
+    name: List components
+    runs-on: ubuntu-latest
+    outputs:
+      components: ${{ steps.targets.outputs.components }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: List the operator-install components
+        id: targets
+        env:
+          REQUESTED: ${{ github.event.inputs.components }}
+          # Every component installs from the Red Hat catalogs. A fork pull request gets no secrets.
+          HAS_PULL_SECRET: ${{ secrets.PULL_SECRET != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_PULL_SECRET" != "true" ]]; then
+            echo "::warning::PULL_SECRET is not set (a fork pull request gets no secrets): nothing to survey"
+            echo "components=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -n "${REQUESTED:-}" && "$REQUESTED" != "all" ]]; then
+            # shellcheck disable=SC2086 # word splitting is the point: one argument per name
+            result="$(tests/kind/survey.sh targets $REQUESTED)"
+          else
+            result="$(tests/kind/survey.sh targets)"
+          fi
+          echo "$result"
+          echo "components=$result" >> "$GITHUB_OUTPUT"
+
+  survey:
+    name: ${{ matrix.component }}
+    needs: targets
+    if: needs.targets.outputs.components != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        component: ${{ fromJSON(needs.targets.outputs.components) }}
+    env:
+      PULL_SECRET: ${{ secrets.PULL_SECRET }}
+      KIND_WORK_DIR: ${{ github.workspace }}/.kind-e2e
+      KUSTOMIZE_BIN: ${{ github.workspace }}/.tools/kustomize
+      KUSTOMIZE_PLUGIN_HOME: ${{ github.workspace }}/.tools/kustomize-plugin
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/go.mod
+          cache: true
+          cache-dependency-path: tools/go.sum
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v5
+        with:
+          # The same Helm the CI workflow renders with. versions.yaml holds the value and
+          # TestVersionPins enforces it.
+          # renovate: datasource=github-releases depName=helm/helm
+          version: v4.2.4
+
+      - name: Install kustomize + PolicyGenerator plugin
+        run: make install-policy-generator
+
+      - name: Install kind and clusteradm
+        run: |
+          tests/kind/run.sh tools
+          echo "$KIND_WORK_DIR/bin" >> "$GITHUB_PATH"
+
+      - name: Create the cluster with OLM and the policy framework
+        run: tests/kind/run.sh cluster
+
+      - name: Add the Red Hat catalogs
+        run: tests/kind/run.sh catalogs
+
+      - name: Survey ${{ matrix.component }}
+        run: tests/kind/survey.sh run "${{ matrix.component }}"
+
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: survey-${{ matrix.component }}
+          path: .kind-e2e/survey/
+          if-no-files-found: ignore
+
+  report:
+    name: Report
+    needs: [targets, survey]
+    if: always() && needs.targets.outputs.components != '[]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Download the results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: survey-*
+          path: results
+          merge-multiple: true
+
+      - name: Write the report
+        env:
+          TARGETS: ${{ needs.targets.outputs.components }}
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          tests/kind/survey.sh report results "$TARGETS" | tee report.md >> "$GITHUB_STEP_SUMMARY"
+          find results -name result.json -print0 | xargs -0 -r cat | jq -s 'sort_by(.component)' > survey.json
+
+      - name: Upload the report
+        uses: actions/upload-artifact@v7
+        with:
+          name: survey-report
+          path: |
+            report.md
+            survey.json

@@ -531,4 +531,7 @@ main() {
   esac
 }
 
-main "$@"
+# survey.sh sources this file for its functions, so run main only when executed.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

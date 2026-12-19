@@ -113,6 +113,46 @@ tests/kind/run.sh delete
 `cluster` reuses an existing cluster of the same name. Use a fresh cluster for each profile when the
 result matters: labels and config maps left by an earlier profile stay on the cluster.
 
+## Operator survey
+
+The profiles cover a few operators by hand. The survey measures all of them: the `Kind operator
+survey` workflow (`.github/workflows/kind-survey.yaml`) installs every operator-install policy, each
+on its own kind cluster, from the Red Hat catalogs, and reports how far each one gets. It runs when
+the survey itself changes, monthly, and on demand. It never fails on an operator's result, so a red
+job means the harness broke.
+
+`survey.sh` finds every `components/operator-install` chart a policy renders and generates a profile
+for it. The profile sets each `autoshift.io` label the install kustomization reads, at its value in
+`autoshift/values/clustersets/_example.yaml`, plus the labels the install policy's placement
+requires. It then deploys the whole policy directory through `run.sh deploy` and reads the result
+from Operator Lifecycle Manager directly, so a result holds even when an operator breaks the policy
+controllers.
+
+| Result | Meaning |
+|---|---|
+| `installed` | The CSV reached `Succeeded` and the `install-operator-<name>` OperatorPolicy is Compliant |
+| `installed-policy-noncompliant` | The CSV succeeded but the OperatorPolicy is not Compliant |
+| `operator-not-ready` | The CSV exists but its pods do not become ready. The detail names the container and its reason |
+| `csv-failed` | The CSV stayed `Failed` for three minutes |
+| `not-resolved` | A Subscription exists but Operator Lifecycle Manager did not resolve it to a CSV |
+| `no-subscription` | The OperatorPolicy created no Subscription, for example when the policy did not place |
+| `deploy-failed` | Rendering or applying the policy failed |
+| `harness-error` | The cluster or catalog step failed, so the component has no result |
+
+The job summary holds the table. The `survey-report` artifact holds the same results as JSON, and
+each `survey-<name>` artifact holds that component's profile, deploy log and diagnostics. An operator
+that installs is a candidate for a profile; the detail on one that does not usually names the
+OpenShift API it needs.
+
+To survey one component locally, after `cluster` and `catalogs` with `PULL_SECRET` set:
+
+```bash
+tests/kind/survey.sh targets              # every component, as JSON
+tests/kind/survey.sh profile acm          # only write the generated profile
+tests/kind/survey.sh run acm              # deploy, wait, write .kind-e2e/survey/acm/result.json
+tests/kind/survey.sh report .kind-e2e/survey
+```
+
 ## What these tests cannot show
 
 - **OpenShift APIs:** Routes, SecurityContextConstraints, MachineConfigs, ClusterVersion and the
