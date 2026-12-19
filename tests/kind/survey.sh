@@ -171,6 +171,11 @@ survey_result() {
         elif $status == "skipped" then "PULL_SECRET is not set"
         else "" end)}' > "$out/result.json"
   log "$(jq -r '"\(.component): \(.status): \(.detail)"' "$out/result.json")"
+  # One annotation per component, so the result reads from the run page and the public checks API
+  # without downloading an artifact.
+  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    jq -r '"::notice title=survey \(.component): \(.status)::\(.csv.name // "no CSV") \((.detail // "") | gsub("[\r\n]+"; " ") | .[0:600])"' "$out/result.json"
+  fi
 }
 
 survey_run() {
