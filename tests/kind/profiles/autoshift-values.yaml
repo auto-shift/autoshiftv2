@@ -1,0 +1,44 @@
+# Checks that values files reach the cluster the way AutoShift promises: a clusterset label, a
+# cluster label that overrides it, the cluster-type the chart derives, and a clusterset config value,
+# all through the real policy-foundation, cluster-labels and cluster-config-maps policies.
+#
+# Like every profile, this is an AutoShift values file layered over ../values/kind-hub.yaml.
+# Everything under kindTest is the test's own and the chart ignores it.
+hubClusterSets:
+  kind:
+    labels:
+      kind-e2e-clusterset-label: 'from-clusterset'
+      kind-e2e-override: 'from-clusterset'
+    config:
+      kindE2e:
+        greeting: 'hello from the kind clusterset'
+clusters:
+  local-cluster:
+    labels:
+      kind-e2e-override: 'from-cluster'
+
+kindTest:
+  description: Values files reach the cluster as labels and rendered config
+  policies: []
+  checks:
+    - name: A clusterset label lands on the cluster
+      resource: managedcluster/local-cluster
+      jsonpath: '{.metadata.labels.autoshift\.io/kind-e2e-clusterset-label}'
+      equals: from-clusterset
+    - name: A cluster label overrides the same clusterset label
+      resource: managedcluster/local-cluster
+      jsonpath: '{.metadata.labels.autoshift\.io/kind-e2e-override}'
+      equals: from-cluster
+    - name: The chart derives cluster-type from the hubClusterSets bucket
+      resource: managedcluster/local-cluster
+      jsonpath: '{.metadata.labels.autoshift\.io/cluster-type}'
+      equals: hub
+    - name: The owning deployment is stamped on the cluster
+      resource: managedcluster/local-cluster
+      jsonpath: '{.metadata.labels.autoshift\.io/owning-namespace}'
+      equals: policies-autoshift
+    - name: Clusterset config lands in the cluster's rendered-config
+      resource: configmap/local-cluster.rendered-config
+      namespace: ${POLICY_NAMESPACE}
+      jsonpath: '{.data.config}'
+      contains: hello from the kind clusterset

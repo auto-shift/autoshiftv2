@@ -1,0 +1,28 @@
+# The same install as cloudnative-pg.yaml, but from the Red Hat certified-operators catalog with the
+# labels exactly as _example.yaml ships them. It needs the PULL_SECRET repository secret; a fork pull
+# request gets no secrets, so there the profile is skipped with a warning.
+hubClusterSets:
+  kind:
+    labels:
+      cloudnative-pg: 'true'
+      cloudnative-pg-subscription-name: cloudnative-pg
+      cloudnative-pg-channel: stable-v1
+      cloudnative-pg-version: 'cloudnative-pg.v1.31.0'
+      cloudnative-pg-source: certified-operators
+      cloudnative-pg-source-namespace: openshift-marketplace
+
+kindTest:
+  description: CloudNativePG installs from the Red Hat certified catalog with the shipped labels
+  catalog: redhat
+  policies:
+    - cloudnative-pg
+  expect:
+    compliant:
+      - policy-cloudnative-pg-operator-install
+  checks:
+    - name: The pinned operator version installs and succeeds
+      resource: clusterserviceversions.operators.coreos.com/cloudnative-pg.v1.31.0
+      namespace: openshift-operators
+      jsonpath: '{.status.phase}'
+      equals: Succeeded
+  timeout: 1200

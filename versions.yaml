@@ -152,6 +152,8 @@ pins:
     locations:
       - file: .github/workflows/ci.yaml
         pattern: '^          version: (v\S+)'
+      - file: .github/workflows/kind-e2e.yaml
+        pattern: '^          version: (v\S+)'
       - file: .gitlab-ci.yml
         pattern: 'HELM_VERSION: "(\S+)"'
       - file: .devcontainer/Containerfile
@@ -236,3 +238,32 @@ pins:
         pattern: '^go (\S+)'
       - file: README.md
         pattern: '\| Go \| (\S+) \|'
+
+  # The kind end-to-end tests (tests/kind/). Test-harness pins, not fleet pins: nothing they install
+  # reaches a customer cluster. OLM must stay at v0.46.0 or later, because older images cannot unpack
+  # a bundle over 1 MiB (CloudNativePG's is one). Open Cluster Management stands in for the policy
+  # framework Red Hat Advanced Cluster Management ships, so a newer release is a reason to re-check
+  # the tests, not to bump the fleet. Renovate proposes each through the annotations in versions.env.
+  - name: kind
+    # renovate: datasource=go depName=sigs.k8s.io/kind
+    value: v0.33.0
+    derivedFrom: none
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^KIND_VERSION=(\S+)'
+
+  - name: olm
+    # renovate: datasource=go depName=github.com/operator-framework/operator-lifecycle-manager
+    value: v0.46.0
+    derivedFrom: none
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^OLM_VERSION=(\S+)'
+
+  - name: open-cluster-management
+    # renovate: datasource=go depName=open-cluster-management.io/clusteradm
+    value: v1.4.0
+    derivedFrom: none
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^OCM_VERSION=(\S+)'

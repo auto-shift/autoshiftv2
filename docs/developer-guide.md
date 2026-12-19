@@ -1070,6 +1070,15 @@ topology such as the hub-of-hubs `managedHub` target. It also cannot model polic
 resolves every policy regardless of `dependencies`, so a policy that reads an object another policy
 creates needs that object stubbed in `tools/testdata/`.
 
+### Kind end-to-end tests
+
+The `Kind e2e` workflow covers part of that gap. It applies policies to a kind cluster that runs
+Operator Lifecycle Manager and the Open Cluster Management policy framework, and checks that they
+reach the compliance a test profile expects. A profile is an AutoShift values file plus a `kindTest`
+block, so the labels and configuration reach the cluster through the real `cluster-labels` and
+`cluster-config-maps` policies, as on a hub. A pull request runs the profiles that list the policies
+it changes. To add a profile for your policy, or run one locally, read `tests/kind/README.md`.
+
 ### Compliance Validation
 
 ```bash
