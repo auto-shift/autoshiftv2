@@ -90,6 +90,9 @@ survey_profile() {
     [[ -n "$placement" ]] || placement="$(yq '.policyDefaults.placement.placementPath // "placement.yaml"' "$cfg")"
   fi
   [[ -n "$install" ]] || die "$pol declares no *-operator-install policy"
+  # An install policy that waits on another policy never places on its own, so the result names them.
+  local deps="[]"
+  $holdout || deps="$(yq -o json -I0 "[.policies[] | select(.name == \"$install\") | .dependencies[]?.name]" "$cfg")"
 
   # The labels the install kustomization reads, at their _example.yaml values. The mirror switches
   # stay unset: the survey installs from the live catalogs.
@@ -122,7 +125,7 @@ survey_profile() {
   $holdout || ns="$(yq '[.helmCharts[] | select(.name == "operator-install") | .valuesInline.namespace][0]' "$kfile")"
   yq -n -o json ".component = \"$comp\" | .policy = \"$pol\" | .installPolicy = \"$install\"
     | .namespace = \"$ns\"
-    | .placement = \"$placement\" | .kustomization = \"${kfile#"$ROOT"/}\"" > "$out/meta.json"
+    | .placement = \"$placement\" | .kustomization = \"${kfile#"$ROOT"/}\" | .dependencies = $deps" > "$out/meta.json"
   echo "$prof"
 }
 
@@ -142,7 +145,9 @@ survey_observe() {
   csv='{}'
   if [[ -n "$csvname" ]]; then
     csv="$(k -n "$ns" get clusterserviceversions.operators.coreos.com "$csvname" -o json 2>/dev/null \
-      | jq -c '{name: .metadata.name, phase: .status.phase, reason: .status.reason, message: ((.status.message // "")[0:400])}' \
+      | jq -c '{name: .metadata.name, phase: .status.phase, reason: .status.reason, message: ((.status.message // "")[0:400]),
+          missing: [(.status.requirementStatus // [])[] | select(.status != "Present" and .status != "Satisfied")
+            | "\(.kind)/\(.name) (\(.group)/\(.version)) \(.status)"]}' \
       || echo "{\"name\":\"$csvname\"}")"
   fi
   ip='{}'
@@ -186,11 +191,24 @@ survey_result() {
       detail: (
         if $status == "installed" then "CSV \($obs.csv.name) Succeeded"
         elif $status == "installed-policy-noncompliant" then ($obs.operatorPolicy.message // "")
-        elif $status == "csv-failed" then "\($obs.csv.reason // ""): \($obs.csv.message // "")"
-        elif $status == "operator-not-ready" then (first_pod_problem // "\($obs.csv.phase // ""): \($obs.csv.message // "")")
+        elif $status == "csv-failed" then
+          ([first_pod_problem // empty, "\($obs.csv.reason // ""): \($obs.csv.message // "")",
+            (($obs.events // [])[0] // empty | "event: \(.object) \(.reason): \(.message)"),
+            ($logtail | split("\n") | map(select(. != "")) | .[-3:] | join(" / ") | select(. != "") | "log: " + .)]
+           | join(" | "))
+        elif $status == "operator-not-ready" then
+          (if (($obs.csv.missing // []) | length) > 0 then "missing: " + ($obs.csv.missing | join(", "))
+           else ([first_pod_problem // "\($obs.csv.phase // ""): \($obs.csv.message // "")",
+                  (($obs.events // [])[0] // empty | "event: \(.object) \(.reason): \(.message)")] | join(" | ")) end)
         elif $status == "not-resolved" then ([($obs.subscription.conditions // [])[] | .message] | join("; ")
              | if . == "" then ($obs.installPlan.message // "no InstallPlan") else . end)
-        elif $status == "no-subscription" then ($obs.operatorPolicy.message // "" | if . == "" then "install policy \($obs.installPolicy // "missing")" else . end)
+        elif $status == "no-subscription" then
+          ($obs.operatorPolicy.message // ""
+           | if . != "" then .
+             elif (($meta[0].dependencies // []) | length) > 0 then
+               "install policy \($obs.installPolicy // "missing"): it waits on " + ($meta[0].dependencies
+                 | map(. + " (" + ($obs.policies[.] // "not in this policy directory") + ")") | join(", "))
+             else "install policy \($obs.installPolicy // "missing")" end)
         elif $status == "deploy-failed" then $logtail
         elif $status == "skipped" then "PULL_SECRET is not set"
         else "" end)}' > "$out/result.json"
@@ -198,7 +216,7 @@ survey_result() {
   # One annotation per component, so the result reads from the run page and the public checks API
   # without downloading an artifact.
   if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-    jq -r '"::notice title=survey \(.component): \(.status)::\(.csv.name // "no CSV") \((.detail // "") | gsub("[\r\n]+"; " ") | .[0:600])"' "$out/result.json"
+    jq -r '"::notice title=survey \(.component): \(.status)::\(.csv.name // "no CSV") \((.detail // "") | gsub("[\r\n]+"; " ") | .[0:1000])"' "$out/result.json"
   fi
 }
 
