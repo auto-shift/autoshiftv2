@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'tests/kind/survey.sh'
+      - 'tests/kind/survey-only'
       - '.github/workflows/kind-survey.yaml'
   # Catalogs and operators move without a commit here, so the survey also runs monthly.
   schedule:
@@ -48,6 +49,13 @@ jobs:
             echo "::warning::PULL_SECRET is not set (a fork pull request gets no secrets): nothing to survey"
             echo "components=[]" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          # A pull request that is working on a few operators lists them in tests/kind/survey-only,
+          # one name per line, so each push surveys those instead of every operator. Delete the
+          # file before merging.
+          if [[ "${{ github.event_name }}" == "pull_request" && -s tests/kind/survey-only ]]; then
+            REQUESTED="$(grep -v '^#' tests/kind/survey-only | xargs)"
+            echo "::notice::tests/kind/survey-only limits this run to: $REQUESTED"
           fi
           if [[ -n "${REQUESTED:-}" && "$REQUESTED" != "all" ]]; then
             # shellcheck disable=SC2086 # word splitting is the point: one argument per name
