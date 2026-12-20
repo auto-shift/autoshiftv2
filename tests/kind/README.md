@@ -99,8 +99,17 @@ kindTest:
       namespace: openshift-operators     # ${POLICY_NAMESPACE} expands to policies-autoshift
       jsonpath: '{.status.phase}'
       equals: Succeeded                   # or contains: / matches: (a bash regex)
-  timeout: 900                # seconds for the whole verify step (default 600)
+  timeout: 900                # seconds for the verify step, and again for uninstall (default 600)
+  uninstall: true             # optional: false skips the uninstall step
 ```
+
+### Uninstall
+
+After verify, `run.sh uninstall` redeploys the profile with each operator label set to `uninstall`
+and waits for the teardown policies to report Compliant: `operands-gone`, then `remove-operator`. The
+teardown is AutoShift's own, from `components/operator-uninstall`, so every profile also tests that
+its operators come off cleanly, and the hub is left as it was for the next profile. A policy with no
+teardown is skipped. See [removing an operator](../../docs/policy-behavior.md#removing-an-operator).
 
 ### Catalogs
 
@@ -133,7 +142,7 @@ make install-policy-generator
 tests/kind/run.sh tools                 # minc into .kind-e2e/bin
 export PATH="$PWD/.kind-e2e/bin:$PATH"
 export PULL_SECRET="$(cat pull-secret.txt)"   # a registry.redhat.io pull secret
-tests/kind/run.sh run cloudnative-pg    # cluster, deploy, verify
+tests/kind/run.sh run cloudnative-pg    # cluster, deploy, verify, uninstall
 tests/kind/run.sh render cloudnative-pg # only render, into .kind-e2e/render/, no cluster
 tests/kind/run.sh diagnose              # dump policies, OLM objects, events and controller logs
 tests/kind/run.sh delete

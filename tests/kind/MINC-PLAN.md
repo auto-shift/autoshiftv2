@@ -48,8 +48,13 @@ of scope for this pass (it needs more memory than a GitHub runner has).
   reported as uncovered and, once the groups exist, fails the check.
 - **Deploy through the real entrypoint**: the `autoshift` Argo CD Application from an in-cluster git
   server, with the group's files as `valueFiles`, instead of run.sh applying rendered policies.
-- **Group size** is set by memory: the hub uses about 10 GB of a 16 GB runner, so a group's
-  operators share about 5 GB. A full survey on MINC seeds the groups and their expected results.
+- **Every group runs the full cycle**: deploy, verify, then `run.sh uninstall` sets each operator
+  label to `uninstall` and waits for the teardown policies (`operands-gone`, `remove-operator`).
+  That tests every policy's teardown, and leaves the hub clean, so groups can run one after another
+  on one hub instead of a fresh hub each. Built for profiles already; needs the teardown rollout
+  (branch `feat/operator-uninstall-rollout`) merged for most policies to have something to remove.
+- **Group size** is set by memory: the trimmed hub requests about 10 GB of a 16 GB runner, so a
+  group's operators share about 5 GB. A full survey on MINC seeds the groups and their expected results.
 - The hand-written profiles in tests/kind/profiles/ become groups; tests/kind/ keeps only the
   harness (run.sh, the OpenShift pieces, versions.env).
 

@@ -132,6 +132,9 @@ jobs:
       - name: Verify ${{ matrix.profile }}
         run: tests/kind/run.sh verify "${{ matrix.profile }}"
 
+      - name: Uninstall ${{ matrix.profile }} through its teardown policies
+        run: tests/kind/run.sh uninstall "${{ matrix.profile }}"
+
       - name: Collect diagnostics
         if: failure()
         run: tests/kind/run.sh diagnose "$KIND_WORK_DIR/diagnostics"

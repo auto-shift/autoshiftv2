@@ -13,7 +13,8 @@
 #   render PROFILE      Render what PROFILE applies into $KIND_WORK_DIR/render/, with no cluster.
 #   deploy PROFILE      Render and apply the AutoShift foundation, labels, configs and the profile's policies.
 #   verify PROFILE      Wait for the profile's expected compliance, then run its checks.
-#   run PROFILE         cluster, deploy and verify in one go.
+#   uninstall PROFILE   Set each operator label to uninstall and wait for the teardown to finish.
+#   run PROFILE         cluster, deploy, verify and uninstall in one go.
 #   diagnose [DIR]      Write cluster state to DIR (default $KIND_WORK_DIR/diagnostics).
 #   delete              Delete the MINC cluster.
 #
@@ -629,6 +630,55 @@ cmd_diagnose() {
   k -n openshift-operator-lifecycle-manager logs deploy/olm-operator --tail=300 > "$dir/olm-operator.log" 2>&1 || true
 }
 
+# ---------------------------------------------------------------------------------------------
+# uninstall: remove what the profile installed through the policies' own teardown
+# ---------------------------------------------------------------------------------------------
+# Redeploys the profile with each operator label set to 'uninstall', and waits for the teardown
+# policies from components/operator-uninstall to finish. remove-operator is an OperatorPolicy
+# mustnothave, so Compliant means the Subscription and CSV are gone; operands-gone is the inform
+# barrier that only goes Compliant once every operand is. This tests each policy's teardown and
+# leaves the hub clean for the next profile. A profile opts out with kindTest.uninstall: false.
+cmd_uninstall() {
+  need kubectl yq
+  local prof name timeout out dir rp prefix short pols=() failed=0 pol deadline left
+  prof="$(profile_file "$1")"; name="$(profile_name "$prof")"
+  if skipped "$prof"; then return 0; fi
+  if [[ "$(yq '.kindTest.uninstall // true' "$prof")" == false ]]; then
+    log "profile $name opts out of the uninstall step"; return 0
+  fi
+  timeout="$(yq ".kindTest.timeout // $DEFAULT_TIMEOUT" "$prof")"
+  out="$WORK/uninstall/$name.yaml"; mkdir -p "$(dirname "$out")"
+  cp "$prof" "$out"
+  while IFS= read -r pol; do
+    [[ -z "$pol" ]] && continue
+    dir="$(policy_dir "$pol")"; rp="$dir/placement-remove-operator.yaml"
+    [[ -f "$rp" ]] || { log "$pol has no teardown policies, nothing to uninstall"; continue; }
+    prefix="$(sed -n "s/.*key: 'autoshift.io\/\([a-z0-9-]*\)'.*/\1/p" "$rp" | head -1)"
+    short="$(sed -n 's/.*name: policy-\([a-z0-9-]*\)-remove-operator$/\1/p' "$dir/policy-generator-config.yaml" | head -1)"
+    [[ -n "$prefix" && -n "$short" ]] || die "could not read the teardown label and policy names from $dir"
+    P="$prefix" yq -i '.hubClusterSets.kind.labels[strenv(P)] = "uninstall"' "$out"
+    pols+=("policy-$short-operands-gone" "policy-$short-remove-operator")
+  done < <(yq '.kindTest.policies[]?' "$prof")
+  (( ${#pols[@]} )) || { log "profile $name installs nothing with a teardown"; return 0; }
+
+  cmd_deploy "$out" >/dev/null
+  group "Uninstall $name"
+  deadline=$(( $(date +%s) + timeout ))
+  for pol in "${pols[@]}"; do
+    left=$(( deadline - $(date +%s) )); (( left < 5 )) && left=5
+    if wait_compliant "$pol" Compliant "$left"; then
+      log "PASS  $pol is Compliant"
+    else
+      log "FAIL  $pol is not Compliant: $(k -n "$POLICY_NS" get policies.policy.open-cluster-management.io "$pol" -o jsonpath='{.status.compliant}' 2>/dev/null || echo missing)"
+      policy_details "$pol"
+      failed=1
+    fi
+  done
+  endgroup
+  (( failed )) && die "profile $name did not uninstall"
+  log "profile $name uninstalled"
+}
+
 cmd_delete() { need minc; minc delete; }
 
 cmd_run() {
@@ -637,6 +687,7 @@ cmd_run() {
   cmd_cluster
   cmd_deploy "$prof"
   cmd_verify "$prof"
+  cmd_uninstall "$prof"
 }
 
 main() {
@@ -648,6 +699,7 @@ main() {
     render)   [[ $# -eq 1 ]] || die "usage: run.sh render PROFILE"; cmd_render "$1" ;;
     deploy)   [[ $# -eq 1 ]] || die "usage: run.sh deploy PROFILE"; cmd_deploy "$1" ;;
     verify)   [[ $# -eq 1 ]] || die "usage: run.sh verify PROFILE"; cmd_verify "$1" ;;
+    uninstall) [[ $# -eq 1 ]] || die "usage: run.sh uninstall PROFILE"; cmd_uninstall "$1" ;;
     run)      [[ $# -eq 1 ]] || die "usage: run.sh run PROFILE"; cmd_run "$1" ;;
     diagnose) cmd_diagnose "$@" ;;
     delete)   cmd_delete ;;
