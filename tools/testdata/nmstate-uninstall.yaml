@@ -1,0 +1,53 @@
+# Stubs for the nmstate teardown policies, which list the CRDs OLM labelled for this
+# operator and then every instance of each kind. Without them the teardown renders nothing in the
+# validation suite, which fails any ConfigurationPolicy that applies nothing.
+#
+# Placeholder kind. Replace it with one CRD the operator's CSV really owns (oc get csv -n
+# openshift-nmstate -o yaml, spec.customresourcedefinitions.owned) and keep the CSV entry in step.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: examples.nmstate.autoshift.test
+  labels:
+    operators.coreos.com/kubernetes-nmstate-operator.openshift-nmstate: ''
+spec:
+  group: nmstate.autoshift.test
+  names:
+    kind: Example
+    plural: examples
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: kubernetes-nmstate-operator
+  namespace: openshift-nmstate
+spec:
+  channel: stable
+  name: kubernetes-nmstate-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+status:
+  installedCSV: kubernetes-nmstate-operator.v0.0.0
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: kubernetes-nmstate-operator.v0.0.0
+  namespace: openshift-nmstate
+spec:
+  customresourcedefinitions:
+    owned:
+      - name: examples.nmstate.autoshift.test
+        kind: Example
+        version: v1
+---
+apiVersion: nmstate.autoshift.test/v1
+kind: Example
+metadata:
+  name: nmstate
+  namespace: openshift-nmstate

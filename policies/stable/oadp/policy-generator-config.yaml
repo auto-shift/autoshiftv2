@@ -150,3 +150,35 @@ policies:
         Usual causes: the bucket does not exist, the endpoint is unreachable from this cluster, a
         private endpoint's trust bundle is missing so storage.caRef is needed, or the credentials do
         not authorise that bucket.
+  # ---- Teardown. Runs only when autoshift.io/oadp reads 'uninstall' or 'uninstall-operands' ----
+  # Operands first, while the operator is alive to clear their finalizers, then the operator.
+  - name: policy-oadp-remove-operands
+    placement:
+      placementPath: placement-remove-operands.yaml
+    manifests:
+      - path: manifests/remove-operands
+    customMessage:
+      compliant: >-
+        Every top-level oadp operand has been deleted, or none exist. This reports the
+        delete calls, not completion: policy-oadp-operands-gone says when they are gone.
+  # The barrier. enforce mustnothave reports Compliant once the delete call returns, so an inform
+  # copy that issues no call is what truthfully says the operands are gone.
+  - name: policy-oadp-operands-gone
+    remediationAction: inform
+    placement:
+      placementPath: placement-operands-gone.yaml
+    manifests:
+      - path: manifests/operands-gone
+    customMessage:
+      compliant: >-
+        No oadp operand remains on this cluster.
+      noncompliant: >-
+        oadp operands are still present, most often Terminating while the operator
+        clears their finalizers. The operator is not removed until this is Compliant.
+  - name: policy-oadp-remove-operator
+    dependencies:
+      - name: policy-oadp-operands-gone
+    placement:
+      placementPath: placement-remove-operator.yaml
+    manifests:
+      - path: manifests/remove-operator

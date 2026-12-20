@@ -158,3 +158,22 @@ with the CSV, and a ConfigurationPolicy naming a CRD that does not exist yet rep
 oc get olsconfigs.ols.openshift.io cluster -o jsonpath='{.spec.llm.providers[0].url}{"\n"}{.spec.ols.defaultModel}{"\n"}'
 oc get deployment lightspeed-app-server -n openshift-lightspeed
 ```
+
+## Removing the operator
+Set `autoshift.io/openshift-lightspeed` to `uninstall-operands` to delete the operator's top-level custom
+resource instances and keep the operator, or to `uninstall` to delete them and then remove the
+operator. Children that the operator's own kinds own are removed by their parent and waited for.
+Instances that another operator owns or manages are left alone. `false` removes nothing. Deleting an
+operand deletes what it runs, including its data.
+
+| Policy | Runs on | Does |
+|---|---|---|
+| `policy-ols-remove-operands` | `uninstall`, `uninstall-operands` | Deletes every top-level operand |
+| `policy-ols-operands-gone` | `uninstall`, `uninstall-operands` | Inform. NonCompliant until the top-level operands and their children are gone |
+| `policy-ols-remove-operator` | `uninstall` | Removes the operator once `operands-gone` is Compliant |
+
+Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
+[removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
+
+`tools/testdata/openshift-lightspeed-uninstall.yaml` gives the validation suite an operand to
+discover. Replace its placeholder kind with one this operator's cluster service version owns.

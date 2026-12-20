@@ -68,3 +68,35 @@ policies:
         the installed ClusterPolicy CRD does not define.
     manifests:
       - path: test/gpu-stack-ready.yaml
+  # ---- Teardown. Runs only when autoshift.io/nvidia-gpu-operator reads 'uninstall' or 'uninstall-operands' ----
+  # Operands first, while the operator is alive to clear their finalizers, then the operator.
+  - name: policy-nvidia-gpu-remove-operands
+    placement:
+      placementPath: placement-remove-operands.yaml
+    manifests:
+      - path: manifests/remove-operands
+    customMessage:
+      compliant: >-
+        Every top-level nvidia-gpu-operator operand has been deleted, or none exist. This reports the
+        delete calls, not completion: policy-nvidia-gpu-operands-gone says when they are gone.
+  # The barrier. enforce mustnothave reports Compliant once the delete call returns, so an inform
+  # copy that issues no call is what truthfully says the operands are gone.
+  - name: policy-nvidia-gpu-operands-gone
+    remediationAction: inform
+    placement:
+      placementPath: placement-operands-gone.yaml
+    manifests:
+      - path: manifests/operands-gone
+    customMessage:
+      compliant: >-
+        No nvidia-gpu-operator operand remains on this cluster.
+      noncompliant: >-
+        nvidia-gpu-operator operands are still present, most often Terminating while the operator
+        clears their finalizers. The operator is not removed until this is Compliant.
+  - name: policy-nvidia-gpu-remove-operator
+    dependencies:
+      - name: policy-nvidia-gpu-operands-gone
+    placement:
+      placementPath: placement-remove-operator.yaml
+    manifests:
+      - path: manifests/remove-operator

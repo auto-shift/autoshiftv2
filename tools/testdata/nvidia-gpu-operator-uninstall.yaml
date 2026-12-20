@@ -1,0 +1,53 @@
+# Stubs for the nvidia-gpu-operator teardown policies, which list the CRDs OLM labelled for this
+# operator and then every instance of each kind. Without them the teardown renders nothing in the
+# validation suite, which fails any ConfigurationPolicy that applies nothing.
+#
+# Placeholder kind. Replace it with one CRD the operator's CSV really owns (oc get csv -n
+# nvidia-gpu-operator -o yaml, spec.customresourcedefinitions.owned) and keep the CSV entry in step.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: examples.nvidia-gpu-operator.autoshift.test
+  labels:
+    operators.coreos.com/gpu-operator-certified.nvidia-gpu-operator: ''
+spec:
+  group: nvidia-gpu-operator.autoshift.test
+  names:
+    kind: Example
+    plural: examples
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: gpu-operator-certified
+  namespace: nvidia-gpu-operator
+spec:
+  channel: v25.3
+  name: gpu-operator-certified
+  source: certified-operators
+  sourceNamespace: openshift-marketplace
+status:
+  installedCSV: gpu-operator-certified.v0.0.0
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: gpu-operator-certified.v0.0.0
+  namespace: nvidia-gpu-operator
+spec:
+  customresourcedefinitions:
+    owned:
+      - name: examples.nvidia-gpu-operator.autoshift.test
+        kind: Example
+        version: v1
+---
+apiVersion: nvidia-gpu-operator.autoshift.test/v1
+kind: Example
+metadata:
+  name: nvidia-gpu-operator
+  namespace: nvidia-gpu-operator

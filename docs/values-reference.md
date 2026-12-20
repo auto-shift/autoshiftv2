@@ -79,8 +79,9 @@ An operator policy's `autoshift.io/<component>` label takes four values:
 | `'uninstall-operands'` | Delete the operator's top-level custom resource instances, wait for their children to go, and keep the operator. Instances that another operator owns or manages are left alone |
 | `'uninstall'` | Delete the operands, wait until they are gone, then remove the operator |
 
-The two uninstall values apply to operator policies that carry teardown policies, which
-`generate-operator-policy.sh` scaffolds by default. Deleting an operand deletes what it runs,
+The two uninstall values apply to every operator policy except Red Hat Advanced Cluster Management,
+its global hub and OpenShift GitOps, which run the hub and the policies that the teardown depends on.
+`generate-operator-policy.sh` scaffolds the teardown for new operator policies by default. Deleting an operand deletes what it runs,
 including its data. Set the label to `'false'` once the teardown finishes. How the teardown works and
 what it leaves behind: [removing an operator](policy-behavior.md#removing-an-operator).
 

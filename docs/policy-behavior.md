@@ -212,7 +212,9 @@ list. Each instance falls into one of three classes:
 definition is gone reports NonCompliant forever, and other operators can depend on the definitions.
 Objects that other policies created for the operator, such as Secrets and namespaces, also stay.
 An OperatorGroup stays while another operator in the namespace still uses it, and the one in
-`openshift-operators` always stays.
+`openshift-operators` always stays. Operators that Operator Lifecycle Manager installed as
+dependencies also stay, such as the DevWorkspace Operator that Red Hat OpenShift Dev Spaces pulls in;
+remove them separately.
 
 **Dry run.** With `autoshift.dryRun` set, all three policies are inform and nothing is deleted.
 `remove-operands` lists the operands it would delete, which makes a dry run a safe preview.

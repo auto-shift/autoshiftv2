@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Renders the shared components/operator-uninstall chart, part: gone. See that chart's values.yaml.
+helmGlobals:
+  chartHome: ../../../../../components/
+helmCharts:
+  - name: operator-uninstall
+    releaseName: openshift-compliance-operator
+    valuesInline:
+      part: gone
+      name: openshift-compliance-operator
+      namespace: openshift-compliance
+      # The OLM package, matching subscription.name in manifests/operator-install.
+      package: '{{hub index .ManagedClusterLabels "autoshift.io/compliance-subscription-name" | default "compliance-operator" hub}}'
+      # Kinds the operator creates and recreates on its own: neither deleted nor waited for.
+      excludeKinds:
+        - scansettings.compliance.openshift.io
+        - profilebundles.compliance.openshift.io
+      remediation: ${REMEDIATION}
+      evaluationInterval:
+        compliant: ${EVAL_COMPLIANT}
+        noncompliant: ${EVAL_NONCOMPLIANT}

@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Renders the shared components/operator-uninstall chart, part: operands. See that chart's values.yaml.
+helmGlobals:
+  chartHome: ../../../../../components/
+helmCharts:
+  - name: operator-uninstall
+    releaseName: ptp
+    valuesInline:
+      part: operands
+      name: ptp
+      namespace: openshift-ptp
+      # The OLM package, matching subscription.name in manifests/operator-install.
+      package: '{{hub index .ManagedClusterLabels "autoshift.io/ptp-subscription-name" | default "ptp-operator" hub}}'
+      # Kinds the operator creates and recreates on its own: neither deleted nor waited for.
+      excludeKinds:
+        - ptpoperatorconfigs.ptp.openshift.io
+      remediation: ${REMEDIATION}
+      evaluationInterval:
+        compliant: ${EVAL_COMPLIANT}
+        noncompliant: ${EVAL_NONCOMPLIANT}

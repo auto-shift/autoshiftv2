@@ -146,3 +146,22 @@ oc annotate policy policy-jfrog-instance -n open-cluster-policies \
 **`Illegal credentials file - each line is expected to be in the format: user=pass`** — The `artifactory-admin` secret was not present when the policy enforced, so `artifactory-admin-creds` was not created. Create `artifactory-admin` then trigger re-evaluation as above.
 
 **`Cluster join: Access Service ping failed`** — The router cannot reach the access service on port 8040. This is a symptom of the access service crashing — check access container logs for the root cause rather than the router logs.
+
+## Removing the operator
+Set `autoshift.io/jfrog` to `uninstall-operands` to delete the operator's top-level custom
+resource instances and keep the operator, or to `uninstall` to delete them and then remove the
+operator. Children that the operator's own kinds own are removed by their parent and waited for.
+Instances that another operator owns or manages are left alone. `false` removes nothing. Deleting an
+operand deletes what it runs, including its data.
+
+| Policy | Runs on | Does |
+|---|---|---|
+| `policy-jfrog-remove-operands` | `uninstall`, `uninstall-operands` | Deletes every top-level operand |
+| `policy-jfrog-operands-gone` | `uninstall`, `uninstall-operands` | Inform. NonCompliant until the top-level operands and their children are gone |
+| `policy-jfrog-remove-operator` | `uninstall` | Removes the operator once `operands-gone` is Compliant |
+
+Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
+[removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
+
+`tools/testdata/jfrog-uninstall.yaml` gives the validation suite an operand to
+discover. Replace its placeholder kind with one this operator's cluster service version owns.

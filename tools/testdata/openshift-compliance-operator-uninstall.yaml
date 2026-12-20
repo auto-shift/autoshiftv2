@@ -1,0 +1,53 @@
+# Stubs for the openshift-compliance-operator teardown policies, which list the CRDs OLM labelled for this
+# operator and then every instance of each kind. Without them the teardown renders nothing in the
+# validation suite, which fails any ConfigurationPolicy that applies nothing.
+#
+# Placeholder kind. Replace it with one CRD the operator's CSV really owns (oc get csv -n
+# openshift-compliance -o yaml, spec.customresourcedefinitions.owned) and keep the CSV entry in step.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: examples.openshift-compliance-operator.autoshift.test
+  labels:
+    operators.coreos.com/compliance-operator.openshift-compliance: ''
+spec:
+  group: openshift-compliance-operator.autoshift.test
+  names:
+    kind: Example
+    plural: examples
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: compliance-operator
+  namespace: openshift-compliance
+spec:
+  channel: stable
+  name: compliance-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+status:
+  installedCSV: compliance-operator.v0.0.0
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: compliance-operator.v0.0.0
+  namespace: openshift-compliance
+spec:
+  customresourcedefinitions:
+    owned:
+      - name: examples.openshift-compliance-operator.autoshift.test
+        kind: Example
+        version: v1
+---
+apiVersion: openshift-compliance-operator.autoshift.test/v1
+kind: Example
+metadata:
+  name: openshift-compliance-operator
+  namespace: openshift-compliance

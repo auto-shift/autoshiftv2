@@ -543,3 +543,22 @@ cd tools && go test -tags integration ./internal/resolver/...
 
 Per-cluster nmstate config is exercised through `autoshift/values/clusters/_example-cluster-install-*.yaml`
 — one managed-cluster profile is generated per file, so adding one adds a profile automatically.
+
+## Removing the operator
+Set `autoshift.io/nmstate` to `uninstall-operands` to delete the operator's top-level custom
+resource instances and keep the operator, or to `uninstall` to delete them and then remove the
+operator. Children that the operator's own kinds own are removed by their parent and waited for.
+Instances that another operator owns or manages are left alone. `false` removes nothing. Deleting an
+operand deletes what it runs, including its data.
+
+| Policy | Runs on | Does |
+|---|---|---|
+| `policy-nmstate-remove-operands` | `uninstall`, `uninstall-operands` | Deletes every top-level operand |
+| `policy-nmstate-operands-gone` | `uninstall`, `uninstall-operands` | Inform. NonCompliant until the top-level operands and their children are gone |
+| `policy-nmstate-remove-operator` | `uninstall` | Removes the operator once `operands-gone` is Compliant |
+
+Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
+[removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
+
+`tools/testdata/nmstate-uninstall.yaml` gives the validation suite an operand to
+discover. Replace its placeholder kind with one this operator's cluster service version owns.

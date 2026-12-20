@@ -700,18 +700,19 @@ func stripNumberedSuffix(key string) string {
 }
 
 // deduplicateResources merges base and override slices, keeping the last
-// occurrence of any resource with the same (kind, namespace, name) key.
+// occurrence of any resource with the same (API group, kind, namespace, name) key.
 // Resources in override take precedence over resources in base.
 func deduplicateResources(base, override []unstructured.Unstructured) []unstructured.Unstructured {
-	type resKey struct{ kind, ns, name string }
+	type resKey struct{ group, kind, ns, name string }
 	seen := make(map[resKey]int)
 	merged := make([]unstructured.Unstructured, 0, len(base)+len(override))
 
 	add := func(r unstructured.Unstructured) {
 		k := resKey{
-			kind: r.GetKind(),
-			ns:   r.GetNamespace(),
-			name: r.GetName(),
+			group: r.GroupVersionKind().Group,
+			kind:  r.GetKind(),
+			ns:    r.GetNamespace(),
+			name:  r.GetName(),
 		}
 		if idx, exists := seen[k]; exists {
 			merged[idx] = r

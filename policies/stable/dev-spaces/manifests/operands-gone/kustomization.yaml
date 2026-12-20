@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Renders the shared components/operator-uninstall chart, part: gone. See that chart's values.yaml.
+helmGlobals:
+  chartHome: ../../../../../components/
+helmCharts:
+  - name: operator-uninstall
+    releaseName: dev-spaces
+    valuesInline:
+      part: gone
+      name: dev-spaces
+      namespace: openshift-operators-redhat
+      # The OLM package, matching subscription.name in manifests/operator-install.
+      package: '{{hub index .ManagedClusterLabels "autoshift.io/dev-spaces-subscription-name" | default "devspaces" hub}}'
+      remediation: ${REMEDIATION}
+      evaluationInterval:
+        compliant: ${EVAL_COMPLIANT}
+        noncompliant: ${EVAL_NONCOMPLIANT}

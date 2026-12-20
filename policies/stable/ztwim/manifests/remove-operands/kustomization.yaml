@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Renders the shared components/operator-uninstall chart, part: operands. See that chart's values.yaml.
+helmGlobals:
+  chartHome: ../../../../../components/
+helmCharts:
+  - name: operator-uninstall
+    releaseName: ztwim
+    valuesInline:
+      part: operands
+      name: ztwim
+      namespace: zero-trust-workload-identity-manager
+      # The OLM package, matching subscription.name in manifests/operator-install.
+      package: '{{hub index .ManagedClusterLabels "autoshift.io/ztwim-subscription-name" | default "openshift-zero-trust-workload-identity-manager" hub}}'
+      remediation: ${REMEDIATION}
+      evaluationInterval:
+        compliant: ${EVAL_COMPLIANT}
+        noncompliant: ${EVAL_NONCOMPLIANT}

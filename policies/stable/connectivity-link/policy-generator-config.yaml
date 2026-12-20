@@ -85,3 +85,35 @@ policies:
       - name: policy-rhcl-authorino-cert
     manifests:
       - path: test/authorino-cert-ready.yaml
+  # ---- Teardown. Runs only when autoshift.io/connectivity-link reads 'uninstall' or 'uninstall-operands' ----
+  # Operands first, while the operator is alive to clear their finalizers, then the operator.
+  - name: policy-rhcl-remove-operands
+    placement:
+      placementPath: placement-remove-operands.yaml
+    manifests:
+      - path: manifests/remove-operands
+    customMessage:
+      compliant: >-
+        Every top-level connectivity-link operand has been deleted, or none exist. This reports the
+        delete calls, not completion: policy-rhcl-operands-gone says when they are gone.
+  # The barrier. enforce mustnothave reports Compliant once the delete call returns, so an inform
+  # copy that issues no call is what truthfully says the operands are gone.
+  - name: policy-rhcl-operands-gone
+    remediationAction: inform
+    placement:
+      placementPath: placement-operands-gone.yaml
+    manifests:
+      - path: manifests/operands-gone
+    customMessage:
+      compliant: >-
+        No connectivity-link operand remains on this cluster.
+      noncompliant: >-
+        connectivity-link operands are still present, most often Terminating while the operator
+        clears their finalizers. The operator is not removed until this is Compliant.
+  - name: policy-rhcl-remove-operator
+    dependencies:
+      - name: policy-rhcl-operands-gone
+    placement:
+      placementPath: placement-remove-operator.yaml
+    manifests:
+      - path: manifests/remove-operator

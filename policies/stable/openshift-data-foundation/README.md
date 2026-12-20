@@ -183,3 +183,22 @@ Apply the shim before ODF: the policies do not wait for nmstate.
   and before the `StorageCluster` does. The policies create the `StorageCluster` as soon as the
   NADs are in place, so run the tool before enabling ODF on the cluster, against NADs created by
   hand from the same configuration.
+
+## Removing the operator
+Set `autoshift.io/odf` to `uninstall-operands` to delete the operator's top-level custom
+resource instances and keep the operator, or to `uninstall` to delete them and then remove the
+operator. Children that the operator's own kinds own are removed by their parent and waited for.
+Instances that another operator owns or manages are left alone. `false` removes nothing. Deleting an
+operand deletes what it runs, including its data.
+
+| Policy | Runs on | Does |
+|---|---|---|
+| `policy-odf-remove-operands` | `uninstall`, `uninstall-operands` | Deletes every top-level operand |
+| `policy-odf-operands-gone` | `uninstall`, `uninstall-operands` | Inform. NonCompliant until the top-level operands and their children are gone |
+| `policy-odf-remove-operator` | `uninstall` | Removes the operator once `operands-gone` is Compliant |
+
+Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
+[removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
+
+`tools/testdata/openshift-data-foundation-uninstall.yaml` gives the validation suite an operand to
+discover. Replace its placeholder kind with one this operator's cluster service version owns.

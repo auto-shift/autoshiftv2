@@ -244,3 +244,22 @@ oc get dataprotectionapplication oadp -n openshift-adp \
 That is where the real error appears when the storage location will not come up. Usual causes: the
 bucket does not exist, the endpoint is unreachable from this cluster, a private endpoint's trust
 bundle is missing so `storage.caRef` is needed, or the credentials do not authorise that bucket.
+
+## Removing the operator
+Set `autoshift.io/oadp` to `uninstall-operands` to delete the operator's top-level custom
+resource instances and keep the operator, or to `uninstall` to delete them and then remove the
+operator. Children that the operator's own kinds own are removed by their parent and waited for.
+Instances that another operator owns or manages are left alone. `false` removes nothing. Deleting an
+operand deletes what it runs, including its data.
+
+| Policy | Runs on | Does |
+|---|---|---|
+| `policy-oadp-remove-operands` | `uninstall`, `uninstall-operands` | Deletes every top-level operand |
+| `policy-oadp-operands-gone` | `uninstall`, `uninstall-operands` | Inform. NonCompliant until the top-level operands and their children are gone |
+| `policy-oadp-remove-operator` | `uninstall` | Removes the operator once `operands-gone` is Compliant |
+
+Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
+[removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
+
+`tools/testdata/oadp-uninstall.yaml` gives the validation suite an operand to
+discover. Replace its placeholder kind with one this operator's cluster service version owns.

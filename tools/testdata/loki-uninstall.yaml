@@ -1,0 +1,53 @@
+# Stubs for the loki teardown policies, which list the CRDs OLM labelled for this
+# operator and then every instance of each kind. Without them the teardown renders nothing in the
+# validation suite, which fails any ConfigurationPolicy that applies nothing.
+#
+# Placeholder kind. Replace it with one CRD the operator's CSV really owns (oc get csv -n
+# openshift-operators-redhat -o yaml, spec.customresourcedefinitions.owned) and keep the CSV entry in step.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: examples.loki.autoshift.test
+  labels:
+    operators.coreos.com/loki-operator.openshift-operators-redhat: ''
+spec:
+  group: loki.autoshift.test
+  names:
+    kind: Example
+    plural: examples
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: loki-operator
+  namespace: openshift-operators-redhat
+spec:
+  channel: stable-6.7
+  name: loki-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+status:
+  installedCSV: loki-operator.v0.0.0
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: loki-operator.v0.0.0
+  namespace: openshift-operators-redhat
+spec:
+  customresourcedefinitions:
+    owned:
+      - name: examples.loki.autoshift.test
+        kind: Example
+        version: v1
+---
+apiVersion: loki.autoshift.test/v1
+kind: Example
+metadata:
+  name: loki
+  namespace: openshift-operators-redhat

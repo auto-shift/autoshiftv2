@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Renders the shared components/operator-uninstall chart, part: gone. See that chart's values.yaml.
+helmGlobals:
+  chartHome: ../../../../../components/
+helmCharts:
+  - name: operator-uninstall
+    releaseName: gitlab
+    valuesInline:
+      part: gone
+      name: gitlab
+      namespace: gitlab-system
+      # The OLM package, matching subscription.name in manifests/operator-install.
+      package: '{{hub index .ManagedClusterLabels "autoshift.io/gitlab-subscription-name" | default "gitlab-operator-kubernetes" hub}}'
+      remediation: ${REMEDIATION}
+      evaluationInterval:
+        compliant: ${EVAL_COMPLIANT}
+        noncompliant: ${EVAL_NONCOMPLIANT}

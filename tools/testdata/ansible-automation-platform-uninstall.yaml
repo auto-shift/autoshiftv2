@@ -1,0 +1,53 @@
+# Stubs for the ansible-automation-platform teardown policies, which list the CRDs OLM labelled for this
+# operator and then every instance of each kind. Without them the teardown renders nothing in the
+# validation suite, which fails any ConfigurationPolicy that applies nothing.
+#
+# Placeholder kind. Replace it with one CRD the operator's CSV really owns (oc get csv -n
+# ansible-automation-platform -o yaml, spec.customresourcedefinitions.owned) and keep the CSV entry in step.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: examples.ansible-automation-platform.autoshift.test
+  labels:
+    operators.coreos.com/ansible-automation-platform-operator.ansible-automation-platfor: ''
+spec:
+  group: ansible-automation-platform.autoshift.test
+  names:
+    kind: Example
+    plural: examples
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: ansible-automation-platform-operator
+  namespace: ansible-automation-platform
+spec:
+  channel: stable-2.7
+  name: ansible-automation-platform-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+status:
+  installedCSV: ansible-automation-platform-operator.v0.0.0
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: ansible-automation-platform-operator.v0.0.0
+  namespace: ansible-automation-platform
+spec:
+  customresourcedefinitions:
+    owned:
+      - name: examples.ansible-automation-platform.autoshift.test
+        kind: Example
+        version: v1
+---
+apiVersion: ansible-automation-platform.autoshift.test/v1
+kind: Example
+metadata:
+  name: ansible-automation-platform
+  namespace: ansible-automation-platform

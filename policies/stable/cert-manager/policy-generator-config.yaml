@@ -36,7 +36,7 @@ policyDefaults:
 policies:
   - name: policy-cert-manager-operator-install
     manifests:
-      - path: manifests
+      - path: manifests/operator-install
   # AutoShift's built-in CA (autoshift-ca ClusterIssuer) — default TLS issuer where cert-manager is on.
   # Signer is a ref (config.certManager.ca.issuer): default self-signed root, or point at your own
   # issuer to make autoshift-ca an intermediate. Opt out per cluster with cert-manager-ca: 'false' (via the
@@ -114,3 +114,35 @@ policies:
       - name: policy-cert-manager-ingress-cert
     manifests:
       - path: test/ingress-cert-ready.yaml
+  # ---- Teardown. Runs only when autoshift.io/cert-manager reads 'uninstall' or 'uninstall-operands' ----
+  # Operands first, while the operator is alive to clear their finalizers, then the operator.
+  - name: policy-cert-manager-remove-operands
+    placement:
+      placementPath: placement-remove-operands.yaml
+    manifests:
+      - path: manifests/remove-operands
+    customMessage:
+      compliant: >-
+        Every top-level cert-manager operand has been deleted, or none exist. This reports the
+        delete calls, not completion: policy-cert-manager-operands-gone says when they are gone.
+  # The barrier. enforce mustnothave reports Compliant once the delete call returns, so an inform
+  # copy that issues no call is what truthfully says the operands are gone.
+  - name: policy-cert-manager-operands-gone
+    remediationAction: inform
+    placement:
+      placementPath: placement-operands-gone.yaml
+    manifests:
+      - path: manifests/operands-gone
+    customMessage:
+      compliant: >-
+        No cert-manager operand remains on this cluster.
+      noncompliant: >-
+        cert-manager operands are still present, most often Terminating while the operator
+        clears their finalizers. The operator is not removed until this is Compliant.
+  - name: policy-cert-manager-remove-operator
+    dependencies:
+      - name: policy-cert-manager-operands-gone
+    placement:
+      placementPath: placement-remove-operator.yaml
+    manifests:
+      - path: manifests/remove-operator
