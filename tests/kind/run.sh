@@ -349,6 +349,27 @@ EOF
   endgroup
 }
 
+# Turn off the hub components a one-node policy test never uses. With them, Red Hat Advanced
+# Cluster Management, its engine and OpenShift GitOps request about 15 GB of the node's 16 GB, and
+# an operator under test cannot schedule. Hive also breaks the node outright on MicroShift: its
+# operator stamps the kube-apiserver CAs onto the hive admission APIService instead of the service
+# CA that signs hive's certificate, discovery of that group fails, and so does every namespace
+# deletion. The console stays: the GitOps policy reads its PolicyGenerator image from
+# acm-cli-downloads. AutoShift's own ACM policy only ever enables components, never these.
+trim_hub() {
+  local off mce
+  off() { printf '{"name":"%s","enabled":false},' "$@" | sed 's/,$//'; }
+  k -n open-cluster-management patch multiclusterhubs.operator.open-cluster-management.io multiclusterhub \
+    --type merge -p "{\"spec\":{\"overrides\":{\"components\":[$(off search insights submariner-addon volsync multicluster-observability)]}}}" >/dev/null
+  mce="$(k get multiclusterengines.multicluster.openshift.io -o jsonpath='{.items[0].metadata.name}')"
+  k patch multiclusterengines.multicluster.openshift.io "$mce" \
+    --type merge -p "{\"spec\":{\"overrides\":{\"components\":[$(off hive hypershift hypershift-local-hosting assisted-service discovery console-mce)]}}}" >/dev/null
+  retry 600 "hive removed" -- bash -c "! kubectl --context $CONTEXT get apiservice v1.admission.hive.openshift.io >/dev/null 2>&1"
+  retry 900 "MultiClusterHub Running after the trim" -- \
+    bash -c "kubectl --context $CONTEXT get multiclusterhubs.operator.open-cluster-management.io -A -o jsonpath='{.items[0].status.phase}' | grep -qx Running"
+  log "hub trimmed: $(k describe node | awk '/Allocated resources/ {a=1} a && /^  memory/ {print $2, $3; exit}') of node memory requested"
+}
+
 # Steps 2 and 3 of the quick start, with AutoShift's own bootstrap charts. The charts read their oc
 # image from the openshift/cli ImageStream, which MicroShift does not serve, so it is passed the way
 # the quick start documents for a cluster without one.
@@ -367,6 +388,7 @@ bootstrap() {
   retry 600 "local-cluster available" -- \
     bash -c "kubectl --context $CONTEXT get managedcluster local-cluster -o jsonpath='{.status.conditions[?(@.type==\"ManagedClusterConditionAvailable\")].status}' | grep -qx True"
   log "MultiClusterHub $(k get multiclusterhubs.operator.open-cluster-management.io -A -o jsonpath='{.items[0].status.currentVersion}') Running"
+  trim_hub
   endgroup
 
   group "Install OpenShift GitOps with the bootstrap chart"

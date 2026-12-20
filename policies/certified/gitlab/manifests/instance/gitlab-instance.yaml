@@ -93,7 +93,7 @@ object-templates-raw: |
       spec:
         chart:
           {{- /* The chart version: config.gitlab.chartVersion when set, else the one the installed
-               Operator's CSV names in alm-examples. GitLab Operator 3.6.4 and later leave that one
+               Operator's CSV names in alm-examples. GitLab Operator 3.6.4 and 3.6.5 leave that one
                empty, and the Operator's webhook rejects a GitLab with no chart version, so a new
                GitLab with neither fails here with a message rather than at the webhook. A version
                found here is applied to an existing GitLab too; with neither, an existing GitLab
@@ -112,7 +112,7 @@ object-templates-raw: |
           {{- if $chartVersion }}
           version: '{{ $chartVersion }}'
           {{- else if not (dig "spec" "chart" "version" "" $existingGitLab) }}
-          {{- fail "no GitLab chart version: the installed GitLab Operator names none in alm-examples (3.6.4 and later leave it empty); set config.gitlab.chartVersion to one the Operator supports" }}
+          {{- fail "no GitLab chart version: the installed GitLab Operator names none in alm-examples (3.6.4 and 3.6.5 leave it empty); set config.gitlab.chartVersion to one the Operator supports" }}
           {{- end }}
           values:
             global:

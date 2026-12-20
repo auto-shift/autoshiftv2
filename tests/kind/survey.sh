@@ -223,7 +223,7 @@ survey_result() {
 
 survey_run() {
   need kubectl helm yq jq
-  local comp="$1" prof out start now deadline obs csv op failed_since=0 status
+  local comp="$1" prof out start now deadline obs csv op failed_since=0 stuck_since=0 status
   prof="$(survey_profile "$comp")"
   out="$SURVEY_DIR/$comp"
   start="$(date +%s)"
@@ -268,6 +268,15 @@ survey_run() {
       (( now - failed_since >= 180 )) && break
     else
       failed_since=0
+    fi
+    # No CSV because OLM cannot resolve the package, or because no Subscription was ever created
+    # (the install policy waits on a dependency): neither clears up by waiting the full timeout.
+    if [[ -z "$csv" ]] && jq -e '(.subscription.name // "") == ""
+        or any(.subscription.conditions[]?; .type == "ResolutionFailed")' <<<"$obs" >/dev/null; then
+      (( stuck_since )) || stuck_since="$now"
+      (( now - stuck_since >= 180 )) && break
+    else
+      stuck_since=0
     fi
     (( now >= deadline )) && break
     sleep 15

@@ -74,10 +74,15 @@ GitOps needed on top of that, each found by a failure on the running cluster.
 | CRI-O drop-in `pull_progress_timeout = "2m"`, then a CRI-O restart | `create_minc` | MicroShift sets none; one stalled registry.redhat.io pull left the registration controller in `ContainerCreating` for 38 minutes and the hub never finished |
 | `podman update --pids-limit 16384 microshift` | `create_minc` | Podman's default of 2048 processes; the GitOps operator crashed with `pthread_create failed` |
 
-Findings on the operators themselves, from the earlier kind survey (CI run 50488072713): `gitlab`
-pins `gitlab-operator-kubernetes.v3.6.3`, which is not in channel `stable`, and `jfrog`'s
-`openshiftartifactoryha-operator` has no operators in the 4.22 certified catalog. Both look like
-real AutoShift pin bugs. Not yet reported.
+Findings on the operators themselves, checked against the certified indexes:
+
+- `gitlab`: the example pinned `gitlab-operator-kubernetes.v3.6.3`, pruned from the certified
+  `stable` channel, which now holds 3.6.5 and 3.7.0. Bumped to 3.7.0, with the CSV stub. 3.7.0 names
+  a chart version in `alm-examples` again (10.7.0); 3.6.4 and 3.6.5 leave it empty.
+- `jfrog`: `openshiftartifactoryha-operator` is in the v4.20 and v4.21 certified indexes but not
+  v4.22. Not a policy bug. List it in `untestable.yaml` for 4.22 until JFrog publishes there.
+- `connectivity-link`: the install waits on the `openshift-default` GatewayClass being Accepted,
+  which needs the OpenShift ingress operator. MicroShift has none: untestable on MINC.
 
 ## Where it stands
 
