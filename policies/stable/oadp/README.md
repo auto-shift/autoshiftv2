@@ -246,6 +246,7 @@ bucket does not exist, the endpoint is unreachable from this cluster, a private 
 bundle is missing so `storage.caRef` is needed, or the credentials do not authorise that bucket.
 
 ## Removing the operator
+
 Set `autoshift.io/oadp` to `uninstall-operands` to delete the operator's top-level custom
 resource instances and keep the operator, or to `uninstall` to delete them and then remove the
 operator. Children that the operator's own kinds own are removed by their parent and waited for.
@@ -260,6 +261,3 @@ operand deletes what it runs, including its data.
 
 Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
 [removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
-
-`tools/testdata/oadp-uninstall.yaml` gives the validation suite an operand to
-discover. Replace its placeholder kind with one this operator's cluster service version owns.

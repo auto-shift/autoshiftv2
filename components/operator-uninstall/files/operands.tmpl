@@ -27,10 +27,11 @@
 {{- end }}
 # Each instance is one of three things:
 #   top-level  no owner, and not stamped managed-by an operator other than Helm. Enforce deletes it.
-#   child      every owner is a kind of this same operator. Never deleted directly, since that fights
-#              the controller recreating it; the barrier waits for its parent's controller to remove it.
-#              An object with any other owner as well is foreign: garbage collection keeps it while
-#              that owner lives, so waiting on it would hold the barrier forever.
+#   child      every owner is a top-level instance, or a child, of this same operator. Never deleted
+#              directly, since that fights the controller recreating it; the barrier waits for its
+#              parent's controller to remove it. An object with any other owner as well, such as an
+#              excluded kind's instance, is foreign: garbage collection keeps it while that owner
+#              lives, so waiting on it would hold the barrier forever.
 #   foreign    anything else: another operator's object built on these kinds (OpenShift
 #              Virtualization ships PersesDashboards owned by its hco-operator Deployment), or an
 #              owner-less child stamped managed-by its operator (the HyperConverged children).
@@ -49,31 +50,52 @@
 {{- $kinds = append $kinds (dict "apiVersion" (printf "%s/%s" $crd.spec.group $version) "kind" $crd.spec.names.kind "key" (printf "%s/%s" $crd.spec.group $crd.spec.names.kind)) }}
 {{- end }}
 {{- end }}
-{{- $ownKeys := list }}
-{{- range $k := $kinds }}
-{{- $ownKeys = append $ownKeys $k.key }}
-{{- end }}
+{{- $objs := list }}
+{{- $going := dict }}
 {{- range $k := $kinds }}
 {{- range $obj := ((lookup $k.apiVersion $k.kind "" "").items | default list) }}
 {{- $owners := dig "metadata" "ownerReferences" list $obj }}
 {{- $managedBy := dig "metadata" "labels" "app.kubernetes.io/managed-by" "" $obj }}
 {{- $topLevel := and (empty $owners) (or (empty $managedBy) (eq $managedBy "Helm")) }}
-{{- $child := not (empty $owners) }}
-{{- range $o := $owners }}
-{{- if not (has (printf "%s/%s" (regexReplaceAll "/[^/]*$" $o.apiVersion "") $o.kind) $ownKeys) }}
-{{- $child = false }}
+{{- $objNs := dig "metadata" "namespace" "" $obj }}
+{{- $id := printf "%s/%s/%s" $k.key $objNs $obj.metadata.name }}
+{{- if $topLevel }}
+{{- $_ := set $going $id true }}
+{{- end }}
+{{- $objs = append $objs (dict "k" $k "obj" $obj "id" $id "ns" $objNs "owners" $owners "top" $topLevel) }}
 {{- end }}
 {{- end }}
-{{- if or $topLevel (and $verify $child) }}
+# A child is waited for only when every owner is itself on its way out, matched object by object
+# (group, kind, namespace, name) rather than by kind: the descendants of an excluded or foreign
+# object stay as long as it does, so waiting on them would hold the barrier forever. Each pass
+# reaches one level deeper; eight cover any operator shipped today.
+{{- range $pass := until 8 }}
+{{- range $o := $objs }}
+{{- if and (not $o.top) (not (empty $o.owners)) (not (hasKey $going $o.id)) }}
+{{- $all := true }}
+{{- range $ref := $o.owners }}
+{{- $ownerKind := printf "%s/%s" (regexReplaceAll "/[^/]*$" $ref.apiVersion "") $ref.kind }}
+{{- /* An owner shares its child's namespace, or is cluster-scoped. */}}
+{{- if not (or (hasKey $going (printf "%s/%s/%s" $ownerKind $o.ns $ref.name)) (hasKey $going (printf "%s//%s" $ownerKind $ref.name))) }}
+{{- $all = false }}
+{{- end }}
+{{- end }}
+{{- if $all }}
+{{- $_ := set $going $o.id true }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $o := $objs }}
+{{- if or $o.top (and $verify (hasKey $going $o.id)) }}
 - complianceType: mustnothave
   objectDefinition:
-    apiVersion: {{ $k.apiVersion }}
-    kind: {{ $k.kind }}
+    apiVersion: {{ $o.k.apiVersion }}
+    kind: {{ $o.k.kind }}
     metadata:
-      name: {{ $obj.metadata.name | quote }}
-      {{- if $obj.metadata.namespace }}
-      namespace: {{ $obj.metadata.namespace | quote }}
+      name: {{ $o.obj.metadata.name | quote }}
+      {{- if $o.obj.metadata.namespace }}
+      namespace: {{ $o.obj.metadata.namespace | quote }}
       {{- end }}
-{{- end }}
 {{- end }}
 {{- end }}

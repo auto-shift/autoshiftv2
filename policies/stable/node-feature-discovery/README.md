@@ -170,6 +170,7 @@ oc get nodefeaturerule -n openshift-nfd
 - [AMD GPU Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/hardware_accelerators/amd-gpu-operator)
 
 ## Removing the operator
+
 Set `autoshift.io/node-feature-discovery` to `uninstall-operands` to delete the operator's top-level custom
 resource instances and keep the operator, or to `uninstall` to delete them and then remove the
 operator. Children that the operator's own kinds own are removed by their parent and waited for.
@@ -184,6 +185,3 @@ operand deletes what it runs, including its data.
 
 Set the label to `false` once the teardown finishes. The custom resource definitions stay. See
 [removing an operator](../../../docs/policy-behavior.md#removing-an-operator).
-
-`tools/testdata/node-feature-discovery-uninstall.yaml` gives the validation suite an operand to
-discover. Replace its placeholder kind with one this operator's cluster service version owns.

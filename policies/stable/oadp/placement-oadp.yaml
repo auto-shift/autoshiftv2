@@ -25,6 +25,9 @@ spec:
     # Virtual machine backup, which adds Schedules against this cluster's storage location. Gated on
     # virt as well, matching placement-vm-backup.yaml: a schedule selecting VirtualMachine resources
     # is pointless without the virtualization operator.
+    # It steps aside while OpenShift APIs for Data Protection is being removed: a predicate that ignored
+    # autoshift.io/oadp would keep this install placed, and two enforced OperatorPolicies on one operator
+    # make both invalid, so remove-operator could never run.
     - requiredClusterSelector:
         labelSelector:
           matchExpressions:
@@ -36,6 +39,11 @@ spec:
               operator: In
               values:
                 - 'true'
+            - key: 'autoshift.io/oadp'
+              operator: NotIn
+              values:
+                - 'uninstall'
+                - 'uninstall-operands'
   tolerations:
     - key: cluster.open-cluster-management.io/unreachable
       operator: Exists

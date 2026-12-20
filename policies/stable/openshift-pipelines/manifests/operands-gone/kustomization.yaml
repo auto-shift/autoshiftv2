@@ -12,9 +12,6 @@ helmCharts:
       namespace: openshift-operators
       # The OLM package, matching subscription.name in manifests/operator-install.
       package: '{{hub index .ManagedClusterLabels "autoshift.io/pipelines-subscription-name" | default "openshift-pipelines-operator-rh" hub}}'
-      # Kinds the operator creates and recreates on its own: neither deleted nor waited for.
-      excludeKinds:
-        - tektonconfigs.operator.tekton.dev
       remediation: ${REMEDIATION}
       evaluationInterval:
         compliant: ${EVAL_COMPLIANT}

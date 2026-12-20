@@ -8,6 +8,8 @@ spec:
   # well: OpenShift APIs for Data Protection and a schedule selecting VirtualMachine resources are
   # pointless on a cluster with no virtualization operator.
   predicates:
+    # Steps aside while OpenShift APIs for Data Protection is being removed, or its Schedules would be
+    # re-created as fast as the teardown deletes them. NotIn also matches a cluster without the label.
     - requiredClusterSelector:
         labelSelector:
           matchExpressions:
@@ -19,6 +21,11 @@ spec:
               operator: In
               values:
                 - 'true'
+            - key: 'autoshift.io/oadp'
+              operator: NotIn
+              values:
+                - 'uninstall'
+                - 'uninstall-operands'
   tolerations:
     - key: cluster.open-cluster-management.io/unreachable
       operator: Exists
