@@ -1,0 +1,20 @@
+# A running Search object. Registers the type for the harness and gives
+# policy-acm-search a live spec to copy: the database nodeSelector is not owned
+# by the policy, and the resources map is replaced by config.acm.search.
+apiVersion: search.open-cluster-management.io/v1alpha1
+kind: Search
+metadata:
+  name: search-v2-operator
+  namespace: open-cluster-management
+spec:
+  deployments:
+    database:
+      nodeSelector:
+        node-role.kubernetes.io/master: ""
+      resources:
+        requests:
+          cpu: 500m
+          memory: 2Gi
+        limits:
+          cpu: "2"
+          memory: 8Gi

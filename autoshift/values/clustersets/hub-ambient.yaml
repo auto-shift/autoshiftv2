@@ -8,6 +8,9 @@
 hubClusterSets:
   hub:
     config:
+      acm:
+        search:
+          storageClass: 'ocs-storagecluster-ceph-rbd' # odf-default-storageclass on this profile
       servicemesh3-ambient:
         mtls:
           mode: STRICT
@@ -33,9 +36,7 @@ hubClusterSets:
       acm-channel: release-5.0
       acm-source: redhat-operators
       acm-source-namespace: openshift-marketplace
-      acm-search-storage: 'true'
-      # acm-search-storage-class: 'ocs-storagecluster-ceph-rbd'
-      # acm-search-storage-size: '100Gi'
+      acm-search: 'true' # settings are config.acm.search
 
       ### OpenShift Service Mesh 3 (Sail Operator) — operator install
       servicemesh3operator: 'true'
