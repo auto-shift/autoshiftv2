@@ -65,14 +65,14 @@ object-templates-raw: |
   ##### skip malformed grants (missing name or serviceAccount.name) rather than emit a half-formed object #####
   {{hub- if and (ne $name "") (ne $saName "") hub}}
   {{hub- if eq $scope "cluster" hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: ClusterRole
       metadata:
         name: {{hub $name hub}}
       rules: {{hub $rules | toRawJson hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: ClusterRoleBinding
@@ -92,7 +92,7 @@ object-templates-raw: |
   ##### rendering app's policy namespace, which must not be created on a managed hub. #####
   {{- $grantNs := "{{hub $ns hub}}" }}
   {{- if (lookup "v1" "Namespace" "" $grantNs) }}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: Role
@@ -100,7 +100,7 @@ object-templates-raw: |
         name: {{hub $name hub}}
         namespace: {{ $grantNs }}
       rules: {{hub $rules | toRawJson hub}}
-  - complianceType: musthave
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding

@@ -42,7 +42,7 @@ object-templates-raw: |
         ##### binding with an empty subject would be meaningless. Other stores are unaffected. #####
         {{hub- $hubErrors = append $hubErrors (printf "[hub] store %q: spec.provider.kubernetes.auth.cert requires certAuthRBAC.username (the cert CN to bind secret RBAC to)" $storeName) hub}}
       {{hub- else hub}}
-      {{hub- $verbs := (index $certAuthRBAC "verbs" | default (list "create" "update" "list" "delete")) hub}}
+      {{hub- $verbs := (index $certAuthRBAC "verbs" | default (list "get" "list" "create" "update" "delete")) hub}}
       {{hub- $rbacNamespaces := (index $certAuthRBAC "namespaces" | default list) hub}}
       {{hub- if not $rbacNamespaces hub}}
         {{hub- if eq $storeKind "SecretStore" hub}}

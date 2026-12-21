@@ -319,7 +319,7 @@ listed namespace.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `username` | string | — (required) | Client-cert CN = the RBAC subject (`User`). |
-| `verbs` | list(string) | `[create, update, list, delete]` | Verbs granted on `secrets`. |
+| `verbs` | list(string) | `[get, list, create, update, delete]` | Verbs granted on `secrets`. |
 
 ### `authSecretConfig`
 
@@ -370,7 +370,7 @@ key for key. Only the keys below differ from or add to the chart surface:
 | `hubServer` | string | chart `hubServer` | Hub apiserver URL. |
 | `deriveHubUrl` | bool | chart `deriveHubUrl` (`false`) | Look the hub URL up from the hub's `Infrastructure/cluster` when `hubServer` is empty. |
 | `storeName` | string | chart `storePrefix` (`hub-bootstrap`) | **Runtime-only.** Name of the ClusterSecretStore created on the spoke — the name consumers put in `secretStoreRef`. All *other* minted-object names still derive from the chart `storePrefix`. |
-| `sharedNamespace` | string | chart `hubBootstrap.sharedNamespace` (`eso-shared`) | Per-cluster override of the fan-out namespace the bootstrap store reads. Empty means `eso-shared`. |
+| `sharedNamespace` | string | `eso-shared` | Per-cluster override of the fan-out namespace the bootstrap store reads. An empty value means `eso-shared` only when no lower level sets one: a cluster-level `""` inherits a clusterset value during the rendered-config merge, so set `eso-shared` explicitly to override it. |
 | `writebackNamespace` | string | chart `hubBootstrap.writebackNamespace` (`eso-writeback`) | Per-cluster override of the namespace children write into. The write-back store is created only when this cluster has `config.eso.pushSecrets` and this value is non-empty. Empty disables the write-back store, the namespace, and write RBAC. |
 | `additionalReadStores` | list(object) | `[]` | Per-cluster extra parent-read stores (`name` + `remoteNamespace`). |
 | `consumerNamespaces` | list(string) | chart `consumerNamespaces` | Extra child namespaces allowed to reference the hub-bootstrap store(s) — both read and write-back. List of name strings (`- app-ns`), not maps. |

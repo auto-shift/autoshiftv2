@@ -296,7 +296,6 @@ object-templates-raw: |
               ##### APIServer wiring is deliberately NOT labelled (different lifecycle; not in a tenancy namespace). #####
               ##### ONE Role + RoleBinding PER CLUSTER, scoped by resourceNames to the hub Secrets that cluster #####
               ##### declares — see the selfSigned policy for why a shared namespace-wide Role is unsafe. #####
-              {{- $expectRBAC := dict }}
               {{- $sharedFanout := dict }}
               {{- $rollbackNs := dict }}
               {{- range $scopeKey, $scopeNames := $nsScopes }}

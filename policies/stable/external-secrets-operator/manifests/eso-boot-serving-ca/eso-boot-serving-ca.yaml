@@ -63,6 +63,9 @@ object-templates-raw: |
           {{- if eq $caPEM "" }}
             {{- $caPEM = (fromConfigMap "openshift-config-managed" "kube-apiserver-server-ca" "ca-bundle.crt") }}
           {{- end }}
+          {{- if eq $caPEM "" }}
+            {{- fail "no hub serving CA: the named serving certificate has no tls.crt and ConfigMap openshift-config-managed/kube-apiserver-server-ca has no ca-bundle.crt" }}
+          {{- end }}
           ##### STASH the serving CA into every tenancy namespace on THIS hub so each AutoShift #####
           ##### app's boot-store can fromConfigMap it from its own policy namespace. #####
           {{- if ne $caPEM "" }}
@@ -139,6 +142,9 @@ object-templates-raw: |
   {{- end }}
   {{- if eq $caPEM "" }}
     {{- $caPEM = (fromConfigMap "openshift-config-managed" "kube-apiserver-server-ca" "ca-bundle.crt") }}
+  {{- end }}
+  {{- if eq $caPEM "" }}
+    {{- fail "no hub serving CA: the named serving certificate has no tls.crt and ConfigMap openshift-config-managed/kube-apiserver-server-ca has no ca-bundle.crt" }}
   {{- end }}
   ##### STASH the serving CA into every tenancy namespace on THIS hub so each AutoShift #####
   ##### app's boot-store can fromConfigMap it from its own policy namespace. #####

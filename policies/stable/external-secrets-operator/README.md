@@ -848,7 +848,7 @@ place, its signing CA must be in the apiserver's client-CA trust bundle — wire
 
 Add `certAuthRBAC` (sibling of `spec`) with the CN as `username`. For now the username
 is a literal value (deriving it from the cert programmatically can come later). The
-policy then creates a (Cluster)Role + binding granting `create`/`update`/`list`/`delete`
+policy then creates a (Cluster)Role + binding granting `get`/`list`/`create`/`update`/`delete`
 on `secrets`:
 
 ```yaml
@@ -857,7 +857,7 @@ on `secrets`:
     certAuthRBAC:
       username: 'eso-remote-cert-cn'        # the cert CN -> RBAC subject (kind: User)
       # namespaces: [team-a, team-b]        # optional: explicit target namespaces
-      # verbs: [create, update, list, delete, get]   # optional: override the default verb set
+      # verbs: [get, list, create, update, delete]   # optional: override the default verb set
     spec:
       provider:
         kubernetes:
@@ -1012,7 +1012,7 @@ on the cluster where this policy runs (the cluster that holds the store), not on
 name `team-a` and `team-b`, so the policy creates a `ClusterRole` and a `RoleBinding` in
 each of those namespaces, bound to `User: eso-remote-cert-cn`. Those bindings grant that
 user access only to Secrets in `team-a` and `team-b` on the local cluster. The default
-verbs are `create`, `update`, `list`, and `delete`. They omit `get`. `remoteNamespace`
+verbs are `get`, `list`, `create`, `update`, and `delete`. `remoteNamespace`
 does not change these bindings: for a `ClusterSecretStore` the namespaces come from
 `certAuthRBAC.namespaces` or `spec.conditions[].namespaces`. With no namespaces the policy
 creates a `ClusterRoleBinding` instead of the per-namespace `RoleBinding`s.
@@ -1033,7 +1033,7 @@ config:
           certAuthRBAC:
             username: eso-remote-cert-cn           # cert CN -> RBAC subject (kind: User)
             # namespaces: [team-a, team-b]          # optional: override the derived target namespaces
-            # verbs: [create, update, list, delete] # optional: override the default verb set
+            # verbs: [get, list, create, update, delete] # optional: override the default verb set
           spec:
             conditions:                            # restricts which namespaces may use the store;
               - namespaces:                        # explicit names also scope the generated RBAC
@@ -1909,8 +1909,13 @@ The store also carries `spec.conditions`. By default only the operand namespace,
 
 An empty `sharedNamespace` does not select the policy namespace. The store and the client CA
 policies both treat `""` as `eso-shared`, so the reader grant matches the namespace the store
-reads. A broad reader Role that an earlier release created in the policy namespace is swept on
-the next evaluation.
+reads. A broad reader Role and RoleBinding that an earlier release created in the policy
+namespace are swept on the next evaluation, but only while the client CA policy reports no
+precondition errors. Resolve any errors in its status ConfigMap, then confirm both are gone:
+
+```bash
+oc get role,rolebinding hub-bootstrap-reader -n <policy-namespace>
+```
 
 ### Additional parent-read stores (`additionalReadStores`)
 
@@ -2104,8 +2109,20 @@ that would fight the new mode. The hub keeps its self-signed CA, so removal stay
   `ClusterIssuer` `hub-bootstrap-selfsigned`, the `Issuer` `hub-bootstrap-ca-issuer`, the CA
   `Certificate` and its CA `Secret`, and every per-cluster client `Certificate` stay in place, so a
   switch back to `selfSigned` reuses the same CA and every spoke keeps its client certificate. The
-  new mode's wiring policy overwrites the clientCA ConfigMap in place. Set `teardown: true` to
-  remove the self-signed estate once the new mode is healthy.
+  new mode's wiring policy overwrites the clientCA ConfigMap in place. Do not use
+  `teardown: true` for this: teardown removes the whole bootstrap, including the new mode's
+  stores and credentials. To remove the unused self-signed estate, delete it by hand once the new
+  mode is healthy and no deployment on the hub still runs `selfSigned` (the CA is shared by the
+  whole hub):
+
+  ```bash
+  oc delete certificate -n cert-manager -l autoshift.io/hub-bootstrap-client-cert=<storePrefix>
+  oc delete secret -n cert-manager -l autoshift.io/hub-bootstrap-client-cert=<storePrefix>
+  oc delete certificate hub-bootstrap-ca -n cert-manager
+  oc delete secret hub-bootstrap-ca -n cert-manager
+  oc delete issuer hub-bootstrap-ca-issuer -n cert-manager
+  oc delete clusterissuer hub-bootstrap-selfsigned
+  ```
 - **A departed cluster** (owning-namespace label removed / cluster deleted) has its client
   `Certificate` + `Secret` swept in `selfSigned` even without a mode switch (its RoleBinding
   subject was already dropped by `mustonlyhave`; this removes the renewing cert too).

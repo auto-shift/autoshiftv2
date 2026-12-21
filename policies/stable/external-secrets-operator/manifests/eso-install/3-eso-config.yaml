@@ -1,7 +1,8 @@
 object-templates-raw: |
   {{hub- $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $escOverlay := (dig "eso" "externalSecretsConfig" (dict) $clusterConfig) hub}}
-  - complianceType: musthave
+  ##### mustonlyhave: a list entry removed from config (networkPolicies) is removed from the live object #####
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: operator.openshift.io/v1alpha1
       kind: ExternalSecretsConfig

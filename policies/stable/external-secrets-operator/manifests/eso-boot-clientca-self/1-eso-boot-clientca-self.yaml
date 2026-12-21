@@ -289,7 +289,6 @@ object-templates-raw: |
             ##### dataFrom.find cannot work through the bootstrap store — name the keys explicitly. #####
             ##### Expected per-cluster RBAC names this evaluation, so the sweep below can retire a Role whose #####
             ##### cluster is gone even when its namespace still owns others. #####
-            {{- $expectRBAC := dict }}
             {{- $sharedFanout := dict }}
             {{- $rollbackNs := dict }}
             {{- range $scopeKey, $scopeNames := $nsScopes }}

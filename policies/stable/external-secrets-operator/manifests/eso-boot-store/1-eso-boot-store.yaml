@@ -92,7 +92,12 @@ object-templates-raw: |
           {{hub- $clientSecretName := (printf "%s-%s" "hub-bootstrap-client" $clusterSeg) hub}}
           ##### Hub serving CA: a PUBLIC CA in a ConfigMap, read with the ACM-aware fromConfigMap helper #####
           ##### (resolves against the executing cluster = the hub here; the policy namespace is readable). #####
-          {{hub- $servingCASrc := (fromConfigMap "${POLICY_NAMESPACE}" "hub-bootstrap-hub-ca" "ca.crt") hub}}
+          ##### Not read on teardown: serving-ca deletes this ConfigMap then, and a failed read would block #####
+          ##### the runtime teardown below. #####
+          {{hub- $servingCASrc := "" hub}}
+          {{hub- if not $teardown hub}}
+            {{hub- $servingCASrc = (fromConfigMap "${POLICY_NAMESPACE}" "hub-bootstrap-hub-ca" "ca.crt") hub}}
+          {{hub- end hub}}
           ##### COPY THE POLICY-NAMESPACE INPUTS -> spoke ESO namespace (hub templates may read the policy namespace) #####
           ##### Hub precondition problems are COLLECTED into $hubErrors (declared at hub top scope so the runtime #####
           ##### bridge below can read it) instead of `fail` — `fail` aborts propagation and buries the reason under #####
@@ -677,7 +682,12 @@ object-templates-raw: |
   {{hub- $clientSecretName := (printf "%s-%s" "hub-bootstrap-client" $clusterSeg) hub}}
   ##### Hub serving CA: a PUBLIC CA in a ConfigMap, read with the ACM-aware fromConfigMap helper #####
   ##### (resolves against the executing cluster = the hub here; the policy namespace is readable). #####
-  {{hub- $servingCASrc := (fromConfigMap "${POLICY_NAMESPACE}" "hub-bootstrap-hub-ca" "ca.crt") hub}}
+  ##### Not read on teardown: serving-ca deletes this ConfigMap then, and a failed read would block #####
+  ##### the runtime teardown below. #####
+  {{hub- $servingCASrc := "" hub}}
+  {{hub- if not $teardown hub}}
+    {{hub- $servingCASrc = (fromConfigMap "${POLICY_NAMESPACE}" "hub-bootstrap-hub-ca" "ca.crt") hub}}
+  {{hub- end hub}}
   ##### COPY THE POLICY-NAMESPACE INPUTS -> spoke ESO namespace (hub templates may read the policy namespace) #####
   ##### Hub precondition problems are COLLECTED into $hubErrors (declared at hub top scope so the runtime #####
   ##### bridge below can read it) instead of `fail` — `fail` aborts propagation and buries the reason under #####
