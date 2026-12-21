@@ -82,7 +82,7 @@ report skipped outside the devcontainer.
   not a number.
 - **No credentials in values files.** Reference a Secret created out of band through
   `configSecretRef`. Stub values in `tools/testdata/` must start with `fake` or `test-`, because
-  `.gitleaks.toml` allows only visibly fake values there.
+  `.gitleaks-builtin.toml` allows only visibly fake values there.
 - **Keep the `evaluationInterval` block** on every ConfigurationPolicy, with both `compliant` and
   `noncompliant`. The default is `watch`, and the value must be a literal rather than a hub template.
 - **New and changed policies must fail loudly when required input is missing**, rather than mask a

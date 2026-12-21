@@ -4,37 +4,9 @@
 
 title = "AutoShift Gitleaks Config"
 
-# Use the default built-in rules for secrets (API keys, tokens, passwords, etc.)
-# Plus custom rules below for PII/customer data
-[extend]
-useDefault = true
-
-# tools/testdata/ holds Secret stubs, so a value there passes only when it is visibly fake: plain or
-# base64 text starting with "fake" or "test-", exactly "test" or "testtest", or a run of A or 0.
-# Certificates and identifiers such as a username are not secret. Anything else is reported.
-[[rules]]
-id = "kubernetes-secret-yaml"
-[[rules.allowlists]]
-condition = "AND"
-paths = ['''^tools/testdata/''']
-regexes = [
-    '''^[\w.-]+:\s*["']?(?:(?i:fake|test-)|ZmFrZ|RmFrZ|dGVzdC[01]|(?:QUFB){4}|(?:MDAw){4}|(?:test(?:test)?|dGVzdA==|dGVzdHRlc3Q=)["']?$|LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS)''',
-    '''^(?:username|client-id|host|dbname):''',
-]
-
-[[rules]]
-id = "generic-api-key"
-[[rules.allowlists]]
-condition = "AND"
-paths = ['''^tools/testdata/''']
-regexes = ['''^(?:(?i:fake|test-)|ZmFrZ|RmFrZ|dGVzdC[01]|(?:QUFB){4}|(?:MDAw){4}|(?:test(?:test)?|dGVzdA==|dGVzdHRlc3Q=)["']?$)''']
-
-[[rules]]
-id = "private-key"
-[[rules.allowlists]]
-condition = "AND"
-paths = ['''^tools/testdata/''']
-regexes = ['''^-----BEGIN[^-]*-----\s+(?:MHQCAQEEI)?(?i:fakekeydata)''']
+# Custom rules only. The built-in rules are a second pass, in .gitleaks-builtin.toml, because
+# importing them also imports a list of skipped files that includes .svg, and these rules must
+# still read diagrams.
 
 [[rules]]
 id = "email-addresses"
@@ -87,7 +59,7 @@ paths = [
 [[rules]]
 id = "url-credentials"
 description = "Password embedded in a URL"
-regex = '''[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@"'<>]+:([^\s/@"'<>]+)@'''
+regex = '''[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/?#@"'<>]+:([^\s/?#@"'<>]+)@'''
 tags = ["secret"]
 [rules.allowlist]
 regexes = ['''^(?:(?i:fake|test-)|test(?:test)?$|[$%{])''']

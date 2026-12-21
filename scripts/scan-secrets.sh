@@ -12,13 +12,24 @@ LEAKS_FOUND=2
 rc=0
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-gitleaks git --verbose --redact --no-banner --no-color --exit-code "$LEAKS_FOUND" "$@" . 2>"$log" || rc=$?
-cat "$log" >&2
 
-# gitleaks logs a git error, such as an unknown commit, and still exits 0 having scanned nothing.
-if [ "$rc" -eq 0 ] && grep -q ' ERR ' "$log"; then
-  rc=1
-fi
+# The config is named explicitly so that a GITLEAKS_CONFIG in the environment cannot replace it.
+for config in .gitleaks.toml .gitleaks-builtin.toml; do
+  echo "scan-secrets: scanning with $config" >&2
+  scan_rc=0
+  gitleaks git --config "$config" --verbose --redact --no-banner --no-color \
+    --exit-code "$LEAKS_FOUND" "$@" . 2>"$log" || scan_rc=$?
+  cat "$log" >&2
+
+  # gitleaks logs a git error, such as an unknown commit, and still exits 0 having scanned nothing.
+  if [ "$scan_rc" -eq 0 ] && grep -q ' ERR ' "$log"; then
+    scan_rc=1
+  fi
+  # A finding outranks a failed scan, because it is the one to act on.
+  if [ "$scan_rc" -ne 0 ] && [ "$rc" -ne "$LEAKS_FOUND" ]; then
+    rc=$scan_rc
+  fi
+done
 
 if [ "$rc" -eq "$LEAKS_FOUND" ]; then
   cat >&2 <<'EOF'
@@ -45,6 +56,10 @@ If it is FAKE, make it look fake:
 
 Every commit is scanned, so a later commit does not clear a finding.
 Amend or squash the fix into the commit that added the value.
+
+If the commit is already on main, rewriting your branch cannot clear it.
+Ask a maintainer to rotate the credential and then add the finding's
+Fingerprint to .gitleaksignore.
 =====================================================================
 EOF
   if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
