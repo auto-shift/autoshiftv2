@@ -1,11 +1,12 @@
 # Gitleaks configuration for AutoShift
-# Run: gitleaks detect --source . --verbose
-# Scan full history: gitleaks detect --source . --verbose --log-opts="--all"
+# Scan the current branch, history included: scripts/scan-secrets.sh
+# Scan every branch: scripts/scan-secrets.sh --log-opts="--all"
 
 title = "AutoShift Gitleaks Config"
 
-# Use the default built-in rules for secrets (API keys, tokens, passwords, etc.)
-# Plus custom rules below for PII/customer data
+# Custom rules only. The built-in rules are a second pass, in .gitleaks-builtin.toml, because
+# importing them also imports a list of skipped files that includes .svg, and these rules must
+# still read diagrams.
 
 [[rules]]
 id = "email-addresses"
@@ -42,6 +43,10 @@ regexes = [
     '''8\.8\.8\.8''',
     '''8\.8\.4\.4''',
     '''1\.1\.1\.1''',
+    # RFC 5737 documentation ranges
+    '''192\.0\.2\.\d+''',
+    '''198\.51\.100\.\d+''',
+    '''203\.0\.113\.\d+''',
 ]
 # draw.io diagrams embed their own source, so every shape's bezier geometry is inline path
 # data: runs like ".66.66,0,0,0,.24" parse as dotted quads and trip this rule (22 hits in one
@@ -50,6 +55,15 @@ regexes = [
 paths = [
     '''\.svg$''',
 ]
+
+[[rules]]
+id = "url-credentials"
+description = "Password embedded in a URL"
+regex = '''[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/?#@"'<>]*:([^\s/?#@"'<>]+)@'''
+tags = ["secret"]
+# Fake values, and complete placeholders: ${VAR}, $VAR and %s.
+[rules.allowlist]
+regexes = ['''^(?:(?i:fake|test-)|(?:test(?:test)?|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%s)$)''']
 
 [[rules]]
 id = "kubeconfig-tokens"
