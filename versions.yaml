@@ -292,3 +292,13 @@ pins:
     locations:
       - file: tests/kind/versions.env
         pattern: '^OPENSHIFT_API_VERSION=(\S+)'
+
+  # The image of the git server in tests/kind/openshift/git-server.yaml, which OpenShift GitOps
+  # deploys the checkout from. It needs only git and python3.
+  - name: e2e-git-server-image
+    # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312 versioning=loose
+    value: 1-1797435087
+    derivedFrom: none
+    locations:
+      - file: tests/kind/versions.env
+        pattern: '^GIT_SERVER_IMAGE_TAG=(\S+)'

@@ -1,0 +1,21 @@
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: ${POLICY_NAMESPACE}-hub-set
+  namespace: open-cluster-management-global-set
+spec:
+  # The hub's own ManagedCluster, which Red Hat Advanced Cluster Management labels local-cluster:
+  # "true" under any name. The namespace is bound to the global clusterset, so this needs no
+  # clusterset of AutoShift's own.
+  clusterSets:
+    - global
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchLabels:
+            local-cluster: 'true'
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists

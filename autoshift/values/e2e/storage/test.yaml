@@ -1,0 +1,15 @@
+# What the storage group expects on the test hub. Not a values file: run.sh reads it, the chart never
+# sees it. tests/kind/README.md explains the fields.
+description: Storage, backup and migration operators
+expect:
+  compliant:
+    - policy-local-storage-operator-install
+    - policy-lvm-operator-install
+    - policy-oadp-operator-install
+    - policy-mtv-operator-install
+uninstall:
+  # Their teardown cannot finish on MicroShift; _untestable.yaml says why.
+  skip:
+    - lvm
+    - mtv
+timeout: 1800

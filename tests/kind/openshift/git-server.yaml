@@ -1,0 +1,136 @@
+# A git server inside the cluster, so OpenShift GitOps deploys AutoShift from the checkout under test
+# exactly as a real hub deploys it from GitHub. run.sh pushes a snapshot of the working tree,
+# uncommitted changes included, into /srv/git/autoshift.git before every deploy, and points
+# autoshiftGitRepo at it. Nothing gitignored is in the snapshot, so pull-secret.txt never reaches it.
+#
+# Argo CD reads repositories with go-git, which only speaks git's smart HTTP protocol, so a static
+# file server is not enough: server.py hands each request to `git http-backend`. The image is the one
+# GIT_SERVER_IMAGE in versions.env names; run.sh substitutes it for the placeholder below.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: autoshift-e2e-git
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: git-server
+  namespace: autoshift-e2e-git
+data:
+  server.py: |
+    import http.server
+    import os
+    import subprocess
+
+    ROOT = "/srv/git"
+
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def body(self):
+            if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+                data = b""
+                while True:
+                    size = int(self.rfile.readline().split(b";")[0], 16)
+                    if size == 0:
+                        self.rfile.readline()
+                        return data
+                    data += self.rfile.read(size)
+                    self.rfile.readline()
+            length = int(self.headers.get("Content-Length") or 0)
+            return self.rfile.read(length) if length else b""
+
+        def backend(self):
+            path, _, query = self.path.partition("?")
+            data = self.body()
+            env = dict(os.environ, GIT_PROJECT_ROOT=ROOT, GIT_HTTP_EXPORT_ALL="1",
+                       PATH_INFO=path, QUERY_STRING=query, REQUEST_METHOD=self.command,
+                       CONTENT_TYPE=self.headers.get("Content-Type", ""),
+                       CONTENT_LENGTH=str(len(data)), REMOTE_ADDR=self.client_address[0],
+                       HTTP_CONTENT_ENCODING=self.headers.get("Content-Encoding", ""),
+                       GIT_PROTOCOL=self.headers.get("Git-Protocol", ""))
+            out = subprocess.run(["git", "http-backend"], input=data, env=env,
+                                 capture_output=True).stdout
+            sep = b"\r\n\r\n" if b"\r\n\r\n" in out else b"\n\n"
+            head, _, payload = out.partition(sep)
+            status, headers = 200, []
+            for line in head.decode().splitlines():
+                name, _, value = line.partition(":")
+                if name.lower() == "status":
+                    status = int(value.split()[0])
+                elif name:
+                    headers.append((name, value.strip()))
+            self.send_response(status)
+            for name, value in headers:
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_GET = do_POST = backend
+
+
+    http.server.ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git-server
+  namespace: autoshift-e2e-git
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: git-server
+  template:
+    metadata:
+      labels:
+        app: git-server
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: git-server
+        image: GIT_SERVER_IMAGE
+        command: ["python3", "/etc/git-server/server.py"]
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: script
+          mountPath: /etc/git-server
+        - name: repos
+          mountPath: /srv/git
+        - name: work
+          mountPath: /tmp
+      volumes:
+      - name: script
+        configMap:
+          name: git-server
+      - name: repos
+        emptyDir: {}
+      - name: work
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git-server
+  namespace: autoshift-e2e-git
+spec:
+  selector:
+    app: git-server
+  ports:
+  - port: 8080
+    targetPort: 8080

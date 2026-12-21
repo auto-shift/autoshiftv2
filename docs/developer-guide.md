@@ -1072,9 +1072,13 @@ creates needs that object stubbed in `tools/testdata/`.
 
 ### Kind end-to-end tests
 
-The `Kind e2e` workflow covers part of that gap. It applies policies to MicroShift in a container
+The `Kind e2e` workflow covers part of that gap. It deploys policies to MicroShift in a container
 (MINC), bootstrapped into a hub with Red Hat Advanced Cluster Management and OpenShift GitOps from
-AutoShift's own bootstrap charts, and checks that they reach the compliance a test profile expects.
+AutoShift's own bootstrap charts. It installs the top-level chart, OpenShift GitOps deploys the
+pull request's checkout through the PolicyGenerator plugin, and it checks that the policies reach the
+compliance a test profile expects.
+It then sets each operator label to `uninstall` and waits for the policy's own teardown to remove
+the operator, so a profile also tests that the operator comes off cleanly.
 A profile is an AutoShift values file plus a `kindTest` block, so the labels and configuration reach
 the cluster through the real `cluster-labels` and `cluster-config-maps` policies, as on a hub. A pull
 request runs the profiles that list the policies it changes. To add a profile for your policy, or

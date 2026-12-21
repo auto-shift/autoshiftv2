@@ -1,0 +1,13 @@
+# What the security group expects on the test hub. Not a values file: run.sh reads it, the chart never
+# sees it. tests/kind/README.md explains the fields.
+description: Security operators
+expect:
+  compliant:
+    - policy-acs-operator-install
+    - policy-cert-manager-operator-install
+    - policy-external-secrets-operator-install
+    - policy-file-integrity-operator-install
+    - policy-compliance-operator-install
+    - policy-rhtas-operator-install
+    - policy-ztwim-operator-install
+timeout: 1800

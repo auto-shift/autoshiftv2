@@ -1,0 +1,11 @@
+# The spoke group: the hub clusterset as in base, so the hub manages itself, plus a managed
+# clusterset for the spoke. tests/kind/README.md explains the groups.
+hubClusterSets:
+  hub:
+    labels:
+      self-managed: 'true'
+      e2e-clusterset-label: 'from-clusterset'
+      e2e-override: 'from-clusterset'
+    config:
+      e2e:
+        greeting: 'hello from the hub clusterset'

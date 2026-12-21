@@ -1,0 +1,29 @@
+# What the base group expects on the test hub. Not a values file: run.sh reads it, the chart never
+# sees it. tests/kind/README.md explains the fields.
+description: Values files reach the cluster as labels and rendered config
+expect:
+  compliant:                # openshift-dns places on every cluster: Compliant means on the hub
+    - policy-dns-tolerations
+checks:
+  - name: A clusterset label lands on the cluster
+    resource: managedcluster/local-cluster
+    jsonpath: '{.metadata.labels.autoshift\.io/e2e-clusterset-label}'
+    equals: from-clusterset
+  - name: A cluster label overrides the same clusterset label
+    resource: managedcluster/local-cluster
+    jsonpath: '{.metadata.labels.autoshift\.io/e2e-override}'
+    equals: from-cluster
+  - name: The chart derives cluster-type from the hubClusterSets bucket
+    resource: managedcluster/local-cluster
+    jsonpath: '{.metadata.labels.autoshift\.io/cluster-type}'
+    equals: hub
+  - name: The owning deployment is stamped on the cluster
+    resource: managedcluster/local-cluster
+    jsonpath: '{.metadata.labels.autoshift\.io/owning-namespace}'
+    equals: policies-autoshift
+  - name: Clusterset config lands in the cluster's rendered-config
+    resource: configmap/local-cluster.rendered-config
+    namespace: ${POLICY_NAMESPACE}
+    jsonpath: '{.data.config}'
+    contains: hello from the hub clusterset
+timeout: 900

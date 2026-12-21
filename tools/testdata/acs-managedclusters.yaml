@@ -3,12 +3,15 @@
 # rendered-config ConfigMap and only mints for a cluster whose ManagedCluster carries
 # autoshift.io/acs: 'true' and is owned by this deployment's namespace. Without these the
 # whole Job body renders to an empty string and the policy is never validated.
+# lint-cluster is also the hub's own cluster, which Red Hat Advanced Cluster Management labels
+# local-cluster: 'true' under any name: the hub-set policy of cluster-set-assignment finds it so.
 apiVersion: cluster.open-cluster-management.io/v1
 kind: ManagedCluster
 metadata:
   name: lint-cluster
   labels:
     autoshift.io/acs: 'true'
+    local-cluster: 'true'
     autoshift.io/owning-namespace: policies-autoshift
 spec:
   hubAcceptsClient: true

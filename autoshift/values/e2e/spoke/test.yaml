@@ -1,0 +1,35 @@
+# What the spoke group expects. Not a values file: run.sh reads it, the chart never sees it.
+# tests/kind/README.md explains the fields.
+description: A managed cluster joins its clusterset and gets its labels and config from the values
+spokes:                       # MINC clusters run.sh starts and imports before the deploy
+  - spoke1
+expect:
+  compliant:                # openshift-dns places on every cluster: Compliant means on the hub and the spoke
+    - policy-dns-tolerations
+checks:
+  - name: The spoke joins the clusterset its cluster file names
+    resource: managedcluster/spoke1
+    jsonpath: '{.metadata.labels.cluster\.open-cluster-management\.io/clusterset}'
+    equals: managed
+  - name: A managed clusterset label lands on the spoke
+    resource: managedcluster/spoke1
+    jsonpath: '{.metadata.labels.autoshift\.io/e2e-clusterset-label}'
+    equals: from-managed-clusterset
+  - name: A cluster label overrides the same clusterset label on the spoke
+    resource: managedcluster/spoke1
+    jsonpath: '{.metadata.labels.autoshift\.io/e2e-override}'
+    equals: from-cluster
+  - name: The chart derives cluster-type from the managedClusterSets bucket
+    resource: managedcluster/spoke1
+    jsonpath: '{.metadata.labels.autoshift\.io/cluster-type}'
+    equals: spoke
+  - name: Managed clusterset config lands in the spoke's rendered-config
+    resource: configmap/spoke1.rendered-config
+    namespace: ${POLICY_NAMESPACE}
+    jsonpath: '{.data.config}'
+    contains: hello from the managed clusterset
+  - name: The hub keeps its own clusterset
+    resource: managedcluster/local-cluster
+    jsonpath: '{.metadata.labels.cluster\.open-cluster-management\.io/clusterset}'
+    equals: hub
+timeout: 900

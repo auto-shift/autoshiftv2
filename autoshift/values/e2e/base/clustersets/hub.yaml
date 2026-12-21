@@ -1,0 +1,12 @@
+# The base group of the end-to-end tests: the hub clusterset, as a user writes one. Kept to what
+# the hub needs and what proves the values reach the cluster: a clusterset label, one the cluster
+# file overrides, and a clusterset config value. tests/kind/README.md explains the groups.
+hubClusterSets:
+  hub:
+    labels:
+      self-managed: 'true'
+      e2e-clusterset-label: 'from-clusterset'
+      e2e-override: 'from-clusterset'
+    config:
+      e2e:
+        greeting: 'hello from the hub clusterset'

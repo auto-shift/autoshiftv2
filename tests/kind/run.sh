@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
 # End-to-end tests for AutoShift policies on MicroShift in a container (MINC), bootstrapped as a real
 # hub: Red Hat Advanced Cluster Management and OpenShift GitOps from AutoShift's own bootstrap charts.
-# A policy is rendered from the same values files a real hub uses, applied, and watched until it
-# reaches the state its profile expects.
+# A group is a folder in autoshift/values/e2e/ holding the values files a user writes. The autoshift
+# Application deploys the checkout with global.yaml and the group's files, from a git server in the
+# cluster, exactly as a real hub deploys from GitHub, and each policy is watched until it reaches the
+# state the group's test.yaml expects.
 #
 # Usage: tests/kind/run.sh <command> [args]
 #
-#   select [BASE_REF]   Print the profiles a change needs, as JSON. With no BASE_REF, every profile.
+#   select [BASE_REF]   Print the groups a change needs, as JSON. With no BASE_REF, every group.
 #   tools               Install minc at the version in versions.env into $KIND_BIN.
 #   cluster             Create the MINC cluster, add what MicroShift lacks, the pull secret and the
 #                       catalogs, then bootstrap ACM and GitOps. Needs PULL_SECRET (registry.redhat.io).
-#   render PROFILE      Render what PROFILE applies into $KIND_WORK_DIR/render/, with no cluster.
-#   deploy PROFILE      Render and apply the AutoShift foundation, labels, configs and the profile's policies.
-#   verify PROFILE      Wait for the profile's expected compliance, then run its checks.
-#   uninstall PROFILE   Set each operator label to uninstall and wait for the teardown to finish.
-#   run PROFILE         cluster, deploy, verify and uninstall in one go.
+#   render GROUP        Render the group's policies into $KIND_WORK_DIR/render/, with no cluster.
+#   deploy GROUP        Push the checkout to the in-cluster git server and apply the autoshift
+#                       Application, so OpenShift GitOps deploys AutoShift with the group's values.
+#   verify GROUP        Wait for the group's expected compliance, then run its checks.
+#   uninstall GROUP     Set each operator label to uninstall and wait for the teardown to finish.
+#   run GROUP           cluster, deploy, verify and uninstall in one go.
 #   diagnose [DIR]      Write cluster state to DIR (default $KIND_WORK_DIR/diagnostics).
 #   delete              Delete the MINC cluster.
 #
-# PROFILE is a name in tests/kind/profiles/ (without .yaml) or a path to a values file.
-# See tests/kind/README.md for the profile format and how the values files fit in.
+# GROUP is a folder in autoshift/values/e2e/, base among them, by name or path. See
+# tests/kind/README.md for the group layout and how the values files fit in.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -33,14 +36,17 @@ CONTEXT="${MINC_CONTEXT:-microshift}"
 # naming validator's limit, the same reason the validation suite uses "autoshift".
 RELEASE="${AUTOSHIFT_RELEASE:-autoshift}"
 POLICY_NS="policies-${RELEASE}"
+# Where the top-level chart, its ApplicationSet and Applications live: gitopsNamespace in the values.
+GITOPS_NS="openshift-gitops"
 WORK="${KIND_WORK_DIR:-$ROOT/.kind-e2e}"
 KIND_BIN="${KIND_BIN:-$WORK/bin}"
-BASE_VALUES="$KIND_DIR/values/kind-hub.yaml"
+E2E_DIR="$ROOT/autoshift/values/e2e"
 GLOBAL_VALUES="$ROOT/autoshift/values/global.yaml"
 DEFAULT_TIMEOUT="${KIND_TIMEOUT:-600}"
 export PATH="$KIND_BIN:$PATH"
 
-# Changes under these paths can alter every profile's result, so they select all of them.
+# Changes under these paths can alter every group's result, so they select all of them. A change
+# under autoshift/values/e2e/ selects only the group whose folder it changes.
 GLOBAL_PATHS=(
   tests/kind/
   .github/workflows/kind-e2e.yaml
@@ -78,14 +84,50 @@ retry() {
   done
 }
 
-profile_file() {
-  local p="$1"
-  if [[ -f "$p" ]]; then echo "$p"; return; fi
-  [[ -f "$KIND_DIR/profiles/$p.yaml" ]] || die "no profile $p in tests/kind/profiles/"
-  echo "$KIND_DIR/profiles/$p.yaml"
+
+# A group is a folder in autoshift/values/e2e/, laid out like autoshift/values/ itself: an
+# optional global.yaml, clustersets/*.yaml and clusters/*.yaml, the values files a user writes, plus
+# test.yaml, what the test expects, which the chart never sees. GROUP is the folder's name or path.
+group_dir() {
+  local g="$1"
+  [[ -d "$g" ]] || g="$E2E_DIR/$g"
+  [[ -f "$g/test.yaml" && "$(basename "$g")" != _* ]] || die "no group $1 in autoshift/values/e2e/ (a folder with a test.yaml)"
+  (cd "$g" && pwd)
 }
 
-profile_name() { basename "$1" .yaml; }
+group_name() { basename "$1"; }
+
+# The group's values files, relative to its folder, in the order Argo CD layers them.
+group_values() {
+  local dir="$1" f
+  [[ -f "$dir/global.yaml" ]] && echo global.yaml
+  for f in "$dir"/clustersets/*.yaml "$dir"/clusters/*.yaml; do
+    [[ -f "$f" ]] && echo "${f#"$dir"/}"
+  done
+  return 0
+}
+
+# The labels the group's clustersets turn on, one name per line.
+group_labels() {
+  local dir="$1" f
+  for f in "$dir"/clustersets/*.yaml; do
+    [[ -f "$f" ]] && yq '.hubClusterSets // {} | .[] | .labels // {} | to_entries | .[] | select(.value != "false" and .value != "") | .key' "$f"
+  done | sort -u
+}
+
+# The hub clusterset the group's local-cluster joins: the first under hubClusterSets.
+hub_set() { cat "$1"/clustersets/*.yaml | yq ea '. as $i ireduce ({}; . * $i) | .hubClusterSets | keys | .[0]'; }
+
+# Every group, base first.
+all_groups() {
+  local d
+  echo base
+  for d in "$E2E_DIR"/*/; do
+    d="${d%/}"
+    [[ -f "$d/test.yaml" && "$(basename "$d")" != _* && "$(basename "$d")" != base ]] && basename "$d"
+  done
+  return 0
+}
 
 json_list() { if (( $# )); then printf '%s\n' "$@" | jq -R . | jq -s -c .; else echo '[]'; fi; }
 
@@ -97,60 +139,97 @@ policy_dir() {
   die "no policy directory named $name under policies/"
 }
 
+# Every policy directory the ApplicationSet would discover, by the same marker files.
+all_policies() {
+  local d
+  for d in "$ROOT"/policies/*/*/; do
+    [[ -f "$d/kustomization.yaml" || -f "$d/Chart.yaml" ]] && basename "$d"
+  done
+}
+
+# The label that turns a policy on, without the autoshift.io/ prefix: the one named after its
+# directory when a placement selects on it, else the one its placements select on most often.
+# Others a placement names, such as a guard on another component, do not count.
+policy_label() {
+  local name="$1" keys
+  keys="$(grep -ho "key: 'autoshift\.io/[a-z0-9-]*'" "$(policy_dir "$name")"/placement*.yaml 2>/dev/null \
+    | sed "s#^key: 'autoshift\.io/##; s#'\$##" | grep -v -x -E 'self-managed|cluster-type' || true)"
+  [[ -n "$keys" ]] || return 0
+  if grep -qx "$name" <<<"$keys"; then echo "$name"; return; fi
+  sort <<<"$keys" | uniq -c | sort -k1,1nr -k2 | awk 'NR == 1 {print $2}'
+}
+
+# The policies a group runs: those whose label (policy_label) the group file turns on.
+# Every policy deploys, as on a real hub; these are the ones the group's labels place.
+group_policies() {
+  local dir="$1" pol l on
+  on=" $(group_labels "$dir" | tr '\n' ' ') "
+  while IFS= read -r pol; do
+    l="$(policy_label "$pol")"
+    if [[ -z "$l" ]]; then
+      # No label of its own: it places on every hub, so every group deploys it and base owns it.
+      [[ "$(group_name "$dir")" == base ]] && echo "$pol"
+    elif [[ "$on" == *" $l "* ]]; then
+      echo "$pol"
+    fi
+  done < <(all_policies)
+  return 0
+}
+
 # ---------------------------------------------------------------------------------------------
-# select: which profiles a change needs
+# select: which groups a change needs
 # ---------------------------------------------------------------------------------------------
+# A changed policy selects the groups whose labels place it. A change under GLOBAL_PATHS selects
+# every group, and a changed group file selects that group alone. A changed policy in no group is
+# reported, with the reason from _untestable.yaml when it is listed there, and does not fail.
 cmd_select() {
   need yq git jq
-  local base="${1:-}" changed=() all=false f p
-  local profiles=()
-  for f in "$KIND_DIR"/profiles/*.yaml; do profiles+=("$f"); done
+  local base="${1:-}" changed=() all=false f p g pol
+  local groups=() selected=() uncovered=() listed=()
+  mapfile -t groups < <(all_groups)
 
   if [[ -z "$base" ]]; then
     all=true
   else
     mapfile -t changed < <(git -C "$ROOT" diff --name-only "$base"...HEAD)
     for f in "${changed[@]}"; do
+      [[ "$f" == autoshift/values/e2e/* ]] && continue
       for p in "${GLOBAL_PATHS[@]}"; do
         [[ "$f" == "$p"* ]] && all=true
       done
     done
   fi
 
-  local selected=() covered=() prof name pol extra
-  for prof in "${profiles[@]}"; do
-    name="$(profile_name "$prof")"
-    local hit=$all
-    mapfile -t pols < <(yq '.kindTest.policies[]?' "$prof")
-    mapfile -t extra < <(yq '.kindTest.paths[]?' "$prof")
-    for pol in "${pols[@]}"; do covered+=("$pol"); done
-    if [[ $hit == false ]]; then
-      for f in "${changed[@]}"; do
-        for pol in "${pols[@]}"; do
-          [[ "$f" =~ ^policies/[^/]+/"$pol"/ ]] && hit=true
-        done
-        for p in "${extra[@]}"; do
-          [[ -n "$p" && "$f" == "$p"* ]] && hit=true
-        done
-      done
-    fi
-    [[ $hit == true ]] && selected+=("$name")
-  done
-
-  # Policies the change touches that no profile exercises: reported, not failed, so a new policy
-  # does not need a kind profile to merge.
-  local uncovered=() changedPolicies=()
+  local changedPolicies=()
   for f in "${changed[@]}"; do
     [[ "$f" =~ ^policies/[^/]+/([^/]+)/ ]] && changedPolicies+=("${BASH_REMATCH[1]}")
   done
-  if (( ${#changedPolicies[@]} )); then
-    mapfile -t changedPolicies < <(printf '%s\n' "${changedPolicies[@]}" | sort -u)
-    for pol in "${changedPolicies[@]}"; do
-      [[ " ${covered[*]} " == *" $pol "* ]] || uncovered+=("$pol")
-    done
-  fi
+  (( ${#changedPolicies[@]} )) && mapfile -t changedPolicies < <(printf '%s\n' "${changedPolicies[@]}" | sort -u)
 
-  printf '{"profiles":%s,"uncovered":%s}\n' "$(json_list "${selected[@]}")" "$(json_list "${uncovered[@]}")"
+  local covered=" "
+  for g in "${groups[@]}"; do
+    local dir hit=$all pols
+    dir="$(group_dir "$g")"
+    pols=" $(group_policies "$dir" | tr '\n' ' ') "
+    covered+="${pols# }"
+    for f in "${changed[@]}"; do
+      [[ "$f" == "autoshift/values/e2e/$g/"* ]] && hit=true
+    done
+    for pol in "${changedPolicies[@]}"; do
+      [[ "$pols" == *" $pol "* ]] && hit=true
+    done
+    [[ $hit == true ]] && selected+=("$g")
+  done
+
+  for pol in "${changedPolicies[@]}"; do
+    [[ "$covered" == *" $pol "* ]] && continue
+    local why
+    why="$(P="$pol" yq '(.untestable[strenv(P)] // .untested[strenv(P)]) // ""' "$E2E_DIR/_untestable.yaml")"
+    if [[ -n "$why" ]]; then listed+=("$pol: $why"); else uncovered+=("$pol"); fi
+  done
+
+  printf '{"groups":%s,"listed":%s,"uncovered":%s}\n' \
+    "$(json_list "${selected[@]}")" "$(json_list "${listed[@]}")" "$(json_list "${uncovered[@]}")"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -224,7 +303,7 @@ install_monitoring_crds() {
 # CRDs only, from openshift/api at OPENSHIFT_API_VERSION: nothing reconciles them, so the objects
 # and their status are written here as the cluster-version and console operators would.
 install_openshift_apis() {
-  group "Install the OpenShift config and console APIs"
+  group "Install the OpenShift config, console and template APIs"
   local mod group f files=() minor version id url file
   mkdir -p "$WORK/gomod"
   mod="$(cd "$WORK/gomod" && GOFLAGS=-mod=mod go mod download -json \
@@ -239,9 +318,13 @@ install_openshift_apis() {
       esac
     done
   done
-  # The console operator's own config, where operators register console plugins. Only this one of
-  # the operator.openshift.io CRDs: the rest configure OpenShift operators MicroShift does not run.
+  # Two of the operator.openshift.io CRDs: the console operator's config, where operators register
+  # console plugins, and the DNS operator's, which openshift-dns configures on every cluster. The
+  # rest configure OpenShift operators MicroShift does not run. Nothing reconciles either here.
   files+=("$mod"/operator/v1/zz_generated.crd-manifests/0000_50_console_01_consoles.crd.yaml)
+  files+=("$mod"/operator/v1/zz_generated.crd-manifests/0000_70_dns_00_dnses.crd.yaml)
+  # The Template API, served by openshift-apiserver on OpenShift, with no CRD in openshift/api.
+  files+=("$KIND_DIR/openshift/templates.yaml")
   (( ${#files[@]} > 1 )) || die "no OpenShift CRDs found in $mod"
   for file in "${files[@]}"; do
     # MicroShift already serves some of these (its own copies are left as they are).
@@ -326,7 +409,7 @@ install_catalogs() {
     case "$name" in
       redhat-operators)      index="registry.redhat.io/redhat/redhat-operator-index:v${ocp}" ;;
       certified-operators)   index="registry.redhat.io/redhat/certified-operator-index:v${ocp}" ;;
-      # The community catalog, which profiles that test an upstream operator use.
+      # The community catalog, for a group that tests an upstream operator.
       operatorhubio-catalog) index="quay.io/operatorhubio/catalog:latest" ;;
     esac
     k apply -f - >/dev/null <<EOF
@@ -418,15 +501,15 @@ cmd_cluster() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# deploy: the values files are the only input, as on a real hub
+# render: what a group deploys, with no cluster
 # ---------------------------------------------------------------------------------------------
 
 # Render the top-level chart and pull out what each Argo CD Application would hand its chart.
 render_top() {
-  local prof="$1" out="$WORK/render/$(profile_name "$1")"
+  local dir="$1" out="$WORK/render/$(group_name "$1")" files=(-f "$GLOBAL_VALUES") f
   rm -rf "$out"; mkdir -p "$out"
-  helm template "$RELEASE" "$ROOT/autoshift" \
-    -f "$GLOBAL_VALUES" -f "$BASE_VALUES" -f "$prof" > "$out/autoshift.yaml"
+  while IFS= read -r f; do files+=(-f "$dir/$f"); done < <(group_values "$dir")
+  helm template "$RELEASE" "$ROOT/autoshift" "${files[@]}" > "$out/autoshift.yaml"
   # The dedicated Applications for labels and configs, and the valuesObject every Helm policy gets.
   yq "select(.kind == \"Application\" and .metadata.name == \"${RELEASE}-cluster-labels\") | .spec.sources[0].helm.valuesObject" \
     "$out/autoshift.yaml" > "$out/cluster-labels.values.yaml"
@@ -459,26 +542,19 @@ render_policy() {
   fi
 }
 
-apply_rendered() {
-  local file="$1"
-  [[ -s "$file" ]] || return 0
-  # Policies and Placements need their CRDs, which exist; retry covers the webhook warming up.
-  retry 120 "apply $(basename "$file")" -- k apply --server-side --force-conflicts -f "$file" \
-    || k apply --server-side --force-conflicts -f "$file"
-}
-
 wait_compliant() {
   local policy="$1" want="$2" timeout="$3"
   retry "$timeout" "$policy $want" -- \
     bash -c "kubectl --context $CONTEXT -n $POLICY_NS get policies.policy.open-cluster-management.io $policy -o jsonpath='{.status.compliant}' | grep -qx $want"
 }
 
-# Render everything a profile applies into $WORK/render/<profile>/, with no cluster needed.
+# Render the group's policies into $WORK/render/<group>/, with no cluster: what OpenShift GitOps
+# renders in the cluster, for reading here. The survey takes policy names from it.
 cmd_render() {
   need helm yq
-  local prof out pol dir
-  prof="$(profile_file "$1")"
-  out="$(render_top "$prof")"
+  local dir out pol
+  dir="$(group_dir "$1")"
+  out="$(render_top "$dir")"
   render_policy "$ROOT/policies/stable/policy-foundation" "$out" > "$out/policy-foundation.yaml"
   helm template "${RELEASE}-cluster-labels" "$ROOT/policies/stable/cluster-labels" \
     -f "$out/cluster-labels.values.yaml" > "$out/cluster-labels.yaml"
@@ -486,72 +562,331 @@ cmd_render() {
     -f "$out/cluster-config-maps.values.yaml" > "$out/cluster-config-maps.yaml"
   while IFS= read -r pol; do
     [[ -z "$pol" ]] && continue
-    dir="$(policy_dir "$pol")"
-    render_policy "$dir" "$out" > "$out/policy-$pol.yaml" || die "rendering $pol failed"
-  done < <(yq '.kindTest.policies[]?' "$prof")
+    render_policy "$(policy_dir "$pol")" "$out" > "$out/policy-$pol.yaml" || die "rendering $pol failed"
+  done < <(group_policies "$dir")
   echo "$out"
 }
 
-# Every profile runs on a Red Hat Advanced Cluster Management hub, which needs the pull secret.
+# ---------------------------------------------------------------------------------------------
+# deploy: the autoshift Application, from a git server in the cluster
+# ---------------------------------------------------------------------------------------------
+
+# Every group runs on a Red Hat Advanced Cluster Management hub, which needs the pull secret.
 skipped() { [[ -z "${PULL_SECRET:-}" ]]; }
 
+# The git server OpenShift GitOps deploys from: openshift/git-server.yaml, inside the cluster.
+GIT_NS=autoshift-e2e-git
+GIT_URL="http://git-server.${GIT_NS}.svc:8080/autoshift.git"
+
+git_server() {
+  sed "s#GIT_SERVER_IMAGE#${GIT_SERVER_IMAGE}#" "$KIND_DIR/openshift/git-server.yaml" | k apply -f - >/dev/null
+  k -n "$GIT_NS" rollout status deploy/git-server --timeout=300s >/dev/null || die "the git server did not start"
+}
+
+# Commit the working tree, uncommitted changes included, to the git server's main branch and print
+# the commit id. Only what git would track goes in, so nothing gitignored (pull-secret.txt, .tools/,
+# the work directory) reaches the cluster. EXTRA is an optional group folder from outside the
+# checkout, such as one the survey writes, added at autoshift/values/e2e/_run/<name>/. Line endings are
+# normalized as a commit to GitHub would store them, and a fixed author and date make the id depend
+# on the content alone, so an unchanged tree redeploys the same revision. Earlier commits stay.
+push_snapshot() {
+  local extra="${1:-}" pod tarball="$WORK/snapshot.tar" stage="$WORK/snapshot-extra"
+  git_server
+  pod="$(k -n "$GIT_NS" get pod -l app=git-server -o name | head -1)"
+  [[ -n "$pod" ]] || die "no git server pod"
+  mkdir -p "$WORK"
+  ( cd "$ROOT" && git ls-files -z -co --exclude-standard \
+      | while IFS= read -r -d '' f; do
+          [[ -f "$f" && "$f" != pull-secret.txt && "$f" != autoshift/values/e2e/_run/* ]] && printf '%s\0' "$f"
+        done \
+      | tar --null -T - -cf "$tarball" )
+  if [[ -n "$extra" ]]; then
+    rm -rf "$stage"; mkdir -p "$stage/autoshift/values/e2e/_run"
+    cp -r "$extra" "$stage/autoshift/values/e2e/_run/$(basename "$extra")"
+    tar -rf "$tarball" -C "$stage" "autoshift/values/e2e/_run/$(basename "$extra")"
+  fi
+  k -n "$GIT_NS" exec -i "$pod" -- sh -ec '
+      export HOME=/tmp GIT_AUTHOR_NAME=e2e GIT_AUTHOR_EMAIL=e2e@localhost GIT_AUTHOR_DATE=2000-01-01T00:00:00Z \
+        GIT_COMMITTER_NAME=e2e GIT_COMMITTER_EMAIL=e2e@localhost GIT_COMMITTER_DATE=2000-01-01T00:00:00Z
+      rm -rf /tmp/w && mkdir /tmp/w && tar -xf - -C /tmp/w && cd /tmp/w
+      git init -q -b main && git -c core.autocrlf=input -c core.safecrlf=false add -A && git commit -q -m snapshot
+      [ -d /srv/git/autoshift.git ] || git init -q --bare -b main /srv/git/autoshift.git
+      git push -q -f /srv/git/autoshift.git main
+      git rev-parse HEAD' < "$tarball"
+}
+
+# The Application a user creates in the quick start: global.yaml, then the group folder's values
+# files. REL is the folder's path under autoshift/. OVERRIDES is a values file whose contents go in
+# as valuesObject, which Argo CD layers over the valueFiles: the uninstall step sets the operator
+# labels to uninstall through it.
+autoshift_application() {
+  local repo="$1" rev="$2" dir="$3" rel="$4" overrides="${5:-}" f
+  local files=("values/global.yaml")
+  while IFS= read -r f; do files+=("$rel/$f"); done < <(group_values "$dir")
+  cat <<YAML
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ${RELEASE}
+  namespace: ${GITOPS_NS}
+  labels:
+    velero.io/exclude-from-backup: "true"
+spec:
+  project: default
+  destination:
+    namespace: ${GITOPS_NS}
+    server: https://kubernetes.default.svc
+  source:
+    path: autoshift
+    repoURL: ${repo}
+    targetRevision: ${rev}
+    helm:
+      valueFiles:
+$(printf '        - %s\n' "${files[@]}")
+      parameters:
+        - name: autoshiftGitRepo
+          value: \$ARGOCD_APP_SOURCE_REPO_URL
+        - name: autoshiftGitBranchTag
+          value: \$ARGOCD_APP_SOURCE_TARGET_REVISION
+$( [[ -n "$overrides" ]] && { echo "      valuesObject:"; yq -o yaml '.' "$overrides" | sed 's/^/        /'; } )
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+YAML
+}
+
+# Wait for the autoshift Application and every Application it generates to sync the revision under
+# test. A render error in the PolicyGenerator plugin or a failed sync shows up here, as itself.
+wait_synced() {
+  local rev="$1" want="$2" timeout="$3" end got
+  end=$(( $(date +%s) + timeout ))
+  while :; do
+    got="$(k -n "$GITOPS_NS" get applications.argoproj.io -o json 2>/dev/null \
+      | jq --arg rev "$rev" --arg top "$RELEASE" '[.items[] | select(.metadata.name == $top or .metadata.labels.app == ($top + "-policies"))
+          | select(.status.sync.status == "Synced" and (.status.sync.revision // .status.sync.revisions[0]) == $rev)] | length' 2>/dev/null || echo 0)"
+    (( got >= want )) && { log "$got Applications synced at ${rev:0:12}"; return 0; }
+    (( $(date +%s) < end )) || break
+    sleep 10
+  done
+  log "only $got of $want Applications synced at ${rev:0:12}; the ones that are not:"
+  k -n "$GITOPS_NS" get applications.argoproj.io -o json \
+    | jq -r --arg rev "$rev" --arg top "$RELEASE" '.items[] | select(.metadata.name == $top or .metadata.labels.app == ($top + "-policies"))
+        | select(.status.sync.status != "Synced" or (.status.sync.revision // .status.sync.revisions[0]) != $rev)
+        | "  \(.metadata.name): \(.status.sync.status // "-") \(.status.health.status // "-")"
+        + ([.status.conditions[]? | " \(.type): \(.message)"] | join(""))
+        + (if (.status.operationState.phase // "Succeeded") == "Succeeded" then "" else " \(.status.operationState.message // "")" end)' >&2
+  return 1
+}
+
+# ---------------------------------------------------------------------------------------------
+# spokes: managed clusters a group imports into the hub
+# ---------------------------------------------------------------------------------------------
+
+# A spoke is a second MicroShift container, started from the hub's own image the way minc starts
+# the hub, under its own name, hostname and API port: minc has a setting for none of them. The
+# hub is reachable from it on the Podman network at the hub container's IP, which the hub's
+# serving certificate names, and a KlusterletConfig points the spoke's agent there instead of at
+# the hub's 127.0.0.1.nip.io URL, which inside the spoke is the spoke itself.
+spoke_container() { echo "microshift-$1"; }
+spoke_kubeconfig() { echo "$WORK/spoke-$1.kubeconfig"; }
+spoke_k() { local name="$1"; shift; kubectl --kubeconfig "$(spoke_kubeconfig "$name")" --context "$name" "$@"; }
+
+create_spoke() {
+  local name="$1" index="$2" c image tmp port host
+  c="$(spoke_container "$name")"; port=$(( 7443 + index )); host="127.0.0.$(( 2 + index )).nip.io"
+  if ! sudo podman container exists "$c"; then
+    group "Start spoke $name ($host, API on port $port)"
+    image="$(sudo podman inspect microshift --format '{{.ImageName}}')"
+    sudo podman run -d --privileged --security-opt unmask=all --name "$c" --hostname "$host" \
+      -p "127.0.0.1:${port}:6443" -v /var -v /var/lib/containers/storage:/host-container \
+      "$image" /sbin/init >/dev/null
+    endgroup
+  fi
+  sudo podman update --pids-limit "$MINC_PIDS_LIMIT" "$c" >/dev/null
+  # The klusterlet's images come from registry.redhat.io, as on the hub.
+  if ! sudo podman exec "$c" test -f /etc/crio/openshift-pull-secret; then
+    tmp="$(mktemp)"; chmod 600 "$tmp"; printf '%s' "$PULL_SECRET" > "$tmp"
+    sudo podman cp "$tmp" "$c:/etc/crio/openshift-pull-secret"; rm -f "$tmp"
+    sudo podman exec "$c" chmod 600 /etc/crio/openshift-pull-secret
+    printf '[crio.image]\npull_progress_timeout = "2m"\n' \
+      | sudo podman exec -i "$c" sh -c 'cat > /etc/crio/crio.conf.d/20-autoshift-e2e.conf'
+    sudo podman exec "$c" systemctl restart crio
+  fi
+  retry 900 "spoke $name kubeconfig" -- sudo podman exec "$c" test -f /var/lib/microshift/resources/kubeadmin/kubeconfig
+  mkdir -p "$WORK"
+  # The spoke's own kubeconfig file, its context named after the spoke, so the hub's installers run
+  # against it unchanged with KUBECONFIG and CONTEXT set.
+  sudo podman exec "$c" cat /var/lib/microshift/resources/kubeadmin/kubeconfig \
+    | sed "s#https://localhost:6443#https://localhost:${port}#" \
+    | NAME="$name" yq '.contexts[0].name = strenv(NAME) | .current-context = strenv(NAME)' > "$(spoke_kubeconfig "$name")"
+  chmod 600 "$(spoke_kubeconfig "$name")"
+  retry 600 "spoke $name node Ready" -- \
+    bash -c "kubectl --kubeconfig $(spoke_kubeconfig "$name") get nodes -o jsonpath='{.items[0].status.conditions[?(@.type==\"Ready\")].status}' | grep -qx True"
+}
+
+# Import the spoke as a user imports a cluster: a ManagedCluster, the policy addons through a
+# KlusterletAddonConfig, and ACM's generated import manifests applied to the spoke. No autoshift.io
+# label is set: the clusterset and every label come from the group's values.
+import_spoke() {
+  local name="$1" hub_ip
+  hub_ip="$(sudo podman inspect microshift --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')"
+  group "Import spoke $name into the hub"
+  k apply -f - >/dev/null <<YAML
+apiVersion: config.open-cluster-management.io/v1alpha1
+kind: KlusterletConfig
+metadata:
+  name: autoshift-e2e-spoke
+spec:
+  hubKubeAPIServerConfig:
+    url: https://${hub_ip}:6443
+    serverVerificationStrategy: UseAutoDetectedCABundle
+---
+apiVersion: cluster.open-cluster-management.io/v1
+kind: ManagedCluster
+metadata:
+  name: ${name}
+  annotations:
+    agent.open-cluster-management.io/klusterlet-config: autoshift-e2e-spoke
+spec:
+  hubAcceptsClient: true
+YAML
+  retry 300 "namespace $name" -- k get namespace "$name"
+  k apply -f - >/dev/null <<YAML
+apiVersion: agent.open-cluster-management.io/v1
+kind: KlusterletAddonConfig
+metadata:
+  name: ${name}
+  namespace: ${name}
+spec:
+  clusterName: ${name}
+  clusterNamespace: ${name}
+  applicationManager:
+    enabled: false
+  certPolicyController:
+    enabled: false
+  policyController:
+    enabled: true
+  searchCollector:
+    enabled: false
+YAML
+  retry 300 "import secret for $name" -- k -n "$name" get secret "$name-import"
+  k -n "$name" get secret "$name-import" -o jsonpath='{.data.crds\.yaml}' | base64 -d | spoke_k "$name" apply -f - >/dev/null
+  retry 120 "klusterlet CRD on $name" -- spoke_k "$name" get crd klusterlets.operator.open-cluster-management.io
+  k -n "$name" get secret "$name-import" -o jsonpath='{.data.import\.yaml}' | base64 -d | spoke_k "$name" apply -f - >/dev/null
+  retry 900 "spoke $name Available" -- \
+    bash -c "kubectl --context $CONTEXT get managedcluster $name -o jsonpath='{.status.conditions[?(@.type==\"ManagedClusterConditionAvailable\")].status}' | grep -qx True"
+  local addon
+  for addon in governance-policy-framework config-policy-controller; do
+    retry 900 "$addon on $name" -- \
+      bash -c "kubectl --context $CONTEXT -n $name get managedclusteraddon $addon -o jsonpath='{.status.conditions[?(@.type==\"Available\")].status}' | grep -qx True"
+  done
+  endgroup
+}
+
+group_spokes() { yq '.spokes[]?' "$1/test.yaml"; }
+
+# The clusterset a spoke's cluster file names, which cluster-set-assignment puts it in.
+spoke_set() { cat "$1"/clusters/*.yaml | yq ea ". as \$i ireduce ({}; . * \$i) | .clusters[\"$2\"].config.clusterSet // \"\""; }
+
+cmd_spokes() {
+  local dir="$1" name i=0
+  while IFS= read -r name; do
+    [[ -z "$name" ]] && continue
+    create_spoke "$name" "$i"
+    # What MicroShift lacks and an OpenShift spoke serves, as on the hub.
+    ( export KUBECONFIG="$(spoke_kubeconfig "$name")" CONTEXT="$name"; install_monitoring_crds; install_openshift_apis )
+    import_spoke "$name"
+    i=$(( i + 1 ))
+  done < <(group_spokes "$dir")
+}
+
+# Deploy a group the way a real hub deploys AutoShift: the autoshift Application from git, which
+# installs the top-level chart, whose ApplicationSet OpenShift GitOps syncs through the
+# PolicyGenerator plugin. Every policy deploys, as on a hub; the group's labels decide which place.
+# AUTOSHIFT_GIT_REPO and AUTOSHIFT_GIT_REVISION (a commit id) deploy from another repository, such
+# as the branch on GitHub, instead of the checkout; the group file must then be in that commit.
 cmd_deploy() {
-  need kubectl helm yq
-  local prof out pol name hubset manifest
-  prof="$(profile_file "$1")"; name="$(profile_name "$prof")"
-  if skipped "$prof"; then
-    warn "PULL_SECRET is not set (a fork pull request gets no secrets), so there is no hub: profile $name skipped"
+  need kubectl yq jq git
+  local dir name repo rev rel manifest want overrides="${2:-}" extra="" excluded
+  dir="$(group_dir "$1")"; name="$(group_name "$dir")"
+  if skipped; then
+    warn "PULL_SECRET is not set (a fork pull request gets no secrets), so there is no hub: group $name skipped"
     return 0
   fi
+  case "$dir" in
+    "$E2E_DIR"/*) rel="values/e2e/$name" ;;
+    *) extra="$dir"; rel="values/e2e/_run/$name" ;;
+  esac
 
-  group "Render the top-level chart with global.yaml, kind-hub.yaml and $name"
-  out="$(cmd_render "$prof")"
-  log "rendered into ${out#"$ROOT"/}"
-  endgroup
-
-  group "Apply the AutoShift foundation, labels and configs"
-  apply_rendered "$out/policy-foundation.yaml"
-  # On a real hub the installer places local-cluster in its clusterset. That is the one step the
-  # values cannot do here: the cluster-set-assignment policy is itself placed by a label that
-  # cluster-labels only stamps once the cluster is in a set.
-  hubset="$(yq '.hubClusterSets | keys | .[0]' "$out/cluster-labels.values.yaml")"
-  k label managedcluster local-cluster "cluster.open-cluster-management.io/clusterset=${hubset}" --overwrite >/dev/null
-  apply_rendered "$out/cluster-labels.yaml"
-  apply_rendered "$out/cluster-config-maps.yaml"
-  wait_compliant policy-selfmanagedhub-labels Compliant 300 || { policy_details policy-selfmanagedhub-labels; die "cluster-labels did not apply"; }
-  wait_compliant policy-cluster-configs Compliant 300 || { policy_details policy-cluster-configs; die "cluster-config-maps did not apply"; }
-  retry 120 "local-cluster.rendered-config" -- k -n "$POLICY_NS" get configmap local-cluster.rendered-config
-  log "local-cluster labels: $(k get managedcluster local-cluster -o json | yq -p json -o json -I0 '.metadata.labels | with_entries(select(.key | test("^autoshift.io/")))')"
+  group "Push the checkout to the git server OpenShift GitOps deploys from"
+  if [[ -n "${AUTOSHIFT_GIT_REPO:-}" ]]; then
+    [[ -z "$extra" ]] || die "a group folder outside the checkout needs the in-cluster git server"
+    repo="$AUTOSHIFT_GIT_REPO"; rev="${AUTOSHIFT_GIT_REVISION:?set AUTOSHIFT_GIT_REVISION to a commit id}"
+  else
+    repo="$GIT_URL"; rev="$(push_snapshot "$extra")" || die "could not push the checkout to the git server"
+  fi
+  log "deploying $repo at $rev"
   endgroup
 
   while IFS= read -r manifest; do
     [[ -z "$manifest" ]] && continue
-    log "apply profile manifest $manifest"
+    log "apply group manifest $manifest"
     k apply --server-side --force-conflicts -f "$KIND_DIR/$manifest" >/dev/null
-  done < <(yq '.kindTest.manifests[]?' "$prof")
+  done < <(yq '.manifests[]?' "$dir/test.yaml")
 
-  while IFS= read -r pol; do
-    [[ -z "$pol" ]] && continue
-    group "Apply policy $pol"
-    yq -N '[.kind, .metadata.name] | join(" ")' "$out/policy-$pol.yaml" | sed 's/^/  /' >&2 || true
-    apply_rendered "$out/policy-$pol.yaml"
-    endgroup
-  done < <(yq '.kindTest.policies[]?' "$prof")
+  # Spokes join first: cluster-set-assignment stamps only a cluster that is registered.
+  cmd_spokes "$dir"
+
+  group "Apply the autoshift Application with global.yaml and the $name folder"
+  mkdir -p "$WORK/deploy"
+  autoshift_application "$repo" "$rev" "$dir" "$rel" "$overrides" > "$WORK/deploy/$name.application.yaml"
+  k apply -f "$WORK/deploy/$name.application.yaml" >/dev/null || die "could not apply the autoshift Application"
+  # The autoshift Application, plus one Application per policy directory: the ApplicationSet's, and
+  # the dedicated cluster-labels and cluster-config-maps ones.
+  # excludePolicies, from global.yaml or the group's own, leaves some out.
+  local globals=("$GLOBAL_VALUES")
+  [[ -f "$dir/global.yaml" ]] && globals+=("$dir/global.yaml")
+  excluded="$(yq ea '. as $d ireduce ([]; . + ($d.excludePolicies // [])) | unique | length' "${globals[@]}")"
+  want=$(( 1 + $(all_policies | wc -l) - excluded ))
+  wait_synced "$rev" "$want" "${SYNC_TIMEOUT:-1200}" || die "OpenShift GitOps did not sync group $name"
+  endgroup
+
+  group "Wait for the labels and configs"
+  wait_compliant policy-selfmanagedhub-labels Compliant 300 || { policy_details policy-selfmanagedhub-labels; die "cluster-labels did not apply"; }
+  wait_compliant policy-cluster-configs Compliant 300 || { policy_details policy-cluster-configs; die "cluster-config-maps did not apply"; }
+  # clusters/local-cluster.yaml names the clusterset, and cluster-set-assignment puts it there.
+  retry 300 "local-cluster in clusterset $(hub_set "$dir")" -- \
+    bash -c "kubectl --context $CONTEXT get managedcluster local-cluster -o jsonpath='{.metadata.labels.cluster\\.open-cluster-management\\.io/clusterset}' | grep -qx '$(hub_set "$dir")'" \
+    || die "local-cluster did not join clusterset $(hub_set "$dir")"
+  retry 120 "local-cluster.rendered-config" -- k -n "$POLICY_NS" get configmap local-cluster.rendered-config
+  log "local-cluster labels: $(k get managedcluster local-cluster -o json | yq -p json -o json -I0 '.metadata.labels | with_entries(select(.key | test("^autoshift.io/")))')"
+  local spoke set
+  while IFS= read -r spoke; do
+    [[ -z "$spoke" ]] && continue
+    set="$(spoke_set "$dir" "$spoke")"
+    [[ -n "$set" ]] || die "spoke $spoke has no config.clusterSet in $dir/clusters/"
+    retry 300 "$spoke in clusterset $set" -- \
+      bash -c "kubectl --context $CONTEXT get managedcluster $spoke -o jsonpath='{.metadata.labels.cluster\\.open-cluster-management\\.io/clusterset}' | grep -qx '$set'" \
+      || die "spoke $spoke did not join clusterset $set"
+    retry 120 "$spoke.rendered-config" -- k -n "$POLICY_NS" get configmap "$spoke.rendered-config"
+  done < <(group_spokes "$dir")
+  endgroup
 }
 
 # ---------------------------------------------------------------------------------------------
 # verify
 # ---------------------------------------------------------------------------------------------
 run_check() {
-  local prof="$1" i="$2" deadline="$3"
+  local file="$1" i="$2" deadline="$3"
   local desc resource ns jp equals contains matches cmd
-  desc="$(yq ".kindTest.checks[$i].name" "$prof")"
-  resource="$(yq ".kindTest.checks[$i].resource" "$prof")"
-  ns="$(yq ".kindTest.checks[$i].namespace // \"\"" "$prof")"
-  jp="$(yq ".kindTest.checks[$i].jsonpath" "$prof")"
-  equals="$(yq ".kindTest.checks[$i].equals // \"\"" "$prof")"
-  contains="$(yq ".kindTest.checks[$i].contains // \"\"" "$prof")"
-  matches="$(yq ".kindTest.checks[$i].matches // \"\"" "$prof")"
+  desc="$(yq ".checks[$i].name" "$file")"
+  resource="$(yq ".checks[$i].resource" "$file")"
+  ns="$(yq ".checks[$i].namespace // \"\"" "$file")"
+  jp="$(yq ".checks[$i].jsonpath" "$file")"
+  equals="$(yq ".checks[$i].equals // \"\"" "$file")"
+  contains="$(yq ".checks[$i].contains // \"\"" "$file")"
+  matches="$(yq ".checks[$i].matches // \"\"" "$file")"
   ns="${ns//\$\{POLICY_NAMESPACE\}/$POLICY_NS}"
   local got="" remaining
   while :; do
@@ -574,10 +909,10 @@ run_check() {
 
 cmd_verify() {
   need kubectl yq
-  local prof name timeout failed=0 pol state deadline n i
-  prof="$(profile_file "$1")"; name="$(profile_name "$prof")"
-  if skipped "$prof"; then return 0; fi
-  timeout="$(yq ".kindTest.timeout // $DEFAULT_TIMEOUT" "$prof")"
+  local file name timeout failed=0 pol state deadline n i
+  file="$(group_dir "$1")/test.yaml"; name="$(group_name "$(group_dir "$1")")"
+  if skipped; then return 0; fi
+  timeout="$(yq ".timeout // $DEFAULT_TIMEOUT" "$file")"
   deadline=$(( $(date +%s) + timeout ))
   group "Verify $name"
   for state in Compliant NonCompliant; do
@@ -591,17 +926,17 @@ cmd_verify() {
         policy_details "$pol"
         failed=1
       fi
-    done < <(yq ".kindTest.expect.$( [[ $state == Compliant ]] && echo compliant || echo nonCompliant )[]?" "$prof")
+    done < <(yq ".expect.$( [[ $state == Compliant ]] && echo compliant || echo nonCompliant )[]?" "$file")
   done
-  n="$(yq '.kindTest.checks | length' "$prof")"
+  n="$(yq '.checks | length' "$file")"
   for (( i = 0; i < n; i++ )); do
-    run_check "$prof" "$i" "$deadline" || failed=1
+    run_check "$file" "$i" "$deadline" || failed=1
   done
   endgroup
   if (( failed )); then
-    die "profile $name failed"
+    die "group $name failed"
   fi
-  log "profile $name passed"
+  log "group $name passed"
 }
 
 # The messages the policy framework reports for one root policy, newest first.
@@ -616,6 +951,8 @@ cmd_diagnose() {
   mkdir -p "$dir"
   log "writing diagnostics to $dir"
   k get managedcluster -o yaml > "$dir/managedclusters.yaml" 2>&1 || true
+  k -n "$GITOPS_NS" get applicationsets.argoproj.io,applications.argoproj.io -o yaml > "$dir/argocd-applications.yaml" 2>&1 || true
+  k -n "$GITOPS_NS" logs -l app.kubernetes.io/name=infra-gitops-repo-server -c policy-generator --tail=300 > "$dir/policy-generator-plugin.log" 2>&1 || true
   k get policies.policy.open-cluster-management.io -A -o yaml > "$dir/policies.yaml" 2>&1 || true
   k get placements.cluster.open-cluster-management.io,placementdecisions.cluster.open-cluster-management.io -A -o yaml > "$dir/placements.yaml" 2>&1 || true
   k get configurationpolicies.policy.open-cluster-management.io,operatorpolicies.policy.open-cluster-management.io -A -o yaml > "$dir/template-policies.yaml" 2>&1 || true
@@ -631,38 +968,45 @@ cmd_diagnose() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# uninstall: remove what the profile installed through the policies' own teardown
+# uninstall: remove what the group installed through the policies' own teardown
 # ---------------------------------------------------------------------------------------------
-# Redeploys the profile with each operator label set to 'uninstall', and waits for the teardown
-# policies from components/operator-uninstall to finish. remove-operator is an OperatorPolicy
-# mustnothave, so Compliant means the Subscription and CSV are gone; operands-gone is the inform
-# barrier that only goes Compliant once every operand is. This tests each policy's teardown and
-# leaves the hub clean for the next profile. A profile opts out with kindTest.uninstall: false.
+# Redeploys the group with each operator label set to 'uninstall', through the autoshift
+# Application's valuesObject, and waits for the teardown policies from components/operator-uninstall
+# to finish. remove-operator is an OperatorPolicy mustnothave, so Compliant means the Subscription
+# and CSV are gone; operands-gone is the inform barrier that only goes Compliant once every operand
+# is. This tests each policy's teardown and leaves the hub clean for the next group. A policy whose
+# teardown cannot finish on MicroShift is listed under e2e.uninstall.skip, with the reason in
+# _untestable.yaml.
 cmd_uninstall() {
   need kubectl yq
-  local prof name timeout out dir rp prefix short pols=() failed=0 pol deadline left
-  prof="$(profile_file "$1")"; name="$(profile_name "$prof")"
-  if skipped "$prof"; then return 0; fi
-  if [[ "$(yq '.kindTest.uninstall // true' "$prof")" == false ]]; then
-    log "profile $name opts out of the uninstall step"; return 0
-  fi
-  timeout="$(yq ".kindTest.timeout // $DEFAULT_TIMEOUT" "$prof")"
-  out="$WORK/uninstall/$name.yaml"; mkdir -p "$(dirname "$out")"
-  cp "$prof" "$out"
+  local gdir file name timeout overrides dir rp prefix short pols=() prefixes=() failed=0 pol deadline left skip set
+  gdir="$(group_dir "$1")"; file="$gdir/test.yaml"; name="$(group_name "$gdir")"; set="$(hub_set "$gdir")"
+  if skipped; then return 0; fi
+  timeout="$(yq ".timeout // $DEFAULT_TIMEOUT" "$file")"
+  skip=" $(yq '.uninstall.skip[]?' "$file" | tr '\n' ' ') "
+  overrides="$WORK/uninstall/$name.yaml"; mkdir -p "$(dirname "$overrides")"
+  echo '{}' > "$overrides"
   while IFS= read -r pol; do
     [[ -z "$pol" ]] && continue
+    if [[ "$skip" == *" $pol "* ]]; then log "$pol: uninstall skipped, its teardown cannot finish on MicroShift"; continue; fi
     dir="$(policy_dir "$pol")"; rp="$dir/placement-remove-operator.yaml"
     [[ -f "$rp" ]] || { log "$pol has no teardown policies, nothing to uninstall"; continue; }
     prefix="$(sed -n "s/.*key: 'autoshift.io\/\([a-z0-9-]*\)'.*/\1/p" "$rp" | head -1)"
     short="$(sed -n 's/.*name: policy-\([a-z0-9-]*\)-remove-operator$/\1/p' "$dir/policy-generator-config.yaml" | head -1)"
     [[ -n "$prefix" && -n "$short" ]] || die "could not read the teardown label and policy names from $dir"
-    P="$prefix" yq -i '.hubClusterSets.kind.labels[strenv(P)] = "uninstall"' "$out"
+    S="$set" P="$prefix" yq -i '.hubClusterSets[strenv(S)].labels[strenv(P)] = "uninstall"' "$overrides"
+    prefixes+=("$prefix")
     pols+=("policy-$short-operands-gone" "policy-$short-remove-operator")
-  done < <(yq '.kindTest.policies[]?' "$prof")
-  (( ${#pols[@]} )) || { log "profile $name installs nothing with a teardown"; return 0; }
+  done < <(group_policies "$gdir")
+  (( ${#pols[@]} )) || { log "group $name installs nothing with a teardown"; return 0; }
 
-  cmd_deploy "$out" >/dev/null
+  cmd_deploy "$gdir" "$overrides" >/dev/null
   group "Uninstall $name"
+  for prefix in "${prefixes[@]}"; do
+    retry 300 "autoshift.io/$prefix=uninstall on local-cluster" -- \
+      bash -c "kubectl --context $CONTEXT get managedcluster local-cluster -o jsonpath='{.metadata.labels.autoshift\.io/$prefix}' | grep -qx uninstall" \
+      || die "the uninstall label for $prefix never reached local-cluster"
+  done
   deadline=$(( $(date +%s) + timeout ))
   for pol in "${pols[@]}"; do
     left=$(( deadline - $(date +%s) )); (( left < 5 )) && left=5
@@ -675,19 +1019,26 @@ cmd_uninstall() {
     fi
   done
   endgroup
-  (( failed )) && die "profile $name did not uninstall"
-  log "profile $name uninstalled"
+  (( failed )) && die "group $name did not uninstall"
+  log "group $name uninstalled"
 }
 
-cmd_delete() { need minc; minc delete; }
+cmd_delete() {
+  need minc
+  local c
+  for c in $(sudo podman ps -a --format '{{.Names}}' | grep '^microshift-' || true); do
+    log "delete spoke container $c"; sudo podman rm -f -v "$c" >/dev/null
+  done
+  minc delete
+}
 
 cmd_run() {
-  local prof
-  prof="$(profile_file "$1")"
+  local dir
+  dir="$(group_dir "$1")"
   cmd_cluster
-  cmd_deploy "$prof"
-  cmd_verify "$prof"
-  cmd_uninstall "$prof"
+  cmd_deploy "$dir"
+  cmd_verify "$dir"
+  cmd_uninstall "$dir"
 }
 
 main() {
@@ -696,14 +1047,14 @@ main() {
     select)   cmd_select "$@" ;;
     tools)    cmd_tools ;;
     cluster)  cmd_cluster ;;
-    render)   [[ $# -eq 1 ]] || die "usage: run.sh render PROFILE"; cmd_render "$1" ;;
-    deploy)   [[ $# -eq 1 ]] || die "usage: run.sh deploy PROFILE"; cmd_deploy "$1" ;;
-    verify)   [[ $# -eq 1 ]] || die "usage: run.sh verify PROFILE"; cmd_verify "$1" ;;
-    uninstall) [[ $# -eq 1 ]] || die "usage: run.sh uninstall PROFILE"; cmd_uninstall "$1" ;;
-    run)      [[ $# -eq 1 ]] || die "usage: run.sh run PROFILE"; cmd_run "$1" ;;
+    render)   [[ $# -eq 1 ]] || die "usage: run.sh render GROUP"; cmd_render "$1" ;;
+    deploy)   [[ $# -eq 1 ]] || die "usage: run.sh deploy GROUP"; cmd_deploy "$1" ;;
+    verify)   [[ $# -eq 1 ]] || die "usage: run.sh verify GROUP"; cmd_verify "$1" ;;
+    uninstall) [[ $# -eq 1 ]] || die "usage: run.sh uninstall GROUP"; cmd_uninstall "$1" ;;
+    run)      [[ $# -eq 1 ]] || die "usage: run.sh run GROUP"; cmd_run "$1" ;;
     diagnose) cmd_diagnose "$@" ;;
     delete)   cmd_delete ;;
-    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 1 ;;
+    *) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 1 ;;
   esac
 }
 

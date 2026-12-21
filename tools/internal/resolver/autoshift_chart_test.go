@@ -49,6 +49,27 @@ func TestAutoShiftChart_ValuesProfiles(t *testing.T) {
 		})
 	}
 
+	// Each end-to-end test group is a folder laid out like autoshift/values/: an optional
+	// global.yaml, clustersets/ and clusters/. It deploys as global.yaml then those files, the
+	// valueFiles order tests/kind/run.sh gives the autoshift Application. test.yaml is the test's
+	// own and never reaches the chart; a name with a leading underscore is not a group.
+	groups, _ := filepath.Glob(filepath.Join(root, "autoshift", "values", "e2e", "*", "test.yaml"))
+	for _, test := range groups {
+		dir := filepath.Dir(test)
+		if strings.HasPrefix(filepath.Base(dir), "_") {
+			continue
+		}
+		files := []string{globalValues}
+		if _, err := os.Stat(filepath.Join(dir, "global.yaml")); err == nil {
+			files = append(files, filepath.Join(dir, "global.yaml"))
+		}
+		files = append(files, globValues(t, filepath.Join(dir, "clustersets"))...)
+		files = append(files, globValues(t, filepath.Join(dir, "clusters"))...)
+		t.Run("e2e/"+filepath.Base(dir), func(t *testing.T) {
+			renderChart(t, chartDir, files...)
+		})
+	}
+
 	// A labelled clusterset passes when a cluster entry that names no clusterset has the projects,
 	// because the validator cannot tell which clusterset that cluster joins at runtime.
 	t.Run("project-onboarding/projects-on-cluster-entry", func(t *testing.T) {

@@ -1,0 +1,56 @@
+# The security group of the end-to-end tests: the hub clusterset, as a user writes one. Its
+# labels are the ones clustersets/_example.yaml ships, turned on for this group's components.
+# tests/kind/README.md explains the groups.
+hubClusterSets:
+  hub:
+    labels:
+      self-managed: 'true'
+      # acs
+      acs: 'true'
+      acs-source: redhat-operators
+      acs-channel: stable
+      acs-version: 'rhacs-operator.v5.0.2'
+      acs-source-namespace: openshift-marketplace
+      acs-subscription-name: rhacs-operator
+      # cert-manager
+      cert-manager: 'true'
+      cert-manager-source: redhat-operators
+      cert-manager-channel: stable-v1
+      cert-manager-version: 'cert-manager-operator.v1.21.0'
+      cert-manager-source-namespace: openshift-marketplace
+      cert-manager-subscription-name: openshift-cert-manager-operator
+      # external-secrets-operator
+      external-secrets-operator: 'true'
+      external-secrets-operator-source: redhat-operators
+      external-secrets-operator-channel: stable-v1
+      external-secrets-operator-version: 'openshift-external-secrets-operator.v1.3.0'
+      external-secrets-operator-source-namespace: openshift-marketplace
+      external-secrets-operator-subscription-name: openshift-external-secrets-operator
+      # file-integrity
+      file-integrity: 'true'
+      file-integrity-source: redhat-operators
+      file-integrity-channel: stable
+      file-integrity-version: 'file-integrity-operator.v1.6.0'
+      file-integrity-source-namespace: openshift-marketplace
+      file-integrity-subscription-name: file-integrity-operator
+      # compliance
+      compliance: 'true'
+      compliance-source: redhat-operators
+      compliance-channel: stable
+      compliance-version: 'compliance-operator.v1.10.1'
+      compliance-source-namespace: openshift-marketplace
+      compliance-subscription-name: compliance-operator
+      # rhtas
+      tas: 'true'
+      tas-source: redhat-operators
+      tas-channel: stable
+      tas-version: 'rhtas-operator.v1.5.2'
+      tas-source-namespace: openshift-marketplace
+      tas-subscription-name: rhtas-operator
+      # ztwim
+      ztwim: 'true'
+      ztwim-source: redhat-operators
+      ztwim-channel: stable-v1
+      ztwim-version: 'zero-trust-workload-identity-manager.v1.1.1'
+      ztwim-source-namespace: openshift-marketplace
+      ztwim-subscription-name: openshift-zero-trust-workload-identity-manager

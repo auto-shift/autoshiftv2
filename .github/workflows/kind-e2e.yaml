@@ -2,9 +2,10 @@ name: Kind e2e
 
 # Applies policies to a live cluster, which the CI workflow never does: MicroShift in a container
 # (MINC) is bootstrapped into a hub with Red Hat Advanced Cluster Management and OpenShift GitOps from
-# AutoShift's own bootstrap charts, the top-level chart is rendered from autoshift/values/global.yaml
-# plus a test values profile, and the policies a pull request touches must reach the compliance their
-# profile expects. tests/kind/README.md explains the profiles.
+# AutoShift's own bootstrap charts, and the autoshift Application deploys the pull request's checkout
+# from a git server in the cluster with a test group's values (autoshift/values/e2e/). The groups whose
+# policies a pull request touches must reach the compliance they expect, then uninstall through each
+# policy's teardown. tests/kind/README.md explains the groups.
 on:
   pull_request:
     branches: [main]
@@ -15,13 +16,13 @@ on:
       - 'scripts/pg-render.sh'
       - 'tests/kind/**'
       - '.github/workflows/kind-e2e.yaml'
-  # Catalogs move without a commit here, so every profile also runs weekly.
+  # Catalogs move without a commit here, so every group also runs weekly.
   schedule:
     - cron: '0 7 * * 1'
   workflow_dispatch:
     inputs:
-      profiles:
-        description: 'Profiles to run, space separated (names in tests/kind/profiles/), or "all"'
+      groups:
+        description: 'Groups to run, space separated (names in autoshift/values/e2e/), or "all"'
         default: all
 
 permissions:
@@ -33,29 +34,29 @@ concurrency:
 
 jobs:
   select:
-    name: Select profiles
+    name: Select groups
     runs-on: ubuntu-latest
     outputs:
-      profiles: ${{ steps.select.outputs.profiles }}
+      groups: ${{ steps.select.outputs.groups }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Select the profiles this change needs
+      - name: Select the groups this change needs
         id: select
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          REQUESTED: ${{ github.event.inputs.profiles }}
+          REQUESTED: ${{ github.event.inputs.groups }}
           # The hub comes from registry.redhat.io. A fork pull request gets no secrets.
           HAS_PULL_SECRET: ${{ secrets.PULL_SECRET != '' }}
         run: |
           set -euo pipefail
           if [[ "$HAS_PULL_SECRET" != "true" ]]; then
-            echo "::warning::PULL_SECRET is not set (a fork pull request gets no secrets): no hub, so no profile runs"
-            echo "profiles=[]" >> "$GITHUB_OUTPUT"
+            echo "::warning::PULL_SECRET is not set (a fork pull request gets no secrets): no hub, so no group runs"
+            echo "groups=[]" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           case "$EVENT" in
@@ -63,39 +64,42 @@ jobs:
             *)            result="$(tests/kind/run.sh select)" ;;
           esac
           if [[ "$EVENT" == "workflow_dispatch" && -n "$REQUESTED" && "$REQUESTED" != "all" ]]; then
-            result="$(jq -c --arg r "$REQUESTED" '.profiles = ($r | split(" ") | map(select(. != "")))' <<<"$result")"
+            result="$(jq -c --arg r "$REQUESTED" '.groups = ($r | split(" ") | map(select(. != "")))' <<<"$result")"
           fi
           echo "$result"
-          echo "profiles=$(jq -c '.profiles' <<<"$result")" >> "$GITHUB_OUTPUT"
+          echo "groups=$(jq -c '.groups' <<<"$result")" >> "$GITHUB_OUTPUT"
           {
-            echo "### Kind e2e profiles"
+            echo "### Kind e2e groups"
             echo ""
-            jq -r '.profiles | if length == 0 then "No profile covers this change." else map("- `" + . + "`") | join("\n") end' <<<"$result"
+            jq -r '.groups | if length == 0 then "No group covers this change." else map("- `" + . + "`") | join("\n") end' <<<"$result"
+            if [[ "$(jq '.listed | length' <<<"$result")" != "0" ]]; then
+              echo ""
+              echo "Changed policies the tests do not run, from \`autoshift/values/e2e/_untestable.yaml\`:"
+              jq -r '.listed | map("- " + .) | join("\n")' <<<"$result"
+            fi
             if [[ "$(jq '.uncovered | length' <<<"$result")" != "0" ]]; then
               echo ""
-              echo "Changed policies with no kind profile, so covered only by \`make test\`:"
+              echo "Changed policies in no group and not in \`_untestable.yaml\`, so covered only by \`make test\`:"
               jq -r '.uncovered | map("- `" + . + "`") | join("\n")' <<<"$result"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
-    name: ${{ matrix.profile }}
+    name: ${{ matrix.group }}
     needs: select
-    if: needs.select.outputs.profiles != '[]'
+    if: needs.select.outputs.groups != '[]'
     runs-on: ubuntu-latest
-    # Bootstrapping the hub takes 20 to 30 minutes before a profile starts.
+    # Bootstrapping the hub takes 20 to 30 minutes before a group starts.
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        profile: ${{ fromJSON(needs.select.outputs.profiles) }}
+        group: ${{ fromJSON(needs.select.outputs.groups) }}
     env:
       # A registry.redhat.io pull secret, the same one the release dry run uses: the hub's images and
       # the Red Hat catalogs need it. The select job runs nothing when it is absent.
       PULL_SECRET: ${{ secrets.PULL_SECRET }}
       KIND_WORK_DIR: ${{ github.workspace }}/.kind-e2e
-      KUSTOMIZE_BIN: ${{ github.workspace }}/.tools/kustomize
-      KUSTOMIZE_PLUGIN_HOME: ${{ github.workspace }}/.tools/kustomize-plugin
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -115,9 +119,6 @@ jobs:
           # renovate: datasource=github-releases depName=helm/helm
           version: v4.2.4
 
-      - name: Install kustomize + PolicyGenerator plugin
-        run: make install-policy-generator
-
       - name: Install minc
         run: |
           tests/kind/run.sh tools
@@ -126,25 +127,25 @@ jobs:
       - name: Create the MINC hub with Red Hat Advanced Cluster Management and OpenShift GitOps
         run: tests/kind/run.sh cluster
 
-      - name: Deploy ${{ matrix.profile }}
-        run: tests/kind/run.sh deploy "${{ matrix.profile }}"
+      - name: Deploy ${{ matrix.group }}
+        run: tests/kind/run.sh deploy "${{ matrix.group }}"
 
-      - name: Verify ${{ matrix.profile }}
-        run: tests/kind/run.sh verify "${{ matrix.profile }}"
+      - name: Verify ${{ matrix.group }}
+        run: tests/kind/run.sh verify "${{ matrix.group }}"
 
-      - name: Uninstall ${{ matrix.profile }} through its teardown policies
-        run: tests/kind/run.sh uninstall "${{ matrix.profile }}"
+      - name: Uninstall ${{ matrix.group }} through its teardown policies
+        run: tests/kind/run.sh uninstall "${{ matrix.group }}"
 
       - name: Collect diagnostics
         if: failure()
         run: tests/kind/run.sh diagnose "$KIND_WORK_DIR/diagnostics"
 
-      - name: Upload the rendered manifests and diagnostics
+      - name: Upload the deploy values and diagnostics
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: kind-e2e-${{ matrix.profile }}
+          name: kind-e2e-${{ matrix.group }}
           path: |
-            .kind-e2e/render/
+            .kind-e2e/deploy/
             .kind-e2e/diagnostics/
           if-no-files-found: ignore

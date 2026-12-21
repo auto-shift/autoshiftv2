@@ -1,0 +1,27 @@
+object-templates-raw: |
+  {{- /* The hub's own cluster only: the ManagedCluster labelled local-cluster, whatever its name.
+         Its config comes from managed-cluster-config.<name> in this deployment's namespace, which
+         Argo CD applies from the values, and the target is composed exactly as
+         policy-cluster-set-assignment composes it, so the two never disagree. The ownership rule is
+         the same too: unowned, or already owned by this deployment. */ -}}
+  {{- $hubs := (lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "" "local-cluster=true") | default dict }}
+  {{- range $_, $mc := ($hubs.items | default list) }}
+  {{-   $clusterName := $mc.metadata.name }}
+  {{-   $cm := (lookup "v1" "ConfigMap" "${POLICY_NAMESPACE}" (printf "managed-cluster-config.%s" $clusterName)) | default dict }}
+  {{-   $config := ((dig "data" "config" "{}" $cm) | fromJson) | default dict }}
+  {{-   $clusterSet := (index $config "clusterSet" | default "") }}
+  {{-   $mcOwningNs := (dig "metadata" "labels" "autoshift.io/owning-namespace" "" $mc) }}
+  {{-   if and (ne $clusterSet "") (or (eq $mcOwningNs "") (eq $mcOwningNs "${POLICY_NAMESPACE}")) }}
+  {{-     $versionTag := (printf "%v" (index $config "versionTag" | default "")) }}
+  {{-     $suffix := "${CLUSTER_SET_SUFFIX}" }}
+  {{-     if ne $versionTag "" }}{{- $suffix = printf "-%s" ($versionTag | replace "." "-" | replace "/" "-" | lower) }}{{- end }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: cluster.open-cluster-management.io/v1
+      kind: ManagedCluster
+      metadata:
+        name: {{ $clusterName }}
+        labels:
+          cluster.open-cluster-management.io/clusterset: {{ printf "%s%s" $clusterSet $suffix }}
+  {{-   end }}
+  {{- end }}

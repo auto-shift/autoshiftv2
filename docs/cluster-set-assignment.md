@@ -38,6 +38,28 @@ The policy only stamps a cluster it is **allowed to own**: the `ManagedCluster` 
 cluster off, but a release can never yank a cluster another release owns. (`cluster-labels` then
 re-stamps `owning-namespace` to whichever deployment owns the new clusterset.)
 
+## The hub's own cluster
+
+The hub assigns itself the same way. Name the hub's `ManagedCluster` under `clusters` with a
+`clusterSet`:
+
+```yaml
+clusters:
+  local-cluster:          # the hub's ManagedCluster: local-cluster unless MultiClusterHub's
+    config:               # spec.localClusterName names it otherwise
+      clusterSet: 'hub'
+```
+
+`policy-cluster-set-assignment` cannot do this on a new hub: it places on
+`autoshift.io/cluster-type: hub`, which `cluster-labels` stamps only on a cluster already in a hub
+clusterset. A second policy in the same directory closes that loop. It is named
+`<policy namespace>-hub-set` and lives in `open-cluster-management-global-set`, the namespace Red Hat
+Advanced Cluster Management binds to the `global` clusterset. It places only on the cluster labeled
+`local-cluster: "true"`, which is the hub itself under any name, and reads that cluster's
+`managed-cluster-config` ConfigMap, which Argo CD applies straight from the values. It composes the
+target and checks ownership with the same rule as `policy-cluster-set-assignment`, so the two never
+disagree. Once the hub is in its clusterset, everything else places as usual.
+
 ## The rollover (versioned blue/green)
 
 With v1 (`0.0.1`, owns `managed-0-0-1`) and v2 (`0.0.2`, owns `managed-0-0-2`) both deployed and both

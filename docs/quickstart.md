@@ -85,11 +85,11 @@ If your clone of AutoShiftv2 requires credentials or you want to add credentials
 > [!NOTE]
 > Both bootstrap charts install the operator version AutoShift pins, `startingCSV` in each chart's
 > values, which matches the `acm-version` and `gitops-version` labels in `_example.yaml`. The
-> Subscription is `Manual` while the pin is set, and a second short-lived Job approves only the
-> InstallPlan for that version. Without the pin, Operator Lifecycle Manager would install the newest
-> release in the channel, and the AutoShift policy, which approves only the pinned version, would
-> report the operator NonCompliant; Operator Lifecycle Manager never downgrades. If you change a
-> `-version` label, set the same CSV with `--set acm.startingCSV=<csv>` or
+> Subscription is `Manual` while the pin is set, and a second short-lived hook Pod approves only
+> the InstallPlan for that version. Without the pin, Operator Lifecycle Manager would install the
+> newest release in the channel, and the AutoShift policy, which approves only the pinned version,
+> would report the operator NonCompliant; Operator Lifecycle Manager never downgrades. If you change
+> a `-version` label, set the same CSV with `--set acm.startingCSV=<csv>` or
 > `--set gitops.startingCSV=<csv>`, or set it empty to install the newest release.
 
 Using helm, install OpenShift Red Hat Advanced Cluster Management on the hub cluster:
@@ -440,14 +440,23 @@ To remove it: `helm uninstall autoshift -n openshift-gitops`.
 
 ### Step 5: assign clusters to ClusterSets
 
-Given the labels and cluster sets specified in the supplied values file, Red Hat Advanced Cluster Management cluster sets will be created. Add the hub cluster (`local-cluster`) to the appropriate clusterset:
+Given the labels and cluster sets specified in the supplied values file, Red Hat Advanced Cluster Management cluster sets will be created. Assign the hub cluster to its clusterset in the values, with a cluster file such as `values/clusters/local-cluster.yaml` added to `valueFiles`:
+
+```yaml
+clusters:
+  local-cluster:          # the hub's ManagedCluster name, local-cluster unless MultiClusterHub names it otherwise
+    config:
+      clusterSet: 'hub'   # the name of your hub clusterset
+```
+
+AutoShift then puts the hub in that clusterset itself. See [declarative ClusterSet assignment](cluster-set-assignment.md#the-hubs-own-cluster). Without that file, label the hub by hand:
 
 ```console
 # Replace 'hub' with the name of your clusterset
 oc label managedcluster local-cluster cluster.open-cluster-management.io/clusterset=hub --overwrite
 ```
 
-For managed clusters, assign them to their clusterset the same way:
+Managed clusters take a `clusterSet` in their cluster values the same way, or a label:
 
 ```console
 oc label managedcluster <cluster-name> cluster.open-cluster-management.io/clusterset=managed --overwrite
@@ -660,12 +669,15 @@ valueFiles:
 
 #### Step 6: assign clusters to ClusterSets
 
+Assign the hub cluster through `clusters.<hub cluster name>.config.clusterSet` in the values, as in
+[step 5 of the basic install](#step-5-assign-clusters-to-clustersets), or label it by hand:
+
 ```console
 # Replace 'hub' with the name of your clusterset
 oc label managedcluster local-cluster cluster.open-cluster-management.io/clusterset=hub --overwrite
 ```
 
-For managed clusters, assign them to their clusterset the same way:
+Managed clusters take a `clusterSet` in their cluster values the same way, or a label:
 
 ```console
 oc label managedcluster <cluster-name> cluster.open-cluster-management.io/clusterset=managed --overwrite

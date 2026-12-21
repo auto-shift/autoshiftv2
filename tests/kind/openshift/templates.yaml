@@ -1,0 +1,24 @@
+# template.openshift.io/v1 Template, which OpenShift serves from openshift-apiserver and MicroShift
+# does not serve at all. openshift/api ships the types but no CRD, so this one keeps the schema
+# open. Red Hat OpenShift Dev Spaces refuses to start without the kind: its manager fails with
+# "no matches for kind Template in version template.openshift.io/v1".
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: templates.template.openshift.io
+spec:
+  group: template.openshift.io
+  names:
+    kind: Template
+    listKind: TemplateList
+    plural: templates
+    singular: template
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true

@@ -1,0 +1,65 @@
+# Policies the end-to-end tests do not run, each with the reason. Not a values file: the leading
+# underscore keeps run.sh and the validation suite from treating it as a group.
+#
+# `run.sh select` sorts every changed policy into one of three: in a group (it runs), listed here
+# (reported with the reason), or neither (reported as uncovered). A policy belongs in a group once it
+# can reach the compliance its group expects on MicroShift; move it out of this file when it does.
+#
+# untestable: MicroShift in a container cannot run it, for the reason given.
+# untested: it might run, but no group has tried it yet.
+# teardown: it installs and runs in a group, but its teardown cannot finish on MicroShift, so the
+#   group skips its uninstall (e2e.uninstall.skip in the group file).
+
+untestable:
+  # Nodes, machines and the OpenShift objects nothing reconciles on MicroShift.
+  cluster-autoscaler: MicroShift has no Machine API, so there is nothing to scale.
+  gpu-nodes: Creates GPU MachineSets; MicroShift has no Machine API.
+  infra-nodes: Creates infra MachineSets; MicroShift has no Machine API.
+  master-nodes: Sets a KubeletConfig, which needs the Machine Config Operator.
+  storage-nodes: Creates storage MachineSets; MicroShift has no Machine API.
+  worker-nodes: Creates worker MachineSets; MicroShift has no Machine API.
+  machine-health-checks: MicroShift has no Machine API.
+  workload-partitioning: Sets a PerformanceProfile, which needs the Node Tuning Operator.
+  unschedulable-control-plane: Marks control plane nodes unschedulable, and the one MINC node is the control plane.
+  openshift-dns: Sets the DNS operator config, whose API MicroShift does not serve.
+  openshift-image-registry: MicroShift has no image registry operator.
+  htpasswd: Waits on the authentication ClusterOperator, and MicroShift has no OAuth server.
+  user-workload-monitoring: Writes the monitoring config in openshift-monitoring, which MicroShift does not have.
+  # Hardware, storage and fleet topology a single MINC cluster does not have.
+  sriov: Needs SR-IOV network hardware.
+  openshift-data-foundation: Needs storage nodes and devices; its install finds no OperatorGroup.
+  cluster-install: Provisions clusters through hive, which the test hub turns off to fit in memory.
+  managed-autoshift: Needs a managed hub (hub of hubs), which these tests leave out.
+  acm-failover: Needs a second hub to fail over to.
+  global-observability: Needs the observability component, which the test hub turns off to fit in memory.
+  # Operators that do not run on MicroShift.
+  connectivity-link: Its install waits on a GatewayClass, and MicroShift has no Gateway API controller.
+  jfrog: Not in the 4.22 certified-operators index, so its Subscription never resolves.
+  dev-spaces: The operator crash-loops on MicroShift; not diagnosed yet.
+  leader-worker-set: The operator crash-loops on MicroShift; not diagnosed yet.
+  openshift-lightspeed: The operator crash-loops on MicroShift; not diagnosed yet.
+  openshift-virtualization: The HyperConverged operator crash-loops on MicroShift; not diagnosed yet.
+  vm-backup: Backs up virtual machines, so it needs openshift-virtualization.
+
+untested:
+  olm-config: Not run on MicroShift yet; it sets the OLMConfig, which MicroShift's OLM may serve.
+  openshift-upgrade: Not run on MicroShift yet; ClusterVersion exists, but nothing would act on an upgrade.
+  openshift-version: Not run on MicroShift yet.
+  remove-kubeadmin: Not run on MicroShift yet; with no kubeadmin Secret it may simply report Compliant.
+  advanced-cluster-management: Takes over the bootstrap install; the test hub's trimmed MultiClusterHub has not been tried under it.
+  openshift-gitops: Takes over the bootstrap install of the Argo CD that runs the test; not tried yet.
+  gitops-agent: Not run on MicroShift yet.
+  gitops-dev: Not run on MicroShift yet.
+  autoshift-console: Not run on MicroShift yet.
+  disconnected-mirror: Not run on MicroShift yet.
+  manual-remediations: Not run on MicroShift yet.
+  mcp-gateway: Not run on MicroShift yet.
+  project-onboarding: Not run on MicroShift yet.
+  servicemesh3: Not run on MicroShift yet.
+  servicemesh3-ambient: Not run on MicroShift yet.
+  servicemesh3-ambient-demo: Not run on MicroShift yet.
+  vault: Not run on MicroShift yet.
+
+teardown:
+  lvm: vg-manager needs the LVM tools on the node, which the MINC image lacks, so the LVMCluster finalizer never completes.
+  mtv: The forklift operator needs the build.openshift.io API, which MicroShift does not serve, and fails every reconcile, the one that clears its finalizer included.

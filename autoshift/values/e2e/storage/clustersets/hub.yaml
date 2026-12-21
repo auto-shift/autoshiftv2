@@ -1,0 +1,36 @@
+# The storage group of the end-to-end tests: the hub clusterset, as a user writes one. Its
+# labels are the ones clustersets/_example.yaml ships, turned on for this group's components.
+# tests/kind/README.md explains the groups.
+hubClusterSets:
+  hub:
+    labels:
+      self-managed: 'true'
+      # local-storage
+      local-storage: 'true'
+      local-storage-source: redhat-operators
+      local-storage-channel: stable
+      local-storage-version: 'local-storage-operator.v4.22.0-202612081239'
+      local-storage-source-namespace: openshift-marketplace
+      local-storage-subscription-name: local-storage-operator
+      # lvm
+      lvm: 'true'
+      lvm-source: redhat-operators
+      lvm-channel: stable-4.22
+      lvm-version: 'lvms-operator.v4.22.1'
+      lvm-source-namespace: openshift-marketplace
+      lvm-subscription-name: lvms-operator
+      # oadp
+      oadp: 'true'
+      virt: 'false'               # openshift-virtualization crash-loops on MicroShift (_untestable.yaml)
+      vm-backup: 'false'          # needs openshift-virtualization
+      oadp-source: redhat-operators
+      oadp-channel: stable
+      oadp-source-namespace: openshift-marketplace
+      oadp-subscription-name: redhat-oadp-operator
+      # mtv
+      mtv: 'true'
+      mtv-source: redhat-operators
+      mtv-channel: release-v5.0
+      mtv-version: 'mtv-operator.v5.0.0'
+      mtv-source-namespace: openshift-marketplace
+      mtv-subscription-name: mtv-operator
