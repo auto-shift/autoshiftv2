@@ -90,6 +90,7 @@ with `spec` passed through unchanged. Before `policy-nhc-template` applies it:
     unhealthy at once must not be more than etcd tolerates, `(control-plane nodes - 1) / 2`. On three
     control-plane nodes that is 1, so `maxUnhealthy: 1` (or `minHealthy: 2`, `'51%'`) passes and
     `maxUnhealthy: 2` or `minHealthy: 1` fails. Percentages round up, as NodeHealthCheck rounds them.
+    A selector that matches control-plane nodes and dedicated workers skips the quorum guard. The guard requires every selected node to be a control-plane node. 
   - **Fencing coverage.** For a `FenceAgentsRemediationTemplate`, every selected node must have an
     entry in each `nodeparameters` map (for example `--ip`). Keys are Kubernetes `Node` names, so a
     short name where the Node is an FQDN fails here instead of during a remediation.
