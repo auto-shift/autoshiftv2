@@ -15,7 +15,7 @@ id = "kubernetes-secret-yaml"
 condition = "AND"
 paths = ['''^tools/testdata/''']
 regexes = [
-    '''^[\w.-]+:\s*(?:[|>][-+]?\s+)?["']?(?:(?i:fake|test-)|ZmFrZ|RmFrZ|dGVzdC[01]|(?:QUFB){4}|(?:MDAw){4}|(?:test(?:test)?|dGVzdA==|dGVzdHRlc3Q=)["']?$|LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS)''',
+    '''^[\w.-]+:\s*(?:[|>][-+]?\s+)?["']?(?:(?i:fake|test-)|ZmFrZ[Q-Za-f]|RmFrZ[Q-Za-f]|dGVzdC[01]|(?:QUFB){4}|(?:MDAw){4}|(?:test(?:test)?|dGVzdA==|dGVzdHRlc3Q=)["']?$|LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS)''',
     '''^(?:username|client-id|host|dbname):''',
 ]
 
@@ -24,7 +24,7 @@ id = "generic-api-key"
 [[rules.allowlists]]
 condition = "AND"
 paths = ['''^tools/testdata/''']
-regexes = ['''^(?:(?i:fake|test-)|ZmFrZ|RmFrZ|dGVzdC[01]|(?:QUFB){4}|(?:MDAw){4}|(?:test(?:test)?|dGVzdA==|dGVzdHRlc3Q=)["']?$)''']
+regexes = ['''^(?:(?i:fake|test-)|ZmFrZ[Q-Za-f]|RmFrZ[Q-Za-f]|dGVzdC[01]|(?:QUFB){4}|(?:MDAw){4}|(?:test(?:test)?|dGVzdA==|dGVzdHRlc3Q=)["']?$)''']
 
 [[rules]]
 id = "private-key"

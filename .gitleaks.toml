@@ -59,10 +59,11 @@ paths = [
 [[rules]]
 id = "url-credentials"
 description = "Password embedded in a URL"
-regex = '''[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/?#@"'<>]+:([^\s/?#@"'<>]+)@'''
+regex = '''[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/?#@"'<>]*:([^\s/?#@"'<>]+)@'''
 tags = ["secret"]
+# Fake values, and complete placeholders: ${VAR}, $VAR and %s.
 [rules.allowlist]
-regexes = ['''^(?:(?i:fake|test-)|test(?:test)?$|[$%{])''']
+regexes = ['''^(?:(?i:fake|test-)|(?:test(?:test)?|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%s)$)''']
 
 [[rules]]
 id = "kubeconfig-tokens"
