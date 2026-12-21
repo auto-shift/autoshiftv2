@@ -58,15 +58,19 @@ variables:
 secret-scan:
   stage: lint
   image: registry.access.redhat.com/ubi10/ubi:latest
+  variables:
+    # Full history: .gitleaksignore entries name the commit, which a shallow clone does not carry.
+    GIT_DEPTH: "0"
   before_script:
     - |
+      dnf -y install git
       curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz | tar xz -C /tmp
       mv /tmp/gitleaks /usr/local/bin/gitleaks
       chmod +x /usr/local/bin/gitleaks
   script:
     - |
       echo "=== Scanning for secrets and PII ==="
-      gitleaks detect --source . --verbose --config .gitleaks.toml
+      scripts/scan-secrets.sh
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"

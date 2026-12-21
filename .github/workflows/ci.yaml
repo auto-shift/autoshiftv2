@@ -53,7 +53,7 @@ jobs:
             push)         range="${PUSH_BEFORE}..${GITHUB_SHA}" ;;
             *)            echo "A ${EVENT} run adds no commits; nothing to scan."; exit 0 ;;
           esac
-          gitleaks git --redact --no-banner --log-opts="${range}" .
+          scripts/scan-secrets.sh --log-opts="${range}"
 
   lint-and-test:
     runs-on: ubuntu-latest
