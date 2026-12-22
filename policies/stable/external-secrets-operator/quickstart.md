@@ -12,6 +12,16 @@ Deeper material lives elsewhere:
 - [troubleshooting.md](troubleshooting.md) — signal sources, triage flow, runbooks.
 - [responsibilities.md](responsibilities.md) — which policy/PolicySet owns which object.
 
+## Before you start: the hub relay is the last resort
+
+The hub bootstrap store in this guide is the least secure way to deliver secrets. It relays them
+through the hub API server, which adds a hub-wide trust anchor, and every child can read every
+Secret in `eso-shared`. Prefer having each cluster pull from the secret store with its own
+identity, through `config.eso.secretStores`, and use a Red Hat Advanced Cluster Management policy copy (`fromSecret` or
+`copySecretData`) for the first credential a cluster needs. Use the relay only for secrets that
+cross several hub tiers, a refresh interval, or push secrets.
+See [Choose how secrets reach a cluster](README.md#choose-how-secrets-reach-a-cluster).
+
 ## What you are deploying
 
 Five layers, each optional beyond the first:
@@ -20,9 +30,9 @@ Five layers, each optional beyond the first:
    the `ExternalSecretsConfig` CR that actually makes it deploy pods.
 2. **The hub bootstrap store** (`config.eso.hubBootstrap`) — the hub stood up as a
    `kubernetes`-provider `ClusterSecretStore` on each spoke, authenticated with an
-   auto-rotating client certificate. This is the foundational transport: it makes Secrets in
-   the hub's policy namespace readable from every spoke *through ESO*, before any user store
-   exists. Consumers (including AutoShift itself) pull hub Secrets by creating
+   auto-rotating client certificate. It makes Secrets in the hub's `eso-shared` namespace
+   readable from every spoke *through ESO*, before any user store exists. Every spoke can read
+   every Secret in that namespace. Consumers (including AutoShift itself) pull hub Secrets by creating
    `ExternalSecret`s against it.
 3. **User secret stores** (`config.eso.secretStores`) — your Vault / Kubernetes / cloud stores,
    declared as plain ESO `spec`s. When a store needs a static credential (Vault token,
@@ -39,7 +49,7 @@ Five layers, each optional beyond the first:
 ```mermaid
 flowchart LR
   subgraph HUB[hub]
-    PNS["policy namespace<br/>(credentials live here)"]
+    PNS["eso-shared<br/>(credentials live here)"]
     HS["policy-eso-hub-secrets<br/>(pulls external credentials in)"]
     HS --> PNS
   end

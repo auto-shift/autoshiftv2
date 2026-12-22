@@ -125,6 +125,20 @@ it is placed from the layer that follows. Covered in full in
 
 [![AutoShift hub-of-hubs schematic](diagrams/autoshift-hub-of-hubs.drawio.svg)](diagrams/autoshift-hub-of-hubs.drawio.svg)
 
+## Delivering secrets
+
+AutoShift installs External Secrets Operator on the clusters that enable it. The most secure method
+has each cluster pull from a secret store, such as Vault or a cloud secret manager, with its own
+identity, so no hub holds a copy. A policy copy (`fromSecret` or `copySecretData`) comes next,
+and suits the first credential a cluster needs. The hub relay through the hub API server is the
+least secure method and the last resort, for secrets that cross several hub tiers. The security
+comparison and configuration are in the
+[External Secrets Operator policy](../policies/stable/external-secrets-operator/README.md#choose-how-secrets-reach-a-cluster).
+
+[![Secret delivery options for External Secrets Operator, by security](diagrams/autoshift-eso-secret-delivery.drawio.svg)](diagrams/autoshift-eso-secret-delivery.drawio.svg)
+
+[![Hub relay across tiers for External Secrets Operator](diagrams/autoshift-eso-hub-relay.drawio.svg)](diagrams/autoshift-eso-hub-relay.drawio.svg)
+
 ## Delivering into a disconnected site
 
 AutoShift ships the same content two ways. A connected hub pulls charts straight from the registry.

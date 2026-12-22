@@ -244,6 +244,20 @@ object-templates-raw: |
             {{- if and (ne $mode "selfSigned") (ne $mode "externalCA") (ne $mode "externalCAReuseServingCert") }}
               {{- $errors = append $errors (printf "[spoke] invalid config.eso.hubBootstrap.mode %q (or values hubBootstrap.mode) — must be one of: selfSigned, externalCA, externalCAReuseServingCert" $mode) }}
             {{- end }}
+            ##### Each additional read store needs name and remoteNamespace, and a name no other store here uses. #####
+            {{- $arsSeen := dict $storeName true }}
+            {{- $_ := set $arsSeen (printf "%s-writeback" $storeName) true }}
+            {{- range $es := ($additionalReadStores | default list) }}
+              {{- $es = ($es | default dict) }}
+              {{- $esName := (index $es "name" | default "") }}
+              {{- if or (eq $esName "") (eq (index $es "remoteNamespace" | default "") "") }}
+                {{- $errors = append $errors (printf "[spoke] hubBootstrap.additionalReadStores entry %q needs both name and remoteNamespace" $esName) }}
+              {{- else if hasKey $arsSeen $esName }}
+                {{- $errors = append $errors (printf "[spoke] hubBootstrap.additionalReadStores name %q is already used by %q, its write-back store or another additional store" $esName $storeName) }}
+              {{- else }}
+                {{- $_ := set $arsSeen $esName true }}
+              {{- end }}
+            {{- end }}
             ##### externalCA: mint THIS spoke's client cert locally (key never leaves the spoke) via the #####
             ##### user-provided issuer, into the same secret name the store reads below. #####
             {{- if eq $mode "externalCA" }}
@@ -300,7 +314,8 @@ object-templates-raw: |
                 {{- $certCN = (printf "%s.%s.%s" $certCNPrefix $clusterSeg $certBaseDomain) }}
               {{- end }}
               {{- if not $errors }}
-          - complianceType: musthave
+          ##### mustonlyhave: turning off an optional setting (useDefaultCertValues) must remove it. #####
+          - complianceType: mustonlyhave
             objectDefinition:
               apiVersion: cert-manager.io/v1
               kind: Certificate
@@ -834,6 +849,20 @@ object-templates-raw: |
     {{- if and (ne $mode "selfSigned") (ne $mode "externalCA") (ne $mode "externalCAReuseServingCert") }}
       {{- $errors = append $errors (printf "[spoke] invalid config.eso.hubBootstrap.mode %q (or values hubBootstrap.mode) — must be one of: selfSigned, externalCA, externalCAReuseServingCert" $mode) }}
     {{- end }}
+    ##### Each additional read store needs name and remoteNamespace, and a name no other store here uses. #####
+    {{- $arsSeen := dict $storeName true }}
+    {{- $_ := set $arsSeen (printf "%s-writeback" $storeName) true }}
+    {{- range $es := ($additionalReadStores | default list) }}
+      {{- $es = ($es | default dict) }}
+      {{- $esName := (index $es "name" | default "") }}
+      {{- if or (eq $esName "") (eq (index $es "remoteNamespace" | default "") "") }}
+        {{- $errors = append $errors (printf "[spoke] hubBootstrap.additionalReadStores entry %q needs both name and remoteNamespace" $esName) }}
+      {{- else if hasKey $arsSeen $esName }}
+        {{- $errors = append $errors (printf "[spoke] hubBootstrap.additionalReadStores name %q is already used by %q, its write-back store or another additional store" $esName $storeName) }}
+      {{- else }}
+        {{- $_ := set $arsSeen $esName true }}
+      {{- end }}
+    {{- end }}
     ##### externalCA: mint THIS spoke's client cert locally (key never leaves the spoke) via the #####
     ##### user-provided issuer, into the same secret name the store reads below. #####
     {{- if eq $mode "externalCA" }}
@@ -890,7 +919,8 @@ object-templates-raw: |
         {{- $certCN = (printf "%s.%s.%s" $certCNPrefix $clusterSeg $certBaseDomain) }}
       {{- end }}
       {{- if not $errors }}
-  - complianceType: musthave
+  ##### mustonlyhave: turning off an optional setting (useDefaultCertValues) must remove it. #####
+  - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: cert-manager.io/v1
       kind: Certificate

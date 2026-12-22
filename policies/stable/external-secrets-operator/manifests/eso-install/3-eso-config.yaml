@@ -1,8 +1,55 @@
 object-templates-raw: |
   {{hub- $clusterConfig := (fromConfigMap "${POLICY_NAMESPACE}" (printf "%s.rendered-config" $.ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $escOverlay := (dig "eso" "externalSecretsConfig" (dict) $clusterConfig) hub}}
+  {{hub- $escSpec := (merge $escOverlay (`{"appConfig":{"logLevel":1,"webhookConfig":{"certificateCheckInterval":"5m0s"}},"controllerConfig":{"networkPolicies":[{"componentName":"ExternalSecretsCoreController","egress":[{"ports":[{"port":443,"protocol":"TCP"}]}],"name":"allow-https-egress"}]},"plugins":{"bitwardenSecretManagerProvider":{"mode":"Disabled"}}}` | fromJson)) hub}}
+  ##### The operator makes networkPolicies name and componentName immutable: an entry cannot be #####
+  ##### removed in place. Only when an entry was removed, replace the object (recreateOption), which #####
+  ##### restarts ESO on this cluster for about a minute. Any other rejected update still fails. #####
+  ##### base64 so config text reaches the spoke as data, never as template code #####
+  {{- $wantSpec := ("{{hub $escSpec | toJson | base64enc hub}}" | base64dec | fromJson) }}
+  {{- $wantNp := dict }}
+  {{- range $np := (dig "controllerConfig" "networkPolicies" (list) $wantSpec) }}
+    {{- $_ := set $wantNp (printf "%s/%s" (index $np "componentName" | default "") (index $np "name" | default "")) true }}
+  {{- end }}
+  ##### Before the operator registers the CRD there is no live object to compare. #####
+  {{- $liveEsc := dict }}
+  {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "externalsecretsconfigs.operator.openshift.io") }}
+    {{- $liveEsc = (lookup "operator.openshift.io/v1alpha1" "ExternalSecretsConfig" "" "cluster") | default dict }}
+  {{- end }}
+  {{- $removedNp := list }}
+  {{- range $np := (dig "spec" "controllerConfig" "networkPolicies" (list) $liveEsc) }}
+    {{- $npKey := (printf "%s/%s" (index $np "componentName" | default "") (index $np "name" | default "")) }}
+    {{- if not (hasKey $wantNp $npKey) }}
+      {{- $removedNp = append $removedNp $npKey }}
+    {{- end }}
+  {{- end }}
+  ##### The operator never deletes the NetworkPolicy (eso-user-<name>) behind a removed entry, so the #####
+  ##### old egress rule would stay open. Delete one once neither config nor the live object lists it. #####
+  {{- $keepNp := dict }}
+  {{- range $np := (dig "controllerConfig" "networkPolicies" (list) $wantSpec) }}
+    {{- $_ := set $keepNp (printf "eso-user-%s" (index $np "name" | default "")) true }}
+  {{- end }}
+  {{- range $np := (dig "spec" "controllerConfig" "networkPolicies" (list) $liveEsc) }}
+    {{- $_ := set $keepNp (printf "eso-user-%s" (index $np "name" | default "")) true }}
+  {{- end }}
+  {{- if $liveEsc }}
+    {{- range $netpol := (lookup "networking.k8s.io/v1" "NetworkPolicy" "" "" "app.kubernetes.io/managed-by=external-secrets-operator").items }}
+      {{- if and (hasPrefix "eso-user-" $netpol.metadata.name) (not (hasKey $keepNp $netpol.metadata.name)) }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: {{ $netpol.metadata.name }}
+        namespace: {{ $netpol.metadata.namespace }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
   ##### mustonlyhave: a list entry removed from config (networkPolicies) is removed from the live object #####
   - complianceType: mustonlyhave
+    {{- if $removedNp }}
+    recreateOption: IfRequired
+    {{- end }}
     objectDefinition:
       apiVersion: operator.openshift.io/v1alpha1
       kind: ExternalSecretsConfig
@@ -10,4 +57,4 @@ object-templates-raw: |
         name: cluster
         labels:
           app: external-secrets-operator
-      spec: {{hub (merge $escOverlay (`{"appConfig":{"logLevel":1,"webhookConfig":{"certificateCheckInterval":"5m0s"}},"controllerConfig":{"networkPolicies":[{"componentName":"ExternalSecretsCoreController","egress":[{"ports":[{"port":443,"protocol":"TCP"}]}],"name":"allow-https-egress"}]},"plugins":{"bitwardenSecretManagerProvider":{"mode":"Disabled"}}}` | fromJson)) | toJson hub}}
+      spec: {{ $wantSpec | toJson }}

@@ -183,7 +183,7 @@ values files (per-cluster files may override). Everything here is evaluated **pe
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `secretReaderNamespaces` | list(string) | `[]` | Namespaces the `secret-reader` ServiceAccount is granted Secret read on (`policy-eso-secret-reader`). `defaultSecretsNamespace` is appended automatically. |
+| `secretReaderNamespaces` | list(string) | `[]` | Namespaces the `secret-reader` ServiceAccount is granted Secret read on (`policy-eso-secret-reader`). `defaultSecretsNamespace` is appended automatically. The policy creates each namespace that does not exist yet. |
 
 ### `config.eso`
 

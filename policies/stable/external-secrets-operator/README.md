@@ -10,9 +10,68 @@ each bootstrap trust mode, from empty deployment to consumed secrets.
 ✅ **Operator Installation**: Ready to deploy  
 🔧 **Configuration**: Requires operator-specific setup (see below)
 
+## Choose how secrets reach a cluster
+
+[![Secret delivery options for External Secrets Operator, by security](../../../docs/diagrams/autoshift-eso-secret-delivery.drawio.svg)](../../../docs/diagrams/autoshift-eso-secret-delivery.drawio.svg)
+
+Every copy of a secret is something to protect. Choose the most secure method a cluster can use,
+in this order:
+
+1. **Most secure: each cluster pulls from the store with its own identity.** Declare the store in
+   `config.eso.secretStores` on every cluster. Have it authenticate with that cluster's own
+   identity: cloud workload identity, or Vault JWT, Kubernetes or certificate authentication. No
+   hub holds a copy, so a compromised hub does not expose the fleet.
+2. **Secure: Red Hat Advanced Cluster Management copies the secret inside the cluster's policy**
+   with `fromSecret` or `copySecretData`. Use it for the first credential a cluster needs to reach the store, and for
+   small values meant for specific clusters. It adds no trust on the hub and reaches only the
+   clusters the policy is placed on.
+3. **Least secure, last resort: the hub relay** (`config.eso.hubBootstrap`). Use it only when you
+   need what the other methods cannot do. That means secrets that cross several hub tiers, an
+   external store that only the top hub can reach, a refresh interval, or push secrets back to
+   the parent.
+
+| Security property | Cluster pulls from the store | Policy copy | Hub relay |
+|---|---|---|---|
+| Copies of the secret on hubs | None | Encrypted, in each placed cluster's namespace | Plain Secrets in each hub's `eso-shared` |
+| Trust added to the hub API server | None | None | `APIServer.spec.clientCA` trusts the bootstrap CA |
+| Damage if a signing key leaks | Limited to what the store grants that identity | Not applicable | The CA key can sign in to the hub as any user, including a cluster administrator |
+| Revoking one cluster's access | In the store, immediately | Remove the placement or detach the cluster | Not possible per certificate: remove its RBAC, or rotate the CA |
+| Who can read a delivered secret | The identity the store authorizes | Only clusters the policy is placed on | Every child of the hub, for anything in `eso-shared` |
+| Credential lifetime | Short-lived where the store supports it | Until the hub Secret changes | Client certificate lifetime |
+
+The hub relay is opt-in: nothing in it runs until `config.eso.hubBootstrap` is set. In
+`selfSigned` mode it delivers each spoke's client key with `copySecretData`, so it depends on the
+policy copy and adds its own exposure on top. If you run it:
+
+- Keep the bootstrap CA key on the hub, and limit who can read Secrets in the `cert-manager`
+  namespace there.
+- Keep client certificate lifetimes short, so a leaked certificate expires quickly.
+- Treat `eso-shared` as readable by every child, because it is (see the warning).
+- Prefer `externalCA` mode where you can, so each spoke mints its own key and the key never
+  leaves the spoke.
+
+> [!WARNING]
+> Every child of a hub can read every Secret in that hub's `eso-shared` namespace. The
+> `hub-bootstrap-reader` Role there grants `get`, `list` and `watch` on all Secrets to every
+> child's client certificate. Put only fleet-wide, low-value secrets in `eso-shared`. Deliver a
+> secret meant for one cluster through a namespace of its own with
+> `hubBootstrap.additionalReadStores`, or directly from the store.
+
+### The hub relay across tiers
+
+[![Hub relay across tiers for External Secrets Operator](../../../docs/diagrams/autoshift-eso-hub-relay.drawio.svg)](../../../docs/diagrams/autoshift-eso-hub-relay.drawio.svg)
+
+On the hub of hubs, `policy-eso-hub-secrets` pulls store credentials from an external store into
+`eso-shared`. Each child reads that namespace through its `hub-bootstrap` store, over the parent
+hub API. A hub that serves children of its own lists a secret in `config.eso.secrets` to hold its
+own copy in its `eso-shared`. Push secrets travel the other way, into the parent's
+`eso-writeback` namespace.
+
 ## Architecture: cross-cluster cert auth flow
 
 *Mechanism deep-dives: [the bootstrap store](mechanics.md#2-the-bootstrap-store-clustercluster-secret-transport) and [mTLS trust modes](mechanics.md#3-mtls-trust-modes) in mechanics.md.*
+
+[![Hub bootstrap trust for External Secrets Operator](../../../docs/diagrams/autoshift-eso-bootstrap-trust.drawio.svg)](../../../docs/diagrams/autoshift-eso-bootstrap-trust.drawio.svg)
 
 For the cluster→cluster bootstrap, an ESO `kubernetes`-provider store on a **spoke** reads
 Secrets straight from the **hub** apiserver over **mutual TLS**. Two independent trust chains
@@ -20,8 +79,8 @@ are minted on the hub and meet at the spoke's store:
 
 - **Client identity (blue)** — the spoke *proves who it is* to the hub. A self-signed
   bootstrap CA signs one client cert **per managed cluster** owned by this deployment (CN
-  `<certCNPrefix>.<managedClusterName>.<baseDomain>`, RBAC'd to read Secrets in the deployment's
-  policy namespace only); the CA is wired **additively** into the hub `APIServer.spec.clientCA`
+  `<certCNPrefix>.<managedClusterName>.<baseDomain>`, RBAC'd to read Secrets in the hub's
+  `sharedNamespace`, `eso-shared` by default); the CA is wired **additively** into the hub `APIServer.spec.clientCA`
   so the hub accepts those certs. This is the default `selfSigned` mode; the two external-CA
   modes share the same per-cluster identity contract — see [Trust modes](#trust-modes-configesohubbootstrapmode).
 - **Server trust (green)** — the spoke *trusts the cert the hub presents*. The hub's existing
@@ -48,7 +107,7 @@ flowchart TB
       A1["ClusterIssuer hub-bootstrap-selfsigned<br/>selfSigned"]:::client
       A2["Certificate hub-bootstrap-ca (isCA)<br/>Secret hub-bootstrap-ca @ cert-manager<br/><b>the bootstrap CA — long-lived root</b>"]:::client
       A3["Issuer hub-bootstrap-ca-issuer @ cert-manager<br/>ca: hub-bootstrap-ca"]:::client
-      A4["PER managed cluster owned by this deployment<br/>(ManagedCluster label autoshift.io/owning-namespace == policy ns):<br/>Certificate hub-bootstrap-client-&lt;cluster&gt; @ cert-manager · CN = certCNPrefix.cluster.baseDomain<br/>+ shared Role hub-bootstrap-reader + per-cluster RoleBinding<br/>CN gets read on Secrets in the policy ns only"]:::client
+      A4["PER managed cluster owned by this deployment<br/>(ManagedCluster label autoshift.io/owning-namespace == policy ns):<br/>Certificate hub-bootstrap-client-&lt;cluster&gt; @ cert-manager · CN = certCNPrefix.cluster.baseDomain<br/>+ Role hub-bootstrap-reader in sharedNamespace (read for every child)<br/>+ per-cluster Role scoped to the Secret names the cluster declares"]:::client
       A1 -->|signs| A2 -->|backs| A3 -->|issues per-cluster client cert| A4
     end
 
@@ -85,7 +144,7 @@ flowchart TB
     direction TB
     GS["⛔ PRECURSOR GATE · policy-eso-boot-readiness-spoke Compliant<br/>holds policy-eso-boot-store Pending via spec.dependencies"]:::gate
     GS ==>|gates · spec.dependencies| ST
-    ST["ClusterSecretStore (hub-bootstrap)<br/>provider.kubernetes.server.url = hubServer<br/>caProvider → hub-bootstrap-hub-ca / ca.crt  (SERVER trust)<br/>auth.cert → hub-bootstrap-client tls.crt/tls.key  (CLIENT id)<br/>remoteNamespace = policy ns"]:::store
+    ST["ClusterSecretStore (hub-bootstrap)<br/>provider.kubernetes.server.url = hubServer<br/>caProvider → hub-bootstrap-hub-ca / ca.crt  (SERVER trust)<br/>auth.cert → hub-bootstrap-client tls.crt/tls.key  (CLIENT id)<br/>remoteNamespace = sharedNamespace (eso-shared)"]:::store
     ES["ExternalSecrets → read Secrets from hub through the store"]:::store
     ST --> ES
   end
@@ -239,6 +298,20 @@ deliberate, honest limitation: emulating the API server's `listType=map` semanti
 templates would be behavior that is hard to see and debug from the config alone. When you
 override `networkPolicies`, restate every entry you still want — including the chart default's
 `allow-https-egress` :443 rule.
+
+Two operator rules apply to `networkPolicies`:
+
+- **An empty list keeps the default.** `networkPolicies: []` is an empty value to sprig `merge`, so
+  the chart default's `allow-https-egress` rule fills it back in. To drop that rule, set a non-empty
+  list that leaves it out.
+- **Removing an entry replaces the object.** The `ExternalSecretsConfig` CRD makes each entry's
+  `name` and `componentName` immutable, so the API server rejects an update that drops an entry.
+  When an entry on the live object is missing from config, `policy-eso-install` deletes and
+  recreates `ExternalSecretsConfig` with the new list. The operator then redeploys ESO on that
+  cluster, so for about a minute nothing syncs and creating an ExternalSecret fails. Secrets that
+  are already synced stay in place. The operator does not delete the NetworkPolicy it created for
+  the removed entry, `eso-user-<name>`, so the policy deletes it. Any other rejected update does
+  not replace the object: it fails and names the reason.
 
 Defaults always apply *unless* something above them overrides. One caveat: a **zero value**
 (`0`, `false`, `""`) at one level cannot override a nonzero value from a lower-precedence
@@ -2108,8 +2181,10 @@ that would fight the new mode. The hub keeps its self-signed CA, so removal stay
 - **Leaving `selfSigned`** (hub side, `policy-eso-boot-clientca-self`): nothing is deleted. The
   `ClusterIssuer` `hub-bootstrap-selfsigned`, the `Issuer` `hub-bootstrap-ca-issuer`, the CA
   `Certificate` and its CA `Secret`, and every per-cluster client `Certificate` stay in place, so a
-  switch back to `selfSigned` reuses the same CA and every spoke keeps its client certificate. The
-  new mode's wiring policy overwrites the clientCA ConfigMap in place. Do not use
+  switch back to `selfSigned` reuses the same CA and every spoke keeps its client certificate. When
+  `spec.clientCA` points at the AutoShift ConfigMap, the new mode's wiring policy overwrites that
+  ConfigMap in place. When it points at a ConfigMap that AutoShift does not own, AutoShift never
+  edits that bundle, so the old CA stays trusted there until you remove it. Do not use
   `teardown: true` for this: teardown removes the whole bootstrap, including the new mode's
   stores and credentials. To remove the unused self-signed estate, delete it by hand once the new
   mode is healthy and no deployment on the hub still runs `selfSigned` (the CA is shared by the
@@ -2123,6 +2198,10 @@ that would fight the new mode. The hub keeps its self-signed CA, so removal stay
   oc delete issuer hub-bootstrap-ca-issuer -n cert-manager
   oc delete clusterissuer hub-bootstrap-selfsigned
   ```
+
+  If `spec.clientCA` points at a ConfigMap that AutoShift does not own, also remove the old
+  self-signed CA certificate from that bundle, and keep every other CA in it. Until then, an
+  unexpired client certificate signed by the old CA can still authenticate to the hub.
 - **A departed cluster** (owning-namespace label removed / cluster deleted) has its client
   `Certificate` + `Secret` swept in `selfSigned` even without a mode switch (its RoleBinding
   subject was already dropped by `mustonlyhave`; this removes the renewing cert too).
