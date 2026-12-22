@@ -47,10 +47,14 @@ policies:
       - name: policy-nhc-operator-install
   - name: policy-nhc-remediation-template-check
     remediationAction: inform
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
     manifests:
       - path: test/nhc-remediation-template-check.yaml
   - name: policy-nhc-status-available
     remediationAction: inform
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
     manifests:
       - path: test/nhc-status-available.yaml
   - name: policy-nhc-template
