@@ -4,7 +4,7 @@
 
 Installs the Red Hat Quay operator, deploys a `QuayRegistry`, and optionally provisions its
 databases through CloudNativePG. Label and `config.quay` reference lives in
-[docs/values-reference.md](../../../docs/values-reference.md).
+[`docs/values-reference.md`](../../../docs/values-reference.md).
 
 Enable it with `quay: 'true'` in a clusterset or cluster values file. Everything else is optional
 and the shipped defaults reproduce a single all-managed registry.
@@ -16,10 +16,10 @@ secret, plus the operators Quay depends on.
 
 | You need | When | How |
 |---|---|---|
-| Object storage | Always | `odf: 'true'` with `odf-multi-cloud-gateway: 'standalone'` for the object gateway only, `odf: 'true'` alone for full ODF, or bring your own S3-compatible bucket and set `components.objectstorage: false` |
+| Object storage | Always | `odf: 'true'` with `odf-multi-cloud-gateway: 'standalone'` for the object gateway only, `odf: 'true'` alone for full Red Hat OpenShift Data Foundation, or bring your own S3-compatible bucket and set `components.objectstorage: false` |
 | CloudNativePG | `quay-db-mode: managed` | `cloudnative-pg: 'true'` |
 | cert-manager and an issuer | Only if you set `config.quay.tls` | `cert-manager: 'true'`. The policy emits the `Certificate` only when the named issuer already exists. `policy-quay-tls-issuer` reports if it does not |
-| ODF | `quay-db-backups: 'true'` | Backups go to a NooBaa bucket through an ObjectBucketClaim |
+| Red Hat OpenShift Data Foundation | `quay-db-backups: 'true'` | Backups go to a NooBaa bucket through an ObjectBucketClaim |
 | Cluster Observability Operator | `quay-dashboard: 'true'` | `coo: 'true'`, which serves the Perses dashboard |
 
 ## Getting started
@@ -70,7 +70,7 @@ create `ocs-storagecluster`, which is what the readiness gate Quay depends on ch
 
 To use your own bucket instead, set `components.objectstorage: false` and supply
 `DISTRIBUTED_STORAGE_CONFIG` in the Secret in step 3. Managed and unmanaged components are explained
-in [Introduction to the Red Hat Quay Operator](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/deploying_the_red_hat_quay_operator_on_openshift_container_platform/operator-concepts).
+in [Plan a Red Hat Quay deployment on Red Hat OpenShift](https://docs.redhat.com/en/documentation/red_hat_quay/latest/plan-plan_a_red_hat_quay_on_openshift_container_platform).
 
 ### 3. Create the configuration Secret
 
@@ -119,7 +119,7 @@ config:
 ```
 
 The file is a `config.yaml` fragment, not a whole configuration. Field names and accepted values are
-in [Required configuration fields](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/config-fields-required-intro).
+in [Required configuration fields](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-look_up_required_red_hat_quay_configuration_fields).
 
 ### 4. Enable Quay
 
@@ -190,7 +190,7 @@ config:
 
 AutoShift then annotates the `quay-enterprise` namespace with an `openshift.io/node-selector` for
 `node-role.kubernetes.io/infra` and default tolerations for the infra taints, the method described in
-[Deploying Red Hat Quay on infrastructure nodes](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/deploying_the_red_hat_quay_operator_on_openshift_container_platform/operator-deploy-infrastructure).
+[Deploying Red Hat Quay on infrastructure nodes](https://docs.redhat.com/en/documentation/red_hat_quay/latest/install-install_red_hat_quay_on_openshift_container_platform).
 Every pod in the namespace follows it, including the CloudNativePG databases in `managed` mode.
 
 - The annotations are written only while `infra-nodes` is set to a count other than `'0'` and at least
@@ -271,18 +271,18 @@ config:
 | Setting | Why | Red Hat documentation |
 |---|---|---|
 | `zoneSpread` | Keeps one zone outage from taking every replica of a component | [High availability](#high-availability) |
-| Clair `resources` | Clair uses about 3 GiB at steady state and more during a vulnerability database update, more than the 2 GiB request the Quay Operator sets. The autoscaler scales on 90% of the request, so the default keeps adding Clair pods. On a busy cluster the extra pods stay Pending, and the registry reports unavailable. A `resources` override replaces requests and limits together, so state both | [Horizontal Pod Autoscaling](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/deploying_the_red_hat_quay_operator_on_openshift_container_platform/advanced-configuration) |
-| `DEFAULT_TAG_EXPIRATION`, `TAG_EXPIRATION_OPTIONS` | Garbage collection is on by default and needs no setting. These control how long deleted tags stay restorable, which is also how long Red Hat Quay keeps their storage | [Garbage collection](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/garbage-collection) |
-| `FEATURE_QUOTA_MANAGEMENT`, `DEFAULT_SYSTEM_REJECT_QUOTA_BYTES`, `FEATURE_QUOTA_NOTIFICATIONS` | Limits registry growth. The system-wide default rejects pushes, so set it to more than your largest organization needs | [Quota management and enforcement](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/red-hat-quay-quota-management-and-enforcement) |
-| `FEATURE_AUTO_PRUNE`, `DEFAULT_NAMESPACE_AUTOPRUNE_POLICY` | Deletes old tags in every organization, including new ones. The registry-wide worker runs every 24 hours. Pruned tags enter the time machine first | [Auto-pruning](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/red-hat-quay-namespace-auto-pruning-overview), [registry-wide policy](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/creating-registry-wide-auto-pruning-policy) |
-| `FEATURE_ACTION_LOG_ROTATION` and `ACTION_LOG_*` | Keeps the audit log from growing the database without limit. For a registry with many logged operations, Red Hat recommends Elasticsearch or Splunk through `LOGS_MODEL`, whose credentials go in the Secret | [Action log storage fields](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/config-fields-actionlog) |
-| `QUOTA_TOTAL_DELAY_SECONDS` | Red Hat says it must be longer than a rolling deployment takes | [Quota management and enforcement](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/red-hat-quay-quota-management-and-enforcement) |
-| `SESSION_COOKIE_SECURE`, `PREFERRED_URL_SCHEME` | Red Hat recommends `SESSION_COOKIE_SECURE: true` for every installation that uses TLS, and `https` in most cases | [Component and feature configuration fields](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/config-fields-optional-intro) |
-| `APP_SPECIFIC_TOKEN_EXPIRATION` | Without it, tokens that users create for the command line never expire | [Component and feature configuration fields](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/config-fields-optional-intro) |
+| Clair `resources` | Clair uses about 3 GiB at steady state and more during a vulnerability database update, more than the 2 GiB request the Quay Operator sets. The autoscaler scales on 90% of the request, so the default keeps adding Clair pods. On a busy cluster the extra pods stay Pending, and the registry reports unavailable. A `resources` override replaces requests and limits together, so state both | [Horizontal Pod Autoscaling](https://docs.redhat.com/en/documentation/red_hat_quay/latest/optimize-tune_operator_component_resources_and_autoscaling) |
+| `DEFAULT_TAG_EXPIRATION`, `TAG_EXPIRATION_OPTIONS` | Garbage collection is on by default and needs no setting. These control how long deleted tags stay restorable, which is also how long Red Hat Quay keeps their storage | [Garbage collection](https://docs.redhat.com/en/documentation/red_hat_quay/latest/administer-reclaim_storage_with_garbage_collection) |
+| `FEATURE_QUOTA_MANAGEMENT`, `DEFAULT_SYSTEM_REJECT_QUOTA_BYTES`, `FEATURE_QUOTA_NOTIFICATIONS` | Limits registry growth. The system-wide default rejects pushes, so set it to more than your largest organization needs | [Quota management and enforcement](https://docs.redhat.com/en/documentation/red_hat_quay/latest/administer-configure_organization_storage_quotas) |
+| `FEATURE_AUTO_PRUNE`, `DEFAULT_NAMESPACE_AUTOPRUNE_POLICY` | Deletes old tags in every organization, including new ones. The registry-wide worker runs every 24 hours. Pruned tags enter the time machine first | [Auto-pruning](https://docs.redhat.com/en/documentation/red_hat_quay/latest/administer-enable_automatic_tag_pruning), [registry-wide policy](https://docs.redhat.com/en/documentation/red_hat_quay/latest/administer-create_automatic_tag_pruning_policies) |
+| `FEATURE_ACTION_LOG_ROTATION` and `ACTION_LOG_*` | Keeps the audit log from growing the database without limit. For a registry with many logged operations, Red Hat recommends Elasticsearch or Splunk through `LOGS_MODEL`, whose credentials go in the Secret | [Action log storage fields](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-config_fields_actionlog) |
+| `QUOTA_TOTAL_DELAY_SECONDS` | Red Hat says it must be longer than a rolling deployment takes | [Quota management and enforcement](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-quota_proxy_configuration_overview) |
+| `SESSION_COOKIE_SECURE`, `PREFERRED_URL_SCHEME` | Red Hat recommends `SESSION_COOKIE_SECURE: true` for every installation that uses TLS, and `https` in most cases | [SSL/TLS configuration reference](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-look_up_ssl_tls_configuration_field_reference) |
+| `APP_SPECIFIC_TOKEN_EXPIRATION` | Without it, tokens that users create for the command line never expire | [App tokens configuration fields](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-config_fields_app_tokens) |
 
 Auto-pruning and a reject quota both delete or refuse content. Turn them on deliberately, and tell
 the teams that push to the registry first. The full list of keys is in
-[Component and feature configuration fields](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/config-fields-optional-intro).
+[Core configuration overview](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-core_configuration_overview).
 
 ### Clair settings
 
@@ -331,13 +331,13 @@ Other settings you might change:
 | `matcher.update_retention` | `2` | Vulnerability database versions kept. 2 is the minimum that still lets updates be compared for notifications. Raise it only if the Clair database has room |
 | `updaters.sets` | the default set | For RHEL content use `rhel-vex`, `clair.cvss` and `osv`. The 3.18 documentation still lists `rhel` and `rhcc`, which Clair in 3.18 no longer has: VEX replaced both, and unknown set names are ignored without an error. Setting a list runs only those updaters, which also gives the large `rhel-vex` load room to finish |
 | `updaters.config.rhel-vex.compressed_file_timeout` | Clair's built-in limit | Time allowed to download and read Red Hat's compressed VEX archive. The first load is large, and when it runs out of time Clair logs `rhel-vex: context deadline exceeded`, stores nothing, and reports no vulnerabilities for Red Hat images. `30m` leaves room. Not in the Red Hat documentation |
-| `indexer.layer_scan_concurrency` | `5` | Layers scanned in parallel per index request |
+| `indexer.layer_scan_concurrency` | `5`, or `6` in `managed` mode, where AutoShift sets it | Layers scanned in parallel per index request |
 
 Large images can fill Clair's 20 GiB scratch volume and fail the Clair pods. Raise it with
 `overrides.clair.volumeSize`, as in the `_example.yaml` clusterset file.
 
 Then export the vulnerability data from a connected Clair instance and import it, as described in
-[Clair in disconnected environments](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/vulnerability_reporting_with_clair_on_red_hat_quay/clair-disconnected-environments).
+[Clair in disconnected environments](https://docs.redhat.com/en/documentation/red_hat_quay/latest/configure-clair_disconnected).
 Repeat the import regularly, or vulnerability reports go stale.
 
 The first import into an empty Clair database can be very slow (tens of records per second), because
@@ -424,12 +424,12 @@ they win over the Secret: a `DB_URI` or Clair `connstring` left over from an ext
 keep either component on the old database. The rest of the Secret's `clair-config.yaml` still
 applies, as described in [Clair settings](#clair-settings).
 
-AutoShift adds keys to the config bundle but never removes them. After you delete an
-`extra_ca_cert_*` key from the Secret, also remove it from `quay-registry-config-bundle`.
+The config bundle holds only the keys AutoShift writes, so an `extra_ca_cert_*` key deleted from
+the Secret leaves `quay-registry-config-bundle` on the next evaluation.
 
 To verify the Red Hat Quay database certificate as well, rather than only encrypting the
-connection, see [Certificate-based authentication between Red Hat Quay and SQL](https://docs.redhat.com/en/documentation/red_hat_quay/3/html/securing_red_hat_quay/cert-based-auth-quay-sql).
-The Clair connection strings follow [Unmanaged Clair configuration](https://docs.redhat.com/en/documentation/red_hat_quay/3/html/vulnerability_reporting_with_clair_on_red_hat_quay/unmanaged-clair-configuration).
+connection, see [Certificate-based authentication between Red Hat Quay and SQL](https://docs.redhat.com/en/documentation/red_hat_quay/latest/secure-secure_database_connections_with_tls).
+The Clair connection strings follow [Unmanaged Clair configuration](https://docs.redhat.com/en/documentation/red_hat_quay/latest/configure-clair_unmanaged).
 
 To skip vulnerability scanning instead, set `components.clair: false` and leave
 `clair-config.yaml` out.
@@ -464,7 +464,7 @@ Red Hat Quay does not report how much space a run frees, and quota usage drops o
 collection removes a manifest, so quota totals lag deletions. Watch the `quay_gc_iterations_total`
 and `quay_gc_storage_blobs_deleted_total` metrics, and the
 [alerts](#alerts), to see that it is working. Garbage collection takes its lock in Redis, so it
-pauses while Redis is down. See [Red Hat Quay garbage collection](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/garbage-collection).
+pauses while Redis is down. See [Red Hat Quay garbage collection](https://docs.redhat.com/en/documentation/red_hat_quay/latest/administer-reclaim_storage_with_garbage_collection).
 
 To reclaim space on purpose, shorten the window, delete or auto-prune tags, and let garbage
 collection run. Auto-pruning, quotas and log rotation are in [Production settings](#production-settings).
@@ -492,7 +492,7 @@ Day 2 failures that otherwise go unnoticed:
 | Alert | Fires when | Threshold key | Default |
 |---|---|---|---|
 | `QuayGarbageCollectionStalled` | A namespace or repository garbage collection queue has held items for the threshold | `garbageCollectionStalledFor` | `6h` |
-| `QuayMirrorNotSynced` | Repositories configured for repository or organization mirroring have stayed unsynced for the threshold | `mirrorUnsyncedFor` | `2h` |
+| `QuayMirrorNotSynced` | Repositories configured for repository or organization mirroring have stayed out of sync for the threshold | `mirrorUnsyncedFor` | `2h` |
 | `QuaySecurityScanStalled` | Images were pushed within the threshold and none were scanned. An idle registry does not fire it. Set more than `15m`, the time the alert waits before firing, because at `15m` a single push leaves the window as the wait ends | `scanStalledFor` | `1h` |
 
 Each threshold is a Prometheus duration under `config.quay.alerts`, and `severity` sets the label on
@@ -543,7 +543,7 @@ Setting the label back to `'false'` stops managing the dashboard but leaves it i
   `SSL_PROTOCOLS` and `SSL_CIPHERS` are set. Set both before upgrading if clients need the earlier
   protocols.
 
-See [Upgrade Red Hat Quay](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/upgrade_red_hat_quay/operator-upgrade).
+See [Upgrade Red Hat Quay](https://docs.redhat.com/en/documentation/red_hat_quay/latest/upgrade-upgrade_red_hat_quay_on_openshift_container_platform).
 
 ### Backup and restore
 
@@ -570,7 +570,7 @@ oc get secret registry-quay-registry-managed-secret-keys -n quay-enterprise -o y
 Red Hat's procedure scales the `quay`, `clair` and `mirror` components to 0, with the autoscaler
 unmanaged, before it dumps the database and copies the bucket, even when both are external services.
 That gives a consistent copy. Read-only mode avoids the downtime but needs a manual key-pair
-procedure. Both are in [Backing up and restoring Red Hat Quay on OpenShift](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/red_hat_quay_operator_features/backing-up-and-restoring-intro).
+procedure. Both are in [Protect an Operator-managed registry from data loss](https://docs.redhat.com/en/documentation/red_hat_quay/latest/administer-back_up_red_hat_quay_on_openshift).
 
 To restore onto a new cluster, apply the keys Secret to `quay-enterprise` before the registry first
 deploys, restore the database and bucket, then let `policy-quay-deploy` create the `QuayRegistry`.
@@ -653,21 +653,21 @@ Store the returned `access_token` somewhere safe. The endpoint works once: it re
 any user exists, so leaving `userInitialize` on afterward has no effect. Red Hat's suggested
 configuration for automation also keeps `BROWSER_API_CALLS_XHR_ONLY` false, because `true` blocks API
 calls. See
-[Automation configuration options](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/config-preconfigure-automation-intro).
+[Automation configuration options](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-look_up_automation_and_user_access_configuration_fields).
 
 The endpoint cannot issue another token. For a new API token, sign in as `quayadmin`, select an
 organization, and open **OAuth Applications**. Create an application, open it, and under **API Access
 Tokens** click **Generate New Token**. Give the token a name, an expiration, and only the scopes it
 needs; the superuser API needs the superuser access scope. Copy the secret then: Red Hat Quay does
 not show it again. See
-[Creating an OAuth 2 access token](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/red_hat_quay_api_guide/oauth2-access-tokens).
+[Creating an OAuth 2 access token](https://docs.redhat.com/en/documentation/red_hat_quay/latest/develop-manage_oauth_access_tokens_for_the_red_hat_quay_api).
 
 To get a token without the console, set `config.quay.bootstrap.programmatic: true`, a Technology
 Preview feature in Red Hat Quay 3.18. On each start, Red Hat Quay writes an OAuth token for the first
 user in `superUsers` to the Secret `registry-bootstrap-token`, under the key `token.json`. The token
 expires after one hour by default. The user must already exist, so this does not replace the
 first-user step. See
-[Programmatic OAuth token provisioning](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/programmatic-oauth-token-provisioning).
+[Programmatic OAuth token provisioning](https://docs.redhat.com/en/documentation/red_hat_quay/latest/administer-manage_bootstrap_token_lifecycle).
 
 The `access_token` expires about 150 minutes after it is issued, as recorded in the Red Hat request
 for enhancement [RFE-6177](https://issues.redhat.com/browse/RFE-6177). Use it for the setup that follows right
@@ -864,16 +864,16 @@ account, before upgrading a registry whose only administrator was created by the
 > [!IMPORTANT]
 > Switching `quay-db-mode` from `bundled` to `managed` provisions empty databases. It is a
 > migration, not a live cutover: Red Hat Quay will not start against an empty schema that holds no
-> registry data. Move the data with PostgreSQL tooling, or make the switch on a new registry.
+> registry data. Move the data with PostgreSQL tools, or change the mode on a new registry.
 
 
 ## Red Hat documentation
 
-- [Deploying the Red Hat Quay Operator on OpenShift Container Platform](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/deploying_the_red_hat_quay_operator_on_openshift_container_platform/index)
-- [Introduction to the Red Hat Quay Operator](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/deploying_the_red_hat_quay_operator_on_openshift_container_platform/operator-concepts), for managed compared with unmanaged components and the config bundle Secret
-- [Configure Red Hat Quay](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/index)
-- [Required configuration fields](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/config-fields-required-intro), including object storage and database fields
-- [Automation configuration options](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/configure_red_hat_quay/config-preconfigure-automation-intro), for `SUPER_USERS`, `FEATURE_USER_INITIALIZE` and `BROWSER_API_CALLS_XHR_ONLY`
-- [Configuring OIDC for Red Hat Quay](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/configuring-oidc-authentication)
-- [Manage Red Hat Quay](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/manage_red_hat_quay/index), for garbage collection, quotas, auto-pruning and other Day 2 tasks
-- [Vulnerability reporting with Clair on Red Hat Quay](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/vulnerability_reporting_with_clair_on_red_hat_quay/index)
+- [Install Red Hat Quay on Red Hat OpenShift](https://docs.redhat.com/en/documentation/red_hat_quay/latest/install-install_red_hat_quay_on_openshift_container_platform)
+- [Plan a Red Hat Quay deployment on Red Hat OpenShift](https://docs.redhat.com/en/documentation/red_hat_quay/latest/plan-plan_a_red_hat_quay_on_openshift_container_platform), for managed compared with unmanaged components and the config bundle Secret
+- [About Red Hat Quay configuration](https://docs.redhat.com/en/documentation/red_hat_quay/latest/configure-understand_red_hat_quay_configuration_overview)
+- [Required configuration fields](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-look_up_required_red_hat_quay_configuration_fields), including object storage and database fields
+- [Automation configuration options](https://docs.redhat.com/en/documentation/red_hat_quay/latest/reference-look_up_automation_and_user_access_configuration_fields), for `SUPER_USERS`, `FEATURE_USER_INITIALIZE` and `BROWSER_API_CALLS_XHR_ONLY`
+- [Authenticate users with OIDC and single sign-on](https://docs.redhat.com/en/documentation/red_hat_quay/latest/secure-authenticate_users_with_oidc_and_single_sign_on)
+- [Red Hat Quay documentation](https://docs.redhat.com/en/documentation/red_hat_quay/latest), for garbage collection, quotas, auto-pruning and other Day 2 tasks
+- [Understand Clair vulnerability scanning](https://docs.redhat.com/en/documentation/red_hat_quay/latest/discover-understand_clair_vulnerability_scanning)

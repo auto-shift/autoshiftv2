@@ -48,12 +48,12 @@ Adding a consumer takes two things:
 1. A dependency on `policy-oadp-storage-test`.
 2. A predicate in `placement-oadp.yaml` matching the consumer's own gate label.
 
-The second is not optional. An Advanced Cluster Management dependency resolves against the *same*
+The second is not optional. A policy dependency in Red Hat Advanced Cluster Management for Kubernetes resolves against the *same*
 cluster's copy of the named policy, so a consumer placed on a cluster where this policy is absent
 stays `Pending` forever rather than reporting anything useful.
 
-Predicates are ORed, which is what makes this work: enabling `autoshift.io/vm-backup` places this
-policy too, so a cluster that wants only virtual machine backup does not have to set a second label.
+Predicates are ORed, which is what makes this work: enabling `autoshift.io/vm-backup` on a cluster
+that also has `autoshift.io/virt` places this policy too, so a cluster that wants only virtual machine backup does not have to set a second label.
 
 ## This is not for hubs
 
@@ -112,7 +112,7 @@ aws_secret_access_key=<secret>
 
 `storage.sourceSecretRef` names a Secret on the hub holding a plain key pair, and the policy builds
 the Velero credentials file from it on every selected cluster. This is usually easier to operate than
-writing the INI file by hand, and the same Secret may carry `bucketnames` and `endpoint` so the bucket
+writing the INI file by hand, and the same Secret can carry `bucketnames` and `endpoint` so the bucket
 and the S3 URL come from one place:
 
 ```bash
@@ -241,6 +241,6 @@ oc get dataprotectionapplication oadp -n openshift-adp \
   -o jsonpath='{.status.conditions}'
 ```
 
-That is where the real error appears when the storage location will not come up. Usual causes: the
+That is where the real error shows when the storage location will not come up. Usual causes: the
 bucket does not exist, the endpoint is unreachable from this cluster, a private endpoint's trust
 bundle is missing so `storage.caRef` is needed, or the credentials do not authorise that bucket.

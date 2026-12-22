@@ -109,8 +109,8 @@ because the name is rendered into a hub template.
 A `clusters` entry without `config.clusterSet` cannot be merged with a clusterset at render time,
 because its clusterset is only known at runtime. For it, required fields are not checked, and any
 empty value the cluster sets is refused, including empty `groups`, `users`, `serviceAccounts`,
-`clusterRole`, `role`, `displayName`, `description`, `state` and label values. The merge could fill
-such a value from the unknown clusterset. Remove the key, or set `config.clusterSet`.
+`clusterRole`, `role`, `displayName`, `description` and `state`. The merge could fill such a value from
+the unknown clusterset. An empty label value is accepted. Remove the key, or set `config.clusterSet`.
 
 The check also fails a clusterset or cluster that sets `project-onboarding: 'true'` with no
 projects. At runtime, a placed policy whose rendered config has no projects reports NonCompliant

@@ -1,4 +1,4 @@
-# ptp AutoShift Policy
+# `ptp` AutoShift Policy
 
 ## Overview
 
@@ -91,4 +91,4 @@ oc logs -n openshift-ptp ds/linuxptp-daemon -c linuxptp-daemon-container | grep 
 
 ## Resources
 
-- [OpenShift: Precision Time Protocol hardware](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/networking/using-precision-time-protocol-hardware)
+- [OpenShift: Precision Time Protocol hardware](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/networking-cnf_about_ptp_and_clock_synchronization)

@@ -14,7 +14,7 @@ Operator ships works the same way, and several can run side by side.
 | `config.compliance.scans` | config | which profiles to scan, and which remediations to apply |
 | `manual-remediations` | label | set gate for the policies covering findings the operator ships no fix for |
 | `manual-remediations-<name>` | label | opts into one member; both labels are required to place it |
-| `config.manualRemediations` | config | one key per finding; each renders nothing until set |
+| `config.manualRemediations` | config | settings per finding; some members apply defaults when their key is unset |
 | `logging` | label | installs the logging operator, needed for audit log forwarding |
 | `config.logging.forwarders` | config | `ClusterLogForwarder` objects, including the audit one |
 
@@ -104,7 +104,8 @@ spec:
 
 Argo CD syncs the change; hardening starts when it does.
 
-That profile turns on `autoApply` for both benchmarks, enables the manual remediation members, adds
+That profile turns on `autoApply` for both benchmarks, enables the manual remediation members except
+`image-registries`, `oauth-customization`, `sshd-access`, `cluster-proxy` and `reject-unsigned-images`, adds
 file integrity monitoring, and pre-populates `manualReview` with the findings that cannot be fixed on
 a running cluster. Lists replace rather than merge, so its `scans` block is the whole list.
 
@@ -200,7 +201,7 @@ fails at the next pull rather than at sync. Enumerate what the cluster uses:
 oc get pods -A -o jsonpath='{..image}' | tr ' ' '\n' | cut -d/ -f1 | sort -u
 ```
 
-### classificationBanner and motd
+### `classificationBanner` and `motd`
 
 ```yaml
           classificationBanner:
@@ -212,7 +213,8 @@ oc get pods -A -o jsonpath='{..image}' | tr ' ' '\n' | cut -d/ -f1 | sort -u
             You are accessing a U.S. Government (USG) Information System (IS) ...
 ```
 
-The `color` and `backgroundColor` values in the example are the defaults. Each
+The `color` and `backgroundColor` values in the example are the ones in `_example.yaml`. Left
+unset, the policy uses `#ffffff` text on a `#0000ff` background. Each
 classification level carries a standard color, so pick the row for your site
 rather than choosing one by hand. The level colors come from the Standard
 Form labels (SF 706 through SF 712), with the Controlled Unclassified
@@ -325,20 +327,28 @@ oc rollout restart deployment/apiserver -n openshift-apiserver
 
 `kubeletEviction`, `auditdConfig` and `sshdAccess` each write node configuration and **roll every
 node in the pools listed**. Each is placed by its own `manual-remediations-<name>` label rather than
-by a key here, so none of them apply until that label is set. Every key below is optional and the
-shipped defaults are the values the profiles check for.
+by a key here, so none of them apply until that label is set. The shipped defaults for `kubeletEviction`
+and `auditdConfig` are the values the profiles check for. `sshdAccess` has no default and renders
+nothing until a list is set.
 
 ```yaml
           kubeletEviction:
             evictionHard:
               imagefs.available: '15%'
+              imagefs.inodesFree: '5%'
+              memory.available: '100Mi'
+              nodefs.available: '10%'
+              nodefs.inodesFree: '5%'
           auditdConfig:
             settings:
               space_left_action: 'email'
           sshdAccess:
-            AllowGroups:
+            AllowUsers:
               - 'core'
 ```
+
+Setting `evictionHard` replaces the whole default map, so list every threshold. To change only one,
+leave `evictionHard` unset and use `overrides`.
 
 All three take `pools`. `kubeletEviction` also takes `overrides`, keyed by pool name and merged over
 `evictionHard` per key, for a pool whose disks or workload differ. It defaults to every
@@ -431,7 +441,7 @@ There are five of them, and each checks its own path: `/var/log`, `/var/log/audi
 `/var/log` does not satisfy the four nested inside it.
 
 The [installation documentation][sep-var] describes adding a single partition, at `/var` or a
-subdirectory of it. Ignition itself allows arbitrary partitioning, as [Customizing nodes][cust]
+subdirectory of it. Ignition itself allows arbitrary partitioning, as [Create machine configs with Butane][cust]
 describes.
 
 Covering all five paths needs five partitions, so set `allowMultiple: true` to create more than
@@ -567,15 +577,15 @@ AutoShift:
 - `policies/stable/manual-remediations/` one policy per finding with no automatic remediation
 - [Values reference](values-reference.md)
 
-Red Hat OpenShift Container Platform, [Compliance Operator][co]. The chapter is a single page:
+Red Hat OpenShift Container Platform, [Compliance Operator][co]. The pages most used here:
 
-- 5.4.2 Understanding the Custom Resource Definitions
-- 5.6.1 Supported compliance profiles, for which STIG version ships in which operator release
-- 5.6.2 Compliance Operator scans, including rescanning and scheduling
-- 5.6.4 Tailoring the Compliance Operator, for `TailoredProfile` and the exempt regex variables
-- 5.6.6 Managing Compliance Operator result and remediation
-- 5.6.9 Using the `oc-compliance` plugin
+- [Compliance Operator custom resource definition workflow](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/secure-compliance_crd_workflow)
+- [Compliance Operator profiles](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/secure-compliance_profiles), for which STIG version ships in which operator release
+- [Compliance Operator scan management](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/secure-co_overview_scan_management), including rescanning and scheduling
+- [Use tailored profiles](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/secure-compliance_tailored_profiles), for `TailoredProfile` and the exempt regex variables
+- [Apply a remediation](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/secure-compliance_applying)
+- [Install the oc-compliance plugin](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/secure-oc_compliance_installing)
 
-[co]: https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/security_and_compliance/compliance-operator
-[sep-var]: https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/installing_on_bare_metal/user-provisioned-infrastructure
-[cust]: https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/installation_configuration/installing-customizing
+[co]: https://docs.redhat.com/en/documentation/openshift_container_platform/latest/secure-co_overview_concepts
+[sep-var]: https://docs.redhat.com/en/documentation/openshift_container_platform/latest/install-creating_a_separate_var_partition
+[cust]: https://docs.redhat.com/en/documentation/openshift_container_platform/latest/configure-installation_special_config_butane_2

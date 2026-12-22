@@ -250,11 +250,11 @@ Read the compliance message on the policy before anything else. Rendering nothin
 result, so both agent policies state what a Compliant verdict covered:
 
 ```bash
-oc get policy -n <cluster> policies-autoshift.policy-gitops-agent-spoke \
+oc get policy -n <cluster> policies-<release>.policy-gitops-agent-spoke \
   -o jsonpath='{.status.details[0].history[0].message}'
 ```
 
-`Compliant with nothing to show means no team runs an agent here yet` is the expected message on a
+`Compliant with nothing to show means nothing runs an agent here yet` is the expected message on a
 cluster that runs no team agent. If that is the message and you expected an agent, the cluster is
 missing one of the two labels: `gitops-agent-enrolled` places the policy, and the per-team
 `gitops-dev-team-<team>` label decides which teams. Both are needed.
@@ -264,7 +264,7 @@ two disagree, which is a defect rather than a configuration error. Confirm it by
 objects the hub distributed:
 
 ```bash
-oc get policy -n <cluster> policies-autoshift.policy-gitops-agent-spoke \
+oc get policy -n <cluster> policies-<release>.policy-gitops-agent-spoke \
   -o jsonpath='{.spec.policy-templates[0].objectDefinition.spec.object-templates-raw}' \
   | grep -c 'complianceType'
 ```

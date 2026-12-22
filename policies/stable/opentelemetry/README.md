@@ -2,7 +2,7 @@
 
 AutoShift policy for installing and managing the Red Hat build of OpenTelemetry operator.
 
-## What is OpenTelemetry?
+## About OpenTelemetry
 
 OpenTelemetry provides observability for cloud-native applications through:
 - **Distributed Tracing**: Track requests across microservices
@@ -110,8 +110,8 @@ exporters:
 Check operator installation:
 
 ```bash
-oc get csv -n openshift-operators | grep opentelemetry
-oc get pods -n openshift-operators | grep opentelemetry
+oc get csv -n openshift-opentelemetry-operator | grep opentelemetry
+oc get pods -n openshift-opentelemetry-operator | grep opentelemetry
 ```
 
 Verify collector deployment:
@@ -123,7 +123,7 @@ oc get instrumentation -A
 
 ## Resources
 
-- [Red Hat OpenTelemetry Documentation](https://docs.redhat.com/en/documentation/red_hat_build_of_opentelemetry/latest/html/installing_red_hat_build_of_opentelemetry/install-otel)
+- [Red Hat OpenTelemetry Documentation](https://docs.redhat.com/en/documentation/red_hat_build_of_opentelemetry/latest/install-otel_installing)
 - [OpenTelemetry Project](https://opentelemetry.io/)
 - [Operator SDK](https://github.com/open-telemetry/opentelemetry-operator)
 

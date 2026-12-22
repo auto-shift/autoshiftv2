@@ -64,7 +64,7 @@ clusters:
         # releaseAll: true                         # ignore nodes; remove the taint from every node
 ```
 
-`docs/values-reference.md` has a 5-node example that combines this policy with ODF storage nodes.
+`docs/values-reference.md` has a 5-node example that combines this policy with Red Hat OpenShift Data Foundation storage nodes.
 
 ## Behavior
 

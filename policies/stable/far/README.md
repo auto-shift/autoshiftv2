@@ -205,7 +205,8 @@ templates:
 
 On managed clusters, AutoShift reads BareMetalHosts from the hub in that cluster's namespace
 first, then falls back to `openshift-machine-api` on the managed cluster. On the self-managed
-hub, set `nodeparameters.--ip` explicitly.
+hub, AutoShift reads only `openshift-machine-api`, so set `nodeparameters.--ip` explicitly when those
+BareMetalHosts are absent or incomplete.
 
 Before enabling auto mode on a hub-provisioned bare-metal cluster, confirm the BareMetalHost
 exists on the hub:

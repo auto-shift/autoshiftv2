@@ -6,8 +6,8 @@ Cluster Management 2.17 Virtualization guide.
 
 This policy is the Velero `Schedule` resources and nothing else. The operator, the
 `DataProtectionApplication` and the backup storage location belong to [`oadp`](../oadp/README.md),
-which every consumer on a managed cluster shares. Enabling `autoshift.io/vm-backup` places that policy
-too, so there is no second label to set, and the storage is configured in `config.oadp.storage` rather
+which every consumer on a managed cluster shares. `autoshift.io/vm-backup` places that policy too on
+a cluster that also has `virt: 'true'`, and the storage is configured in `config.oadp.storage` rather
 than here.
 
 This is **not** the same job as [`acm-failover`](../acm-failover/README.md). That protects hub state, so a
@@ -54,7 +54,7 @@ virtualization operator.
 
 `policy-vm-backup-schedule` depends on `policy-oadp-storage-test`, so a schedule is never created
 against a storage location Velero cannot reach. That dependency is why `placement-oadp.yaml` carries a
-predicate matching `autoshift.io/vm-backup`: an Advanced Cluster Management dependency resolves
+predicate matching `autoshift.io/vm-backup`: a Red Hat Advanced Cluster Management for Kubernetes dependency resolves
 against the same cluster's copy of the named policy, so a schedule placed where the `oadp` policy is
 absent would stay `Pending` forever.
 
@@ -102,8 +102,7 @@ them.
 
 ## Restore is a runbook, not a policy
 
-Restoring is deliberately out of scope, for the same reason `acm-failover` does not automate promotion
-and the Red Hat OpenShift Data Foundation work does not own `DRPlacementControl`: it is
+Restoring is deliberately out of scope, for the same reason the Red Hat OpenShift Data Foundation work does not own `DRPlacementControl`: it is
 per-virtual-machine, keyed by UID, and operational. A policy that restores on reconcile would be a policy that overwrites a running virtual
 machine.
 

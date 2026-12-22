@@ -7,7 +7,7 @@ ClusterIssuers of any type (`policy-cert-manager-issuers`) and manage the cluste
 serving certs.
 
 ## Built-in CA (`autoshift-ca`)
-`policy-cert-manager-ca` creates the `autoshift-ca` ClusterIssuer — the default TLS issuer components use
+`policy-cert-manager-ca` creates the `autoshift-ca` ClusterIssuer, the default TLS issuer that components use
 via their `tlsIssuer` (GitLab, Keycloak, Vault, …). The **signer is a ref**, so you choose the trust root:
 
 **Placement is a label; the issuer ref (data) is in `config.certManager.ca.issuer`.**
@@ -15,18 +15,18 @@ via their `tlsIssuer` (GitLab, Keycloak, Vault, …). The **signer is a ref**, s
 | `config.certManager.ca.issuer.name` | Result |
 |---|---|
 | `autoshift-selfsigned` (default) | A **self-signed root** is generated (the bootstrap selfSigned issuer is created only in this case). |
-| your `Issuer`/`ClusterIssuer` name | `autoshift-ca` becomes an **intermediate CA signed by your issuer** — cert-manager does the signing; AutoShift never handles your CA key. |
+| your `Issuer`/`ClusterIssuer` name | `autoshift-ca` becomes an **intermediate CA signed by your issuer**: cert-manager does the signing; AutoShift never handles your CA key. |
 
-- `.issuer.kind` (default `ClusterIssuer`) and `.issuer.group` (default `cert-manager.io`) complete the ref —
+- `.issuer.kind` (default `ClusterIssuer`) and `.issuer.group` (default `cert-manager.io`) complete the ref;
   set `.group` for external issuers (Venafi, step-ca, AWS PCA).
-- The signer must be able to issue a **CA cert** (`isCA`) — a `ca` issuer over your root / Venafi / step.
-  Public ACME **cannot** (it will not issue CA certs; use ACME for leaf/Route certs, not the CA).
-- **Opt out** entirely with `autoshift.io/cert-manager-ca: 'false'` (handled by placement) — then components
+- The signer must be able to issue a **CA cert** (`isCA`), for example a `ca` issuer over your root / Venafi / step.
+  Public ACME **cannot** (it will not issue CA certs; use ACME for leaf and Route certs, not the CA).
+- **Opt out** entirely with `autoshift.io/cert-manager-ca: 'false'` (handled by placement); then components
   must set their own `tlsIssuer`.
 - **Two-tier note**: if every cluster's `autoshift-ca` chains to the same enterprise root, spokes trust the
   hub automatically (no CA distribution needed).
 
-## Cluster serving certs — API & Ingress (opt-in, safe, gated)
+## Cluster serving certs: API & Ingress (opt-in, safe, gated)
 
 cert-manager can also manage the cluster's two external serving certs. Both are **opt-in, default OFF** (the
 **enable is a label**; issuer refs + SANs are **data in `config.certManager`**), and **separately gated**
@@ -35,35 +35,36 @@ because they have very different blast radius:
 | | `cert-manager-api-cert` (label) | `cert-manager-ingress-cert` (label) |
 |---|---|---|
 | Target | `APIServer/cluster` `namedCertificates` for **`api.<domain>`** | `IngressController/default` `defaultCertificate` (**`*.apps.<domain>`** + bare `apps.<domain>`) |
-| Behavior | **Additive + SNI** — internal cert & `api-int` untouched | **Replaces** the wildcard (console, CLI, all routes) |
+| Behavior | **Additive + SNI** (internal cert & `api-int` untouched) | **Replaces** the wildcard (console, CLI, all routes) |
 | Risk | Low | Higher |
 | Config | `config.certManager.apiCert.{issuer,extraSANs}` | `config.certManager.ingressCert.{issuer,extraSANs}` |
 
 Issuer defaults to `autoshift-ca`; on a cluster with a real ACME issuer set e.g.
-`config.certManager.apiCert.issuer.name: zerossl-production-aws`. Secret/Certificate names are
-`cert-manager-api-cert` / `cert-manager-ingress-cert`.
+`config.certManager.apiCert.issuer.name: zerossl-production-aws`. Each
+certificate gives its `Certificate` and its `Secret` the same name: `cert-manager-api-cert` for the
+API server and `cert-manager-ingress-cert` for the default ingress.
 
 **Why it is safe / how it falls back:**
-- **Readiness gate** — the policy always creates the cert-manager `Certificate`, but only patches the
-  APIServer/IngressController **once that `Certificate` is `Ready`**. A failed issuance leaves the cluster on
+- **Readiness gate**: the policy always creates the cert-manager `Certificate`, but only patches the
+  `APIServer` or `IngressController` **once that `Certificate` is `Ready`**. A failed issuance leaves the cluster on
   its default cert (never points it at a cert that has not issued).
-- **Additive merge** (`musthave`) — does not clobber other operator-managed spec fields.
-- **Non-disruptive rotation** — cert-manager keeps the same secret name; the router hot-reloads and the API
+- **Additive merge** (`musthave`): does not clobber other operator-managed spec fields.
+- **Non-disruptive rotation**: cert-manager keeps the same secret name; the router hot-reloads and the API
   server dynamically reloads. Only the *first* API add rolls one kube-apiserver revision (no reboot).
-- **Later failure = alert, not auto-revert** — `policy-cert-manager-{api,ingress}-cert-ready` (inform)
+- **Later failure = alert, not auto-revert**: `policy-cert-manager-{api,ingress}-cert-ready` (inform)
   surface a `Certificate` going NotReady. We deliberately do **not** auto-remove the patch (un-merging would
   flap kube-apiserver revisions). To revert, remove the field from the CR (or set the label `false` and
-  delete the `namedCertificate`/`defaultCertificate` entry) — a manual, deliberate step.
-- ⚠️ **Never** name-cert the internal `api-int.<domain>` — it degrades the cluster. The policy only ever
+  delete the `namedCertificate`/`defaultCertificate` entry). This is a manual, deliberate step.
+- ⚠️ **Never** name-cert the internal `api-int.<domain>`; it degrades the cluster. The policy only ever
   templates `api.<domain>`.
 
-**Self-signed CA + Ingress — trust companion.** If the ingress issuer is the self-signed `autoshift-ca`, the
+**Self-signed CA + Ingress: trust companion.** If the ingress issuer is the self-signed `autoshift-ca`, the
 cluster's internal clients (console → routes) must also **trust** that CA, or the console breaks. Per the
 Red Hat *Configuring certificates* guide, create a `custom-ca` ConfigMap of the CA in `openshift-config` and
 patch `proxy/cluster` `spec.trustedCA.name: custom-ca`. Caveats: `trustedCA` is a cluster **singleton**
-(conflicts if you already manage it) and applying it triggers a brief per-node kubelet/CRI-O restart. This
-step is **not automated** here (default-off, disruptive) — prefer a **real/enterprise issuer for ingress**
-(`cert-manager-ingress-cert-issuer`) to avoid it entirely.
+(conflicts if you already manage it) and applying it triggers a brief per-node kubelet and CRI-O restart. This
+step is **not automated** here (default-off, disruptive); prefer a **real or enterprise issuer for ingress**
+(`config.certManager.ingressCert.issuer`) to avoid it entirely.
 
 **Rollout order:** enable `cert-manager-api-cert` first (low risk), confirm `oc get co kube-apiserver`
 settles (PROGRESSING True→False), then `cert-manager-ingress-cert`.
@@ -169,22 +170,22 @@ clusters:
   my-cluster:
     labels:
       cert-manager: 'true'
-      cert-manager-channel: 'fast'  # Override channel for this cluster
+      cert-manager-channel: 'stable-v1.20'  # Override channel for this cluster
 ```
 
-Labels are defined in values files only — never directly on managed clusters. The cluster-labels policy handles propagating these labels from the values files to managed clusters.
+Labels are defined in values files only, never directly on managed clusters. The cluster-labels policy handles propagating these labels from the values files to managed clusters.
 
 ### AutoShift Policy Discovery
-New policies are automatically discovered by the ApplicationSet. In Git mode, the ApplicationSet uses a `policies/*` wildcard to pick up all subdirectories. No manual registration is required — simply adding your policy folder under `policies/` is sufficient.
+New policies are automatically discovered by the ApplicationSet. In Git mode, the ApplicationSet picks up every `policies/stable/*`, `policies/certified/*` and `policies/community/*` directory that holds a `kustomization.yaml`. No manual registration is required; simply adding your policy folder under one of those directories is sufficient.
 
 ## Configuration
 
 ### Namespace Scope
 This operator is configured as:
 - **Cluster-scoped**: Manages resources across all namespaces (default)
-- **Namespace-scoped**: Limited to specific target namespaces (if `targetNamespaces` enabled in values.yaml)
+- **Namespace-scoped**: Limited to specific target namespaces (if `targetNamespaces` is set in `manifests/kustomization.yaml`)
 
-To change scope, edit `values.yaml` and uncomment/configure the `targetNamespaces` field.
+To change scope, add a `targetNamespaces` list to the `valuesInline` block of `manifests/kustomization.yaml`, which the shared `components/operator-install` chart reads.
 
 ### Version Control
 This policy supports AutoShift's operator version control system:
@@ -219,170 +220,80 @@ oc get crds | grep cert-manager
 oc explain <CustomResourceName>
 ```
 
-### 2. Create Configuration Policies
-Add operator-specific configuration policies to `templates/` directory.
+### 2. Add Configuration Manifests
+This is a PolicyGenerator directory, not a Helm chart. Add the operator's custom resources as a file
+under `manifests/`, then add a `policies[]` entry in `policy-generator-config.yaml` whose `path` is
+that file, with a dependency on `policy-cert-manager-operator-install`. PolicyGenerator wraps the file in a
+`ConfigurationPolicy`. `manifests/` has its own `kustomization.yaml`, so a file with no entry is
+silently ignored. Inline hub templates work in a plain manifest. For loops, conditionals or multi-line
+output, write the manifest as `object-templates-raw`:
 
-#### Common Patterns:
-- `policy-cert-manager-config.yaml` - Main configuration
-- `policy-cert-manager-<feature>.yaml` - Feature-specific configs
-
-#### Template Structure:
 ```yaml
-{{- $policyName := "policy-cert-manager-config" }}
-{{- $placementName := "placement-policy-cert-manager-config" }}
+# manifests/cert-manager-config.yaml
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: <operator apiVersion>
+      kind: <CustomResource>
+      metadata:
+        name: cert-manager-config
+        namespace: cert-manager-operator
+      spec:
+        setting: '{{hub index .ManagedClusterLabels "autoshift.io/cert-manager-setting" | default "default-value" hub}}'
+```
 
-apiVersion: policy.open-cluster-management.io/v1
-kind: Policy
-metadata:
-  name: {{ $policyName }}
-  namespace: {{ .Values.policy_namespace }}
-  annotations:
-    policy.open-cluster-management.io/standards: NIST SP 800-53
-    policy.open-cluster-management.io/categories: CM Configuration Management
-    policy.open-cluster-management.io/controls: CM-2 Baseline Configuration
-spec:
-  disabled: false
-  dependencies:
-    - name: policy-cert-manager-operator-install
-      namespace: {{ .Values.policy_namespace }}
-      apiVersion: policy.open-cluster-management.io/v1
-      compliance: Compliant
-      kind: Policy
-  policy-templates:
-    - objectDefinition:
-        apiVersion: policy.open-cluster-management.io/v1
-        kind: ConfigurationPolicy
-        metadata:
-          name: cert-manager-config
-        spec:
-          remediationAction: enforce
-          severity: high
-          evaluationInterval:
-            compliant: {{ ((($.Values.autoshift).evaluationInterval).compliant) | default "10m" }}
-            noncompliant: {{ ((($.Values.autoshift).evaluationInterval).noncompliant) | default "30s" }}
-          object-templates:
-            - complianceType: musthave
-              objectDefinition:
-                apiVersion: # Your operator's API version
-                kind: # Your operator's Custom Resource
-                metadata:
-                  name: cert-manager-config
-                  namespace: {{ .Values.certManager.namespace }}
-                spec:
-                  # Your operator-specific configuration
-                  # Use dynamic labels when needed:
-                  # setting: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/cert-manager-setting" | default "default-value" {{ "hub}}" }}'
-          pruneObjectBehavior: None
----
-# Use same placement as operator install or create specific targeting
-apiVersion: cluster.open-cluster-management.io/v1beta1
-kind: Placement
-metadata:
-  name: {{ $placementName }}
-  namespace: {{ .Values.policy_namespace }}
-spec:
-  clusterSets:
-  {{- range $clusterSet, $value := $.Values.hubClusterSets }}
-    - {{ $clusterSet }}
-  {{- end }}
-  {{- range $clusterSet, $value := $.Values.managedClusterSets }}
-    - {{ $clusterSet }}
-  {{- end }}
-  predicates:
-    - requiredClusterSelector:
-        labelSelector:
-          matchExpressions:
-            - key: 'autoshift.io/cert-manager'
-              operator: In
-              values:
-              - 'true'
-  tolerations:
-    - key: cluster.open-cluster-management.io/unreachable
-      operator: Exists
-    - key: cluster.open-cluster-management.io/unavailable
-      operator: Exists
----
-apiVersion: policy.open-cluster-management.io/v1
-kind: PlacementBinding
-metadata:
-  name: {{ $placementName }}
-  namespace: {{ .Values.policy_namespace }}
-placementRef:
-  name: {{ $placementName }}
-  apiGroup: cluster.open-cluster-management.io
-  kind: Placement
-subjects:
-  - name: {{ $policyName }}
-    apiGroup: policy.open-cluster-management.io
-    kind: Policy
+`scripts/generate-policy.sh` scaffolds the manifest and its entry:
+
+```bash
+scripts/generate-policy.sh cert-manager-config --dir policies/stable/cert-manager --target both \
+  --label cert-manager --dependency policy-cert-manager-operator-install
 ```
 
 ### 3. Reference Examples
 **Study similar complexity policies:**
-- **Simple**: `policies/stable/openshift-gitops/` - Basic operator + ArgoCD config
+- **Simple**: `policies/stable/opentelemetry/` - Basic operator install
 - **Medium**: `policies/stable/advanced-cluster-security/` - Multiple related policies
-- **Complex**: `policies/stable/metallb/` - Multiple configuration types (L2, BGP, etc.)
+- **Complex**: `policies/stable/metallb/` - Multiple configuration types (L2, BGP, and so on)
 - **Advanced**: `policies/stable/openshift-data-foundation/` - Storage cluster configuration
 
 ### 4. AutoShift Labels
-Add configuration labels to `values.yaml` and use in templates:
-
-```yaml
-# Add to values.yaml AutoShift Labels Documentation:
-# cert-manager-setting<string>: Configuration option (default: 'value')
-# cert-manager-feature-enabled<bool>: Enable optional feature (default: 'false')
-# cert-manager-provider<string>: Provider-specific config (default: 'generic')
-
-# Use in templates:
-setting: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/cert-manager-setting" | default "default-value" {{ "hub}}" }}'
-```
+Document any new `autoshift.io/cert-manager-*` label in `autoshift/values/clustersets/_example.yaml`, or the
+label-contract check in the validation suite fails.
 
 ## Common Patterns
 
 ### CSV Status Checking (Optional)
-For operators that need installation verification:
+A status assertion such as a CSV `phase: Succeeded` can only be observed, so give it its own
+`policies[]` entry with `remediationAction: inform` and a manifest such as:
 ```yaml
-- objectDefinition:
-    apiVersion: policy.open-cluster-management.io/v1
-    kind: ConfigurationPolicy
-    metadata:
-      name: cert-manager-csv-status
-    spec:
-      remediationAction: inform
-      severity: high
-      evaluationInterval:
-        compliant: {{ ((($.Values.autoshift).evaluationInterval).compliant) | default "10m" }}
-        noncompliant: {{ ((($.Values.autoshift).evaluationInterval).noncompliant) | default "30s" }}
-      object-templates:
-        - complianceType: musthave
-          objectDefinition:
-            apiVersion: operators.coreos.com/v1alpha1
-            kind: ClusterServiceVersion
-            metadata:
-              namespace: {{ .Values.certManager.namespace }}
-            status:
-              phase: Succeeded
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: cert-manager-operator.v1.x.x  # required: without a name, any succeeded CSV in the namespace matches
+  namespace: cert-manager-operator
+status:
+  phase: Succeeded
 ```
 
 ## Troubleshooting
 
 ### Policy Not Applied
 1. Check cluster labels: `oc get managedcluster <cluster> --show-labels`
-2. Verify placement: `oc get placement -n open-cluster-policies`
+2. Verify placement: `oc get placement -n policies-<release>` (`policies-autoshift` for a release named `autoshift`)
 3. Check policy status: `oc describe policy policy-cert-manager-operator-install`
 
 ### Operator Installation Issues
-1. Check subscription: `oc get subscription -n cert-manager-operator`
+1. Check subscription: `oc get subscriptions.operators.coreos.com -n cert-manager-operator`
 2. Check install plan: `oc get installplan -n cert-manager-operator`
 3. Verify operator source exists: `oc get catalogsource -n openshift-marketplace`
 
 ### Template Rendering Issues
 1. Validate rendering: `cd tools && go test -tags integration ./internal/resolver/...`
-2. Check hub escaping: Look for `{{ "{{hub" }} ... {{ "hub}}" }}` patterns
+2. Check hub templates: PolicyGenerator manifests use bare `{{hub ... hub}}` delimiters, with no Helm escaping
 3. Read the failure: the suite names the chart and the stage that failed (render, hub resolution, spoke resolution, YAML validation, label contract)
 
 ## Resources
 - [Operator Documentation](https://operatorhub.io/operator/openshift-cert-manager-operator) - Find your operator details
 - [AutoShift Developer Guide](../../../docs/developer-guide.md) - Comprehensive policy development guide
-- [ACM Policy Documentation](https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes) - Policy syntax reference in Governence Section
+- [Red Hat Advanced Cluster Management for Kubernetes documentation](https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes) - Policy syntax reference in Governance Section
 - [Similar Policies](../../README.md) - Browse other policies for patterns and examples

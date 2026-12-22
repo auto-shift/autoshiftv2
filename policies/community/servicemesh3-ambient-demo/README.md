@@ -11,7 +11,7 @@ and two traffic generators that exercise both ingress and mesh-internal paths.
 | Resource | Purpose |
 |---|---|
 | Namespace `bookinfo-demo` | Labeled with `istio.io/dataplane-mode: ambient` and `istio.io/use-waypoint: bookinfo-waypoint` |
-| Bookinfo application | 4 services, 6 deployments (productpage, details, ratings, reviews v1/v2/v3) |
+| Bookinfo application | 4 services, 6 deployments (productpage, details, ratings, reviews v1, v2, and v3) |
 | Gateway `bookinfo-waypoint` | Waypoint proxy for L7 metrics, authorization, and tracing |
 | PodMonitor `istio-waypoint-monitor` | Scrapes waypoint Envoy for L7 metrics (see [Waypoint metrics](#waypoint-metrics)) |
 | Gateway `bookinfo-ingress` | Kubernetes Gateway API ingress (istio class, HTTP), on a ClusterIP Service |
@@ -51,9 +51,9 @@ ignores the `namespaceSelector` field.
 
 References:
 
-- [Red Hat OpenShift Service Mesh 3.3 Observability](https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/3.3/html-single/observability/index) — waypoint monitor targets, user-workload monitoring integration
-- [Istio ambient waypoint configuration](https://istio.io/latest/docs/ambient/usage/waypoint/) — L7 metrics through waypoints
-- [Istio standard metrics reference](https://istio.io/latest/docs/reference/config/metrics/) — `istio_requests_total` and related metrics
+- [Red Hat OpenShift Service Mesh observability](https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/latest/observe-ossm_about_observability_service_mesh): waypoint monitor targets, user-workload monitoring integration
+- [Istio ambient waypoint configuration](https://istio.io/latest/docs/ambient/usage/waypoint/): L7 metrics through waypoints
+- [Istio standard metrics reference](https://istio.io/latest/docs/reference/config/metrics/): `istio_requests_total` and related metrics
 
 ## External access
 
@@ -73,7 +73,7 @@ Service to ClusterIP, and the cloud provider removes the load balancer.
 
 References:
 
-- [Red Hat OpenShift Service Mesh: Getting traffic into a mesh](https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/latest/html/gateways/ossm-getting-traffic-into-a-mesh): exposing a gateway through a `LoadBalancer` Service or the OpenShift Router
+- [Red Hat OpenShift Service Mesh: Getting traffic into a mesh](https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/latest/configure-ossm_configure_gateway_traffic_routing): exposing a gateway through a `LoadBalancer` Service or the OpenShift Router
 - [Istio Gateway API: automated deployment](https://istio.io/latest/docs/tasks/traffic-management/ingress/gateway-api/#automated-deployment): customizing the Service Istio generates for a Gateway through `spec.infrastructure.parametersRef`
 
 ## Dependencies

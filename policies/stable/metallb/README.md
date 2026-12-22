@@ -1,4 +1,4 @@
-With these Autoshift policies you can automate the deployment of the MetalLB operator and manage its objects from source control. These policies will deploy the operator with its controller, and give you the ability to drop in your manifests to configure L2 Advertisement, IP Pools, BGP Mode, and Resource Quotas for the metall-lb namespace.
+With these Autoshift policies you can automate the deployment of the MetalLB operator and manage its objects from source control. These policies will deploy the operator with its controller, and give you the ability to drop in your manifests to configure L2 Advertisement, IP Pools, BGP Mode, and Resource Quotas for the metallb-system namespace.
 
 In your MetalLB policy folder, you will see a directory called files.
 
@@ -8,27 +8,27 @@ In your MetalLB policy folder, you will see a directory called files.
 │   ├── l2advertisements
 │   └── peers
 
-These directories will store any of your manifest files based on what you want to configure. When MetalLB is deployed through Autoshift, it will detect these files and apply them as needed. Autoshift will convert these files into data on a ConfigMap, and that ConfigMap will be applied to the metallb-system namespace as an object.
+These directories hold example manifests only. Nothing reads them: the manifests the policies apply are stored, base64 encoded under the `adv` key, in ConfigMaps declared in `manifests/ippools-configmaps.yaml`, `manifests/l2-configmaps.yaml`, `manifests/bgp-configmaps.yaml` and `manifests/peer-configmaps.yaml`, named `ippool-<name>`, `l2-<name>`, `bgp-<name>` and `peer-<name>`. To add a configuration, add a ConfigMap with that name and your encoded manifest to the matching file. The ConfigMaps are created in the policy namespace on the hub, and the manifest each one holds is applied to the managed cluster.
 
-In your clusterset values file (e.g., `autoshift/values/clustersets/hub.yaml`), you will specify which files you've added and want to process.
+In your clusterset values file (e.g., `autoshift/values/clustersets/hub.yaml`), you will specify which of those ConfigMaps you want to process.
 
 
 This true or false flag controls if MetalLB should be installed or not.
 metallb: 'false'
 metallb-source: redhat-operators
 metallb-source-namespace: openshift-marketplace
-metallb-version: 'metallb-operator.v4.18.0-202509240837'  # Optional: pin to specific CSV version
+metallb-version: 'metallb-operator.v4.22.0-202612090832'  # Optional: pin to specific CSV version
 metallb-channel: stable
 
 This true or false flag controls if you want to apply a quota to your namespace
 metallb-quota: 'false'
 
-If quota is set to true, set your memory and cpu as needed. The default is 2 cpu, and 2Gi memory.
+If quota is set to true, set your memory and cpu as needed. The default is 100m cpu, and 256Mi memory.
 metallb-quota-cpu: ''
 metallb-quota-memory: ''
 
 
-Based on name, you will set these values to the name of your manifest file in the policies/stable/metallb/files directory. For example, if your IP Pool file is called internal.yaml, your value would be “internal”. You can copy more values by increasing the number value on each line!
+Based on name, you will set these values to the `<name>` part of the ConfigMap that holds your manifest. For example, if your IP Pool ConfigMap is called `ippool-internal`, your value would be `internal`. You can copy more values by increasing the number value on each line!
 
 IP Pool Files:
 metallb-ippool-1: ''

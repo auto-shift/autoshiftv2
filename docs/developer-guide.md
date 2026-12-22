@@ -14,7 +14,7 @@ Generate and deploy an operator policy in under 5 minutes:
 (cd tools && go test -tags integration ./internal/resolver/...)
 
 # 3. Commit and push - AutoShift will automatically deploy via GitOps
-git add policies/stable/my-component/ tools/testdata/my-component-uninstall.yaml
+git add policies/stable/my-component/ tools/testdata/my-component-uninstall.yaml autoshift/values/
 git commit -m "Add my-component operator policy"
 git push origin main  # or your branch if contributing
 ```
@@ -130,8 +130,8 @@ flowchart TD
 
 **Two Configuration Patterns:**
 
-- **Label-based** (operator policies): Labels defined in values files are propagated to `ManagedClusters` by the `cluster-labels` policy. Hub templates read labels through `{{hub index .ManagedClusterLabels "autoshift.io/key" hub}}` to configure operator subscriptions, channels, etc.
-- **Config-based** (nmstate, cluster-install): Structured YAML config defined in values files is merged by the `cluster-config-maps` policy into rendered-config ConfigMaps. Hub templates read these ConfigMaps through `lookup` + `fromYaml` to generate complex resources like NNCPs and `NMStateConfigs`.
+- **Label-based** (operator policies): Labels defined in values files are propagated to `ManagedClusters` by the `cluster-labels` policy. Hub templates read labels through `{{hub index .ManagedClusterLabels "autoshift.io/key" hub}}` to configure operator subscriptions, channels, and so on.
+- **Config-based** (nmstate, cluster-install): Structured YAML config defined in values files is merged by the `cluster-config-maps` policy into rendered-config ConfigMaps. Hub templates read these ConfigMaps through `lookup` + `fromYaml` to generate complex resources such as NNCPs and `NMStateConfigs`.
 
 **Cluster Targeting:**
 - **Placement matching**: Selects target clusters by using label expressions and cluster sets
@@ -148,14 +148,14 @@ documentation checks cannot run.
 | Tool | Version | Needed for | Installation |
 |------|---------|------------|-------------|
 | Git | 2.x or later | Everything | Pre-installed on most systems |
-| Helm | 3.x | Rendering charts, `make lint` | [Install Helm](https://helm.sh/docs/intro/install/) |
+| Helm | v4.2.4 | Rendering charts, `make lint` | [Install Helm](https://helm.sh/docs/intro/install/) |
 | Go | As declared in `tools/go.mod` | The validation suite, and installing kustomize | [Install Go](https://go.dev/doc/install), and see the note below on `GOTOOLCHAIN` |
 | kustomize and PolicyGenerator | kustomize v5.8.1 | Rendering any PolicyGenerator policy | `make install-policy-generator` |
-| yq | Latest | Release tooling | `brew install yq` |
+| yq | Latest | Release tools | `brew install yq` |
 | gitleaks | 8.30.1 | The pre-commit secret scan | [Releases](https://github.com/gitleaks/gitleaks/releases) |
-| Vale | 3.17.1 | The prose check | `brew install vale`, then `vale sync` |
+| Vale | 3.32.0 | The prose check | `brew install vale`, then `vale sync` |
 | Zensical | Pinned in `docs/requirements.txt` | The documentation site build | `pip install -r docs/requirements.txt` |
-| OpenShift CLI | Latest | Working against a live cluster | [Download oc](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/cli_tools/openshift-cli-oc#installing-openshift-cli) |
+| OpenShift CLI | Latest | Working against a live cluster | [Download oc](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/get_started-cli_installing_cli) |
 | Access to a hub cluster | - | Deploying and debugging | Administrator or developer access |
 
 Only Git, Helm, Go, and kustomize are needed to create a policy and validate it. The OpenShift CLI
@@ -170,7 +170,7 @@ suite can run. Confirm Go separately.
 the suite rather than upgrading itself:
 
 ```text
-go: go.mod requires go >= 1.26.9 (running go 1.26.8; GOTOOLCHAIN=local)
+go: go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)
 ```
 
 The message names the cause: `GOTOOLCHAIN=local` forbids Go from fetching another toolchain. Some
@@ -203,7 +203,7 @@ Without this step, the pre-commit hook prints a warning and every PolicyGenerato
 render.
 
 Both versions are pinned in the `Makefile` and carry a `# renovate:` annotation, so Renovate raises
-a pull request when a new release appears and continuous integration validates the bump before it
+a pull request when a new release is available and continuous integration validates the bump before it
 merges. Override either for a one-off test:
 
 ```bash
@@ -225,7 +225,8 @@ There are two configurations:
 
 `devfile.yaml` runs the same image in OpenShift Dev Spaces. See [OpenShift Dev Spaces](#openshift-dev-spaces).
 
-Nothing in the container downloads anything, so it also works disconnected. The image carries
+Nothing in the container downloads anything, so it also works disconnected, except when rendering the
+`vault` policy, which downloads its Helm chart. The image carries
 kustomize and PolicyGenerator at the `Makefile` versions, the
 validation suite's Go modules, and the Red Hat Vale style package. Its `postCreateCommand` runs
 `.devcontainer/post-create.sh`, which points `core.hooksPath` at `.githooks` and copies the Vale
@@ -298,7 +299,7 @@ unrelated pull request and blames the wrong change.
 | Go module dependencies | `tools/go.mod` | Dependabot |
 | GitHub Actions | `.github/workflows/` | Dependabot |
 | Zensical | `docs/requirements.txt` | Dependabot |
-| Helm, gitleaks, Vale | `# renovate:` annotations in the Containerfile, GitLab CI, and workflows | Renovate |
+| Helm, gitleaks, Vale | `# renovate:` annotations in the Containerfile, GitLab CI, workflows, and for Helm `scripts/install-release-toolchain.sh` | Renovate |
 | kustomize, PolicyGenerator | `# renovate:` annotations in the `Makefile` | Renovate |
 | Devcontainer base image | tag and digest on the Containerfile `FROM` line | Renovate |
 | Dev Container CLI | `# renovate:` annotation in `.github/workflows/devcontainer.yaml` | Renovate |
@@ -306,8 +307,9 @@ unrelated pull request and blames the wrong change.
 | OpenShift CLI in the devcontainer | the `stable-<minor>` channel, checked against `inputs.openshift` | by hand, with the OpenShift minor |
 | Go in the devcontainer | derived from `tools/go.mod` | nothing to update |
 
-Helm is pinned in four places: the devcontainer Containerfile, GitLab CI, and the two
-`azure/setup-helm` steps in `.github/workflows/ci.yaml`. All four carry the same annotation, so they
+Helm is pinned in five places: the devcontainer Containerfile, GitLab CI,
+`scripts/install-release-toolchain.sh`, and the two `azure/setup-helm` steps in
+`.github/workflows/ci.yaml`. All five carry the same annotation, so they
 move together. Dependabot bumps the action itself but never a `with:` input, which is why the two
 workflow pins need the annotation.
 
@@ -325,16 +327,15 @@ workflow pins need the annotation.
 > | 1.19 | 3.1.9 | 3.18.4 | 5.7.0 | |
 >
 > Rows 1.20 through 1.22 come from the
-> [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/html/release_notes/gitops-release-notes),
+> [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/whats_new-compatibility_and_support_matrix),
 > which carries the three most recent releases. Hub and managed cluster support for Red Hat
 > Advanced Cluster Management is in the
 > [5.0 support matrix](https://access.redhat.com/articles/7149098), published per version.
 >
 > `renovate.json` constrains Helm and kustomize with `allowedVersions`, so Renovate proposes
-> patches inside the current line and cannot raise Helm to 4. Note that OpenShift GitOps 1.22
-> moves to Helm 4.2.4, so moving `gitops-channel` to 1.22 means widening that range across a major
-> version. When the channel moves, update the pins in `versions.yaml`, the Renovate ranges, and
-> this table together.
+> patches inside the current line (Helm 4.2, kustomize 5.8) and cannot raise either to a new minor
+> or major version. When the channel moves, update the pins in `versions.yaml`, the Renovate ranges,
+> and this table together.
 
 Two versions are deliberately not pinned. `OCP_VERSION` is a release channel, so the OpenShift CLI
 follows the latest patch, and the minor needs a manual bump. The Vale rule package resolves to the
@@ -364,14 +365,16 @@ cd autoshiftv2
 ./scripts/generate-policy.sh --help
 
 # Test operator policy generation
-./scripts/generate-operator-policy.sh test-operator test-operator --channel stable --namespace test-operator
+./scripts/generate-operator-policy.sh test-operator test-operator --channel stable --namespace test-operator --add-to-autoshift
 (cd tools && go test -tags integration ./internal/resolver/...)
-rm -rf policies/stable/test-operator/
+rm -rf policies/stable/test-operator/ tools/testdata/test-operator-uninstall.yaml
+git checkout -- autoshift/values/
 
 # Test configuration policy generation
-./scripts/generate-policy.sh test-config --dir policies/stable/test-config --target both
+./scripts/generate-policy.sh test-config --dir policies/stable/test-config --target both --add-to-autoshift
 (cd tools && go test -tags integration ./internal/resolver/...)
 rm -rf policies/stable/test-config/
+git checkout -- autoshift/values/
 ```
 
 ### First-time setup validation
@@ -380,7 +383,7 @@ rm -rf policies/stable/test-config/
 # Check existing policies
 ls -la policies/
 
-# Validate ALL policies at once — renders every chart (PolicyGenerator dirs with a
+# Validate ALL policies at once: renders every chart (PolicyGenerator dirs with a
 # policy-generator-config.yaml AND the Helm holdouts with a Chart.yaml), resolves hub/spoke
 # templates, and checks the label contract. This is the canonical validation:
 make install-policy-generator          # one-time: stages kustomize + PG plugin into .tools/
@@ -479,7 +482,7 @@ vi policies/stable/my-component/manifests/my-component-config.yaml
 ```
 
 The generator drops a **bare** manifest under `manifests/` and adds a `policies[]` entry (with its
-dependency and placement) to `policy-generator-config.yaml` — PolicyGenerator generates the
+dependency and placement) to `policy-generator-config.yaml`. PolicyGenerator generates the
 `ConfigurationPolicy` + Placement + `PlacementBinding` and injects `remediationAction`/`evaluationInterval`.
 For a resource needing hub templates, loops, or conditionals, replace the placeholder with a bare
 `object-templates-raw:` manifest. You can also generate standalone configuration policies in a new directory:
@@ -492,20 +495,18 @@ For a resource needing hub templates, loops, or conditionals, replace the placeh
 ./scripts/generate-policy.sh
 ```
 
-See the `generate-policysh` section of `scripts/README.md` for all options including placement targets (`hub`, `spoke`, `both`, `all`) and dependency management.
+See the `generate-policy.sh` section of `scripts/README.md` for all options including placement targets (`hub`, `spoke`, `both`, `all`) and dependency management.
 
 ### Step 5: test and deploy
 
 ```bash
 # Validate your policy renders correctly (needs: make install-policy-generator)
-KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
-  --enable-alpha-plugins --enable-helm --load-restrictor LoadRestrictionsNone \
-  policies/stable/my-component/
+scripts/pg-render.sh policies/stable/my-component/
 # Full validation (helm render + hub/spoke resolution + label contract):
 cd tools && go test -tags integration -count=1 ./internal/resolver/... && cd ..
 
 # Commit and push to deploy
-git add policies/stable/my-component/ tools/testdata/my-component-uninstall.yaml
+git add policies/stable/my-component/ tools/testdata/my-component-uninstall.yaml autoshift/values/
 git commit -m "Add my-component operator with configuration"
 git push
 
@@ -530,14 +531,16 @@ flowchart LR
 
 ### Working with hub template functions
 
-AutoShiftv2 uses Red Hat Advanced Cluster Management hub templates to access cluster labels dynamically:
+AutoShiftv2 uses Red Hat Advanced Cluster Management hub templates to access cluster labels dynamically.
+Most examples on this page use the escaped form that a Helm chart needs, such as the four Helm holdouts.
+In a PolicyGenerator manifest, which Helm does not render, write `{{hub ... hub}}` and `{{ ... }}` directly:
 
 ```yaml
 # Access cluster labels for dynamic configuration
 channel: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/my-component-channel" | default "stable" {{ "hub}}" }}'
 
 # Conditional configuration based on labels
-'{{ "{{hub" }} $clusterType := index .ManagedClusterLabels "autoshift.io/cluster-type" | default "development" {{ "hub}}" }}'
+'{{ "{{hub" }} $clusterType := index .ManagedClusterLabels "autoshift.io/my-component-tier" | default "development" {{ "hub}}" }}'
 '{{ "{{hub" }} if eq $clusterType "production" {{ "hub}}" }}'
   replicas: 5
 '{{ "{{hub" }} else {{ "hub}}" }}'
@@ -580,23 +583,23 @@ holds it, so the value never travels.
 `policies/stable/gitops-agent/` follows this split for its hub-side policies, which also run on
 managed hubs. Its README explains the reasoning.
 
-#### Trim markers (`{{-` / `{{hub-`) — the indentation rule
+#### Trim markers (`{{-` / `{{hub-`): the indentation rule
 
 **How `{{-` works:** It trims all whitespace (spaces, tabs, newlines) to the left of the template tag until it hits non-whitespace content.
 
 **The critical rule:** Inside YAML block scalars (`|`), `{{-` template directives MUST be at the **same indentation level** as the content lines around them. If a `{{-` directive is at a shallower indent than the content above, the left-trim eats past the newline into the previous content line, merging two lines into one and producing invalid YAML.
 
 ```yaml
-# WRONG — directive at 16 spaces, content at 20 spaces
+# WRONG: directive at 16 spaces, content at 20 spaces
 # The {{- eats 4 extra spaces into the previous content line, merging the lines
                     spec:
                       imageSetRef:
                         name: {{ "{{" }} $imageSet {{ "}}" }}
                 {{ "{{-" }} if $condition {{ "}}" }}
                       mirrorRegistryRef: ...
-# Resolves to: "name: value      mirrorRegistryRef:" — broken YAML!
+# Resolves to: "name: value      mirrorRegistryRef:": broken YAML!
 
-# CORRECT — directive aligned with content at 20 spaces
+# CORRECT: directive aligned with content at 20 spaces
                     spec:
                       imageSetRef:
                         name: {{ "{{" }} $imageSet {{ "}}" }}
@@ -612,18 +615,19 @@ managed hubs. Its README explains the reasoning.
 **Never use `toYaml` without `autoindent`** in `object-templates-raw`. Plain `toYaml` outputs at column 0, which terminates any enclosing YAML block scalar (`|`) and corrupts the document. `autoindent` detects the surrounding indentation level and preserves it.
 
 ```yaml
-# WRONG — breaks out of the block scalar
+# WRONG: breaks out of the block scalar
 {{ "{{" }} $myDict | toYaml {{ "}}" }}
 
-# CORRECT — maintains indentation
+# CORRECT: maintains indentation
 {{ "{{" }} $myDict | toYaml | autoindent {{ "}}" }}
 ```
 
 #### Comments in object-templates-raw
 
-- `{{/* comment */}}` (Go-style, no trim) — **recommended**. Leaves a whitespace-only line that `{{-` trims naturally.
-- `{{- /* */ -}}` (trim markers) — **dangerous**. Merges adjacent lines.
-- `# YAML comment` — survives into output. Can merge with subsequent template lines.
+- `{{/* comment */}}` (Go-style, no trim): leaves a whitespace-only line that a following `{{-` trims.
+- `{{- /* comment */}}` (leading trim): leaves no blank line. Write it with exactly one space after `{{-`.
+- `{{- /* */ -}}` (trim on both sides): **dangerous**. Merges adjacent lines.
+- `# YAML comment`: survives into output. Can merge with subsequent template lines.
 - **Hub templates do NOT support comments.** `{{hub /* comment */ hub}}` is invalid and will cause a parse error. Only use Go-style comments (`{{/* */}}`) outside of `{{hub ... hub}}` delimiters.
 
 #### Blank lines inside `object-templates-raw`
@@ -696,11 +700,11 @@ The key pattern: a hub template can inject a value as a literal string, and a re
 
 ```yaml
 object-templates-raw: |
-  {{/*  Hub resolves this — reads config from rendered-config ConfigMap on the hub */}}
-  {{ "{{hub" }} $cm := (lookup "v1" "ConfigMap" "policies-autoshift" (printf "%s.rendered-config" .ManagedClusterName)) {{ "hub}}" }}
+  {{/*  Hub resolves this: reads config from rendered-config ConfigMap on the hub */}}
+  {{ "{{hub" }} $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) {{ "hub}}" }}
   {{ "{{hub-" }} $config := (index ($cm.data | default dict) "config" | default "" | fromYaml) {{ "hub}}" }}
   {{ "{{hub-" }} $hosts := (index $config "hosts" | default dict) {{ "hub}}" }}
-  {{/*  Spoke resolves this — looks up DNS config on the managed cluster */}}
+  {{/*  Spoke resolves this: looks up DNS config on the managed cluster */}}
   {{ "{{" }} $clusterDomain := ((lookup "config.openshift.io/v1" "DNS" "" "cluster").spec.baseDomain | default "") {{ "}}" }}
   {{/*  Hub injects the hostname string, spoke provides the domain */}}
   {{ "{{hub-" }} range $hostname, $host := $hosts {{ "hub}}" }}
@@ -787,7 +791,7 @@ Record the reasoning in the policy's `README.md` so the next reader knows why th
 ### Gating on cluster state
 
 A check that only reports, and never changes anything, belongs in the policy directory's `test/`
-subdirectory as its own policy with `remediationAction: inform`. Nineteen policy directories use
+subdirectory as its own policy with `remediationAction: inform`. Many policy directories use
 this pattern.
 
 ```
@@ -833,9 +837,7 @@ dependency only holds back the policy that declares it.
 vi policies/stable/my-component/manifests/my-component-config.yaml
 
 # 2. Validate changes
-KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
-  --enable-alpha-plugins --enable-helm --load-restrictor LoadRestrictionsNone \
-  policies/stable/my-component/
+scripts/pg-render.sh policies/stable/my-component/
 
 # 3. Update with different label values
 vi autoshift/values/clustersets/sbx.yaml
@@ -858,15 +860,15 @@ git push
 oc get policies -A | grep my-component
 
 # View policy details - namespace can be found from previous command
-oc describe policy policy-my-component-operator-install -n policies-autoshift
+oc describe policy policy-my-component-operator-install -n policies-<release>
 
 # View ArgoCD sync status
-oc get applications.argoproj.io -n openshift-gitops my-component -o yaml
+oc get applications.argoproj.io -n openshift-gitops autoshift-my-component -o yaml
 ```
 
 ### Working with Disconnected Environments
 
-Disconnected mirror configuration is centralized in `config.disconnected` within cluster or clusterset values files. It drives ImageDigestMirrorSet (IDMS) and ImageContentSourcePolicy (ICSP) generation. This single block drives both install-time (mirrorRegistryRef, ClusterImageSet, InfraEnv CA) and postinstall (IDMS/ICSP, CatalogSources) mirror config.
+Disconnected mirror configuration is centralized in `config.disconnected` within cluster or clusterset values files. It drives ImageDigestMirrorSet (IDMS) and ImageTagMirrorSet (ITMS) generation. This single block drives both install-time (mirrorRegistryRef, ClusterImageSet, InfraEnv CA) and postinstall (IDMS and ITMS, CatalogSources) mirror config.
 
 ```yaml
 # In autoshift/values/clusters/my-cluster.yaml or clustersets/managed.yaml
@@ -879,7 +881,7 @@ config:
         name: 'cluster-ca-bundle'
         key: 'ca-bundle.crt'
         namespace: 'cluster-install-secrets'
-      mirrors:                                    # `ImageDigestMirrorSet` (IDMS) — digest-based (Red Hat signed content)
+      mirrors:                                    # `ImageDigestMirrorSet` (IDMS): digest-based (Red Hat signed content)
         - source: quay.io/openshift-release-dev/ocp-release
           mirror: openshift/release-images
         - source: quay.io/openshift-release-dev/ocp-v4.0-art-dev
@@ -887,7 +889,7 @@ config:
         - source: registry.redhat.io
         - source: quay.io
         - source: registry.access.redhat.com
-      tagMirrors:                                 # ITMS — tag-based (certified/unsigned ISV operators)
+      tagMirrors:                                 # ITMS: tag-based (certified/unsigned ISV operators)
         - source: registry.connect.redhat.com
         - source: registry.gitlab.com
         - source: docker.io
@@ -908,10 +910,10 @@ labels:
 
 **What it configures:**
 - **cluster-install**: mirrorRegistryRef ConfigMap (registries.conf + CA), AgentClusterInstall, InfraEnv additionalTrustBundle, ClusterImageSet releaseImage pointing to mirror
-- **disconnected-mirror**: ImageDigestMirrorSet and ImageContentSourcePolicy (ICSP), CatalogSources (name = `{source}-{suffix}`), OperatorHub disable
+- **disconnected-mirror**: ImageDigestMirrorSet, ImageTagMirrorSet, CatalogSources (name = `{source}-{suffix}`), OperatorHub disable
 - **Operator policies**: source ternary reads `disconnected-mirror` + `mirror-catalog-suffix` labels
 
-**ClusterImageSet note:** The Assisted Installer does NOT use ImageDigestMirrorSet (IDMS) — the ClusterImageSet `releaseImage` must point directly to the mirror registry. AutoShift handles this automatically when `disconnected.mirrorRegistry.host` is set.
+**ClusterImageSet note:** The Assisted Installer does NOT use ImageDigestMirrorSet (IDMS); the ClusterImageSet `releaseImage` must point directly to the mirror registry. AutoShift handles this automatically when `disconnected.mirrorRegistry.host` is set.
 
 ```bash
 # Generate ImageSet for disconnected environments
@@ -954,9 +956,8 @@ hubClusterSets:
 #### Why subscription-name Is Required
 
 The `{operator}-subscription-name` label serves as the **canonical key** that links:
-1. **Label name** (e.g., `gitops`) → Used for enabling/disabling operators
+1. **Label name** (e.g., `gitops`) → Used for enabling or disabling operators
 2. **OLM package name** (e.g., `openshift-gitops-operator`) → Used in Subscriptions and mirroring
-3. **Policy directory** → Scripts locate the policy by matching the package name
 
 Without the subscription-name label, scripts cannot:
 - Include the operator in ImageSetConfiguration for disconnected mirroring
@@ -997,9 +998,7 @@ generator, its tests, the Makefile or the CI workflow, and on every push to main
 scheduled run. To render one policy the way the config management plugin does:
 
 ```bash
-KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
-  --enable-alpha-plugins --enable-helm --load-restrictor LoadRestrictionsNone \
-  policies/stable/my-component/
+scripts/pg-render.sh policies/stable/my-component/
 ```
 
 ### What the suite covers
@@ -1007,9 +1006,9 @@ KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
 | Test | What it covers |
 |---|---|
 | `TestPipeline_EndToEnd` | Five stages, all hard failures: Helm and kustomize render, hub resolution, spoke resolution, resolved-YAML validation including `<no value>` leaks, and the label contract |
-| `TestAutoShiftChart_ValuesProfiles` | The top-level chart against every clusterset profile, with each `clusters/_example*.yaml` layered onto `_example.yaml`. The only thing that executes `autoshift/templates/_validate-*.tpl` |
+| `TestAutoShiftChart_ValuesProfiles` | The top-level chart against every clusterset profile, with each `clusters/_example*.yaml` layered onto `_example.yaml`. The main coverage for `autoshift/templates/_validate-*.tpl` |
 | `TestPipeline_MutationSweep` | Introduces one deliberate defect per case and asserts the pipeline reports it, which proves the checks above detect a problem rather than only passing on clean input |
-| Empty-policy check, inside `TestPipeline_EndToEnd` | Fails a `ConfigurationPolicy` that applies no objects in every cluster profile. One with nothing to apply reports Compliant, so it shows green while enforcing nothing |
+| Empty-policy check, inside `TestPipeline_EndToEnd` | Fails a `ConfigurationPolicy` that applies no objects in every cluster profile. One with nothing to apply reports Compliant, so it looks healthy while enforcing nothing |
 | `TestPolicyNameLengths` | Fails a Policy name over 40 characters. With a 20-character policy namespace that reaches the 62-character limit on the replicated name, and the policy never arrives on the managed cluster. |
 | `TestVersionPins` | Fails a pinned version that disagrees with `versions.yaml`. Helm alone is pinned in four files, so this replaces a comment asking the next person to keep them identical |
 | `TestObjectTemplatesRaw_ParsesAsYAML` | Parses each resolved `object-templates-raw` block. The surrounding Policy can be valid YAML while the block inside it is not |
@@ -1028,8 +1027,8 @@ label such as `quay-db-mode` has three, and before scenarios two of them never r
 A scenario is a directory under `tools/testdata/scenarios/` holding input, a fake cluster and
 expected output: a `values.yaml` in the same shape as a file under `autoshift/values/`, optional
 `cluster/` objects for the policies to look up, and `expected/` objects the deployment must render,
-compared the way an ACM `musthave` compares. Adding one needs no Go. The format,
-with a worked example, is in [the scenarios README](https://github.com/auto-shift/autoshiftv2/blob/main/tools/testdata/scenarios/README.md).
+compared the way a `musthave` configuration policy compares. Adding one needs no Go. The format,
+with a worked example, is in [the scenarios README](../tools/testdata/scenarios/README.md).
 
 Add a scenario when a policy branches on a label or config value the example does not select, and
 put in `expected/` what the branch exists to produce, not only proof that it resolves.
@@ -1037,7 +1036,7 @@ put in `expected/` what the branch exists to produce, not only proof that it res
 ### Empty policies
 
 A `ConfigurationPolicy` with no objects to apply reports **Compliant**. That is the most dangerous
-failure mode here: a policy whose required input is missing enforces nothing and still shows green.
+failure mode here: a policy whose required input is missing enforces nothing and still reports Compliant.
 
 The check runs inside `TestPipeline_EndToEnd`, where the resolved output for every profile already
 exists, and fails a policy that applies nothing **in every** cluster profile. Empty in *some*
@@ -1054,9 +1053,11 @@ has a fix:
   all. Delete it and let the placement do the gating.
 - The policy genuinely cannot render anything, which is the defect the check exists to find.
 
+A manifest that only asserts, with `fail` calls and no `objectDefinition`, is exempt.
+
 Placement is deliberately not consulted when deciding whether to fail. Excusing a policy because no
 example profile satisfies its placement is what lets the second cause above survive, and it also
-hides missing testdata behind it.
+hides missing `testdata` behind it.
 
 ### What it does not cover
 
@@ -1107,7 +1108,7 @@ oc get policyreports -A
 
 3. **Generate and Develop Policy**
    ```bash
-   ./scripts/generate-operator-policy.sh my-operator my-operator --channel stable --namespace my-operator
+   ./scripts/generate-operator-policy.sh my-operator my-operator --channel stable --namespace my-operator --add-to-autoshift
    # Add operator-specific configuration
    ```
 
@@ -1119,7 +1120,7 @@ oc get policyreports -A
 
 5. **Submit Pull Request**
    ```bash
-   git add policies/stable/my-operator/
+   git add policies/stable/my-operator/ tools/testdata/my-operator-uninstall.yaml autoshift/values/
    git commit -m "Add my-operator policy with configuration"
    git push origin feature/add-my-operator-policy
    ```
@@ -1159,8 +1160,8 @@ oc get policyreports -A
 |-------|----------|
 | Policy not applying to cluster | Check cluster labels: `oc get managedcluster $CLUSTER_NAME -o yaml` |
 | Operator installation failing | Check OperatorPolicy status: `oc describe operatorpolicy OPERATOR_POLICY_NAME -n $CLUSTER_NAME` |
-| Template rendering errors | Check policy status: `oc describe policy POLICY_NAME -n policies-autoshift` |
-| ArgoCD sync failures | Check application status: `oc get applications.argoproj.io -n openshift-gitops POLICY_NAME -o yaml` |
+| Template rendering errors | Check policy status: `oc describe policy POLICY_NAME -n policies-<release>` |
+| ArgoCD sync failures | Check application status: `oc get applications.argoproj.io -n openshift-gitops autoshift-POLICY_NAME -o yaml` |
 | Policy stuck in NonCompliant | Check OperatorPolicy or ConfigurationPolicy status (see debug commands) |
 | Configuration not applied | Check ConfigurationPolicy status: `oc describe configurationpolicy CONFIG_POLICY_NAME -n $CLUSTER_NAME` |
 | Hub template processing issues | View policy propagator logs (see debug commands) |
@@ -1187,7 +1188,7 @@ oc get configurationpolicy -A
 oc describe configurationpolicy CONFIG_POLICY_NAME -n $CLUSTER_NAME
 
 # 3. Check specific policy details (use actual namespace from step 1)
-oc describe policy POLICY_NAME -n policies-autoshift
+oc describe policy POLICY_NAME -n policies-<release>
 
 # 4. Check ArgoCD application status
 oc get applications.argoproj.io -n openshift-gitops
@@ -1284,7 +1285,7 @@ oc get configurationpolicy -A -o custom-columns="NAMESPACE:.metadata.namespace,N
 
 # Get details for a specific non-compliant policy
 POLICY_NAME="policy-acs-operator-install"  # Example policy name
-POLICY_NAMESPACE="policies-autoshift"
+POLICY_NAMESPACE="policies-<release>"   # policies-autoshift for a release named autoshift
 
 # Check the main policy status
 oc describe policy $POLICY_NAME -n $POLICY_NAMESPACE
@@ -1298,14 +1299,14 @@ oc get configurationpolicy -A -o json | jq -r '.items[] | select(.metadata.label
 # Example: find all resources related to Red Hat Advanced Cluster Security for Kubernetes operator policy
 POLICY_NAME="policy-acs-operator-install"
 echo "=== Related OperatorPolicy resources ==="
-oc get operatorpolicy -A -o json | jq -r '.items[] | select(.metadata.labels["policy.open-cluster-management.io/policy"] == "policies-autoshift.'$POLICY_NAME'") | "\(.metadata.namespace)/\(.metadata.name)"'
+oc get operatorpolicy -A -o json | jq -r '.items[] | select(.metadata.labels["policy.open-cluster-management.io/policy"] == "'$POLICY_NAMESPACE'.'$POLICY_NAME'") | "\(.metadata.namespace)/\(.metadata.name)"'
 
 echo "=== Related ConfigurationPolicy resources ==="
-oc get configurationpolicy -A -o json | jq -r '.items[] | select(.metadata.labels["policy.open-cluster-management.io/policy"] == "policies-autoshift.'$POLICY_NAME'") | "\(.metadata.namespace)/\(.metadata.name)"'
+oc get configurationpolicy -A -o json | jq -r '.items[] | select(.metadata.labels["policy.open-cluster-management.io/policy"] == "'$POLICY_NAMESPACE'.'$POLICY_NAME'") | "\(.metadata.namespace)/\(.metadata.name)"'
 
 # Describe the related resources found above (replace with actual names from commands above)
 oc describe operatorpolicy install-operator-acs -n $CLUSTER_NAME
-oc describe configurationpolicy managed-cluster-security-ns -n $CLUSTER_NAME
+oc describe configurationpolicy policy-acs-operator-install -n $CLUSTER_NAME
 ```
 
 <a id="additional-resources"></a>
@@ -1313,7 +1314,7 @@ oc describe configurationpolicy managed-cluster-security-ns -n $CLUSTER_NAME
 
 ### Documentation
 - `scripts/README.md`
-- [OpenShift GitOps Documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/html/understanding_openshift_gitops/index)
+- [OpenShift GitOps Documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/discover-what_is_gitops)
 - [Red Hat Advanced Cluster Management Policy Framework](https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes/)
 
 ### Training
@@ -1325,4 +1326,4 @@ oc describe configurationpolicy managed-cluster-security-ns -n $CLUSTER_NAME
 
 ---
 
-**Ready to contribute?** Start by [creating your first policy](#creating-your-first-policy) or explore our the policies under `policies/` for examples!
+**Ready to contribute?** Start by [creating your first policy](#creating-your-first-policy) or explore the policies under `policies/` for examples!

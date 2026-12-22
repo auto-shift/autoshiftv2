@@ -71,7 +71,7 @@ agent read is a settable field on the `ArgoCD` CR (`principal.tls.secretName`,
 `principal.resourceProxy.secretName`, `principal.resourceProxy.caSecretName`, `agent.tls.*`), so
 the names are ours and the upstream `argocd-agent-*` defaults are only defaults.
 
-Four names are NOT ours and must stay as they are:
+Three names are NOT ours and must stay as they are:
 
 | Name | Who fixes it |
 |---|---|
@@ -85,9 +85,9 @@ trust anchor, and both reporting Compliant.
 
 ## Things that will bite you
 
-**The preamble is MIRRORED** with `gitops-dev`. It builds the team-to-mode map both charts depend
-on, including the synthetic `infra` entry. Change it in one place and you must change it in the
-other.
+**The preamble is MIRRORED** with `gitops-dev`. It builds the team-to-mode map both policies depend
+on, including the synthetic `infra` entry. It is kept in three places: `gitops-dev.yaml`, `agent-hub/`
+and `agent-spoke/`. Change it in one and you must change it in all three.
 
 **Build the mode map before looping WHERE A DERIVED MODE CAN SATISFY THE GATE.** Iterating
 `.ManagedClusterLabels` only sees clusters that carry the label, so it misses infra wherever the infra

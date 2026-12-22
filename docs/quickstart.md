@@ -3,13 +3,13 @@
 This guide walks through a complete AutoShift installation from start to finish.
 
 > [!TIP]
-> **Just want to try AutoShift or see how a values change behaves?** There is a fast, local-only path that installs AutoShift with `helm` from your working copy — edit a values file and re-apply, no commit/push/ArgoCD sync required. It is for **development and demos, not production**. See [Alternative (development): Deploy directly with Helm](#alternative-development-deploy-directly-with-helm).
+> **Just want to try AutoShift or see how a values change behaves?** There is a fast, local-only path that installs AutoShift with `helm` from your working copy: edit a values file and re-apply, with no commit, push, or ArgoCD sync required. It is for **development and demos, not production**. See [Alternative (development): Deploy directly with Helm](#alternative-development-deploy-directly-with-helm).
 
 ## Prerequisites
 
 * A Red Hat OpenShift cluster at 4.20+ to act as the **hub** cluster
 * [helm](https://helm.sh/docs/intro/install/) installed locally
-* The OpenShift CLI [oc](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/cli_tools/openshift-cli-oc#installing-openshift-cli) installed locally
+* The OpenShift CLI [oc](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/get_started-cli_installing_cli) installed locally
 * Fork or clone of this repository (for Source installation)
 
 ### Minimum hub cluster requirements
@@ -35,7 +35,7 @@ All hub clusters **must** have the following configuration in their `hubClusterS
 
 ### Step 1: login to the hub cluster
 
-Login to the **hub** cluster through the [`oc` utility](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/cli_tools/openshift-cli-oc#cli-logging-in_cli-developer-commands).
+Login to the **hub** cluster through the [`oc` utility](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/get_started-cli_logging_in).
 
 ```console
 oc login --token=sha256~lQ...dI --server=https://api.cluster.example.com:6443
@@ -44,7 +44,7 @@ oc login --token=sha256~lQ...dI --server=https://api.cluster.example.com:6443
 > [!NOTE]
 > You can also use the devcontainer in `.devcontainer/`, which carries `oc`, `helm` and the rest of the toolchain at the versions this repository pins, for amd64 and arm64. Open the repository in it, or run the prebuilt image from your clone with `podman run -it --rm -v "$PWD:/workspaces/autoshiftv2:Z" -w /workspaces/autoshiftv2 quay.io/autoshift/devcontainer:main`, which mounts the repository the install steps read. From the container, log in as usual with `oc login`, or copy your kubeconfig into it with `podman cp ${cluster_dir}/auth/kubeconfig ${container-name}:/workspaces/.kube/config`.
 
-If installing in a disconnected or internet-disadvantaged environment, update the values in `policies/stable/openshift-gitops/values.yaml` and `advanced-cluster-management/values.yaml` (the Red Hat Advanced Cluster Management bootstrap chart's own values — the Red Hat Advanced Cluster Management policy is a PolicyGenerator dir and no longer carries a `values.yaml`) with the source mirror registry, otherwise leave these values as is. In an air-gapped environment the default catalogs do not exist when these charts install, so set `source` in both files to a mirrored `CatalogSource` you create first, for example from the `cs-*.yaml` files that `oc mirror` writes. AutoShift then moves both subscriptions to its own mirrored catalogs; see [disconnected deployments](disconnected.md).
+If installing in a disconnected or internet-disadvantaged environment, update the values in `policies/stable/openshift-gitops/values.yaml` and `advanced-cluster-management/values.yaml` (the Red Hat Advanced Cluster Management bootstrap chart's own values; the Red Hat Advanced Cluster Management policy is a PolicyGenerator dir and no longer carries a `values.yaml`) with the source mirror registry, otherwise leave these values as is. In an air-gapped environment the default catalogs do not exist when these charts install, so set `source` in both files to a mirrored `CatalogSource` you create first, for example from the `cs-*.yaml` files that `oc mirror` writes. AutoShift then moves both subscriptions to its own mirrored catalogs; see [disconnected deployments](disconnected.md).
 
 If your clone of AutoShiftv2 requires credentials or you want to add credentials to any other git repos you can do this in the `openshift-gitops/values.yaml` file before installing. This can also be done in the OpenShift GitOps GUI after install.
 
@@ -62,7 +62,7 @@ If your clone of AutoShiftv2 requires credentials or you want to add credentials
 > ```
 >
 > `acm-cli-downloads` is where Red Hat Advanced Cluster Management has shipped the PolicyGenerator binary since 2.15.
-> It belongs to the `MultiClusterHub` console component, so it appears partway through the `MultiClusterHub` reconcile
+> It belongs to the `MultiClusterHub` console component, so it is created partway through the `MultiClusterHub` reconcile
 > rather than alongside the operator. Earlier releases of AutoShift read the binary from
 > `multicluster-operators-hub-subscription`, which came up sooner; if you are following older notes, that is the change.
 
@@ -88,20 +88,20 @@ Using helm, install OpenShift Red Hat Advanced Cluster Management on the hub clu
 helm upgrade --install advanced-cluster-management advanced-cluster-management
 ```
 
-Test if Red Hat Advanced Cluster Management has installed correctly, this may take some time:
+Test if Red Hat Advanced Cluster Management has installed correctly, this can take some time:
 
 ```console
 oc get mch -A -w
 ```
 
-This command should return something like this:
+This command should return output similar to the following:
 
 ```console
 NAMESPACE                 NAME              STATUS       AGE     CURRENTVERSION   DESIREDVERSION
-open-cluster-management   multiclusterhub   Installing   2m35s                    2.13.2
-open-cluster-management   multiclusterhub   Installing   3m41s                    2.13.2
-open-cluster-management   multiclusterhub   Installing   5m15s                    2.13.2
-open-cluster-management   multiclusterhub   Running      6m28s   2.13.2           2.13.2
+open-cluster-management   multiclusterhub   Installing   2m35s                    5.0.1
+open-cluster-management   multiclusterhub   Installing   3m41s                    5.0.1
+open-cluster-management   multiclusterhub   Installing   5m15s                    5.0.1
+open-cluster-management   multiclusterhub   Running      6m28s   5.0.1            5.0.1
 ```
 
 > [!NOTE]
@@ -118,7 +118,7 @@ open-cluster-management   multiclusterhub   Running      6m28s   2.13.2         
 > note there).
 
 > [!IMPORTANT]
-> If Red Hat OpenShift GitOps is already installed on the cluster, find out how before running the
+> If Red Hat OpenShift GitOps is already installed on the cluster, discover how it was installed before running the
 > following command. `helm list -A --filter '^openshift-gitops$'` lists a release when this chart
 > installed it.
 >
@@ -167,9 +167,9 @@ This mode needs Helm 4. Helm 4 applies adopted resources with server-side apply,
 version 3.17, but it does not patch an adopted custom resource during `install`: the release reports
 success while the `Subscription` keeps its previous configuration.
 
-AutoShift manages the whole `Subscription` environment variable list and sets only
-`DISABLE_DEFAULT_ARGOCD_INSTANCE` and `ARGOCD_CLUSTER_CONFIG_NAMESPACES`, at installation and later
-through the `openshift-gitops` policy. Make every decision in steps 1 to 3 before you install.
+AutoShift manages the whole `Subscription` environment variable list. The chart sets only
+`DISABLE_DEFAULT_ARGOCD_INSTANCE` and `ARGOCD_CLUSTER_CONFIG_NAMESPACES`. The `openshift-gitops` policy
+later sets those two and `ARGOCD_PRINCIPAL_TLS_SERVER_ALLOW_GENERATE`. Make every decision in steps 1 to 3 before you install.
 
 1. Inspect the existing installation. The commands in this section use the default `Subscription`
    name and namespace, both `openshift-gitops-operator`. If the existing operator uses others, find
@@ -180,11 +180,11 @@ through the `openshift-gitops` policy. Make every decision in steps 1 to 3 befor
    List the variables the `Subscription` sets:
 
    ```console
-   oc get subscription openshift-gitops-operator -n openshift-gitops-operator -o jsonpath='{.spec.config.env}'
+   oc get subscriptions.operators.coreos.com openshift-gitops-operator -n openshift-gitops-operator -o jsonpath='{.spec.config.env}'
    ```
 
-   If the output contains any variable other than the two above, stop. This mode removes it, there
-   is no value to carry it over, and the existing operator may depend on it.
+   If the output contains any variable other than those three, stop. This mode removes it, there
+   is no value to carry it over, and the existing operator might depend on it.
 
    Then record the values the operator runs with now, including its defaults for variables the
    `Subscription` does not set:
@@ -230,7 +230,7 @@ through the `openshift-gitops` policy. Make every decision in steps 1 to 3 befor
    off adds the chart's channel and source settings to an adopted `Subscription`. Upgrade an
    existing release with its saved values, as the note before the standard command describes.
 
-5. Verify the result. Run the `oc get subscription` command from step 1 again and compare it with
+5. Verify the result. Run the `oc get subscriptions.operators.coreos.com` command from step 1 again and compare it with
    what you requested:
 
    - `ARGOCD_CLUSTER_CONFIG_NAMESPACES` lists `<argo-namespace>` and every namespace from step 2,
@@ -279,7 +279,7 @@ After the installation is complete, verify that all the pods in the `openshift-g
 oc get pods -n openshift-gitops
 ```
 
-This command should return something like this:
+This command should return output similar to the following:
 
 ```console
 NAME                                                      READY   STATUS    RESTARTS   AGE
@@ -290,38 +290,36 @@ infra-gitops-applicationset-controller-569d557545-v6h9n   1/1     Running   0   
 infra-gitops-dex-server-795959b7b6-2klqf                  1/1     Running   0          2m31s
 infra-gitops-redis-648748fc4c-8s87h                       1/1     Running   0          2m31s
 infra-gitops-repo-server-54b97c8bd5-fdx49                 2/2     Running   0          2m31s
-infra-gitops-repo-server-54b97c8bd5-h2frr                 2/2     Running   0          2m31s
-infra-gitops-repo-server-54b97c8bd5-kbnhp                 2/2     Running   0          2m31s
 infra-gitops-server-7b67dbd55f-2rtkb                      1/1     Running   0          2m31s
 ```
 
-Verify that the pod/s in the `openshift-gitops-operator` namespace are running.
+Verify that the pods in the `openshift-gitops-operator` namespace are running.
 
 ```console
 oc get pods -n openshift-gitops-operator
 ```
 
-This command should return something like this:
+This command should return output similar to the following:
 
 ```
 NAME                                                            READY   STATUS    RESTARTS   AGE
 openshift-gitops-operator-controller-manager-664966d547-vr4vb   2/2     Running   0          65m
 ```
 
-Test if OpenShift GitOps was installed correctly, this may take some time:
+Test if OpenShift GitOps was installed correctly, this can take some time:
 
 ```console
 oc get argocd -A
 ```
 
-This command should return something like this:
+This command should return output similar to the following:
 
 ```console
 NAMESPACE          NAME               AGE
 openshift-gitops   infra-gitops       29s
 ```
 
-If this is not the case you may need to run `helm upgrade ...` command again.
+If this is not the case you might need to run `helm upgrade ...` command again.
 
 ### Step 4: install AutoShift
 
@@ -329,9 +327,9 @@ If this is not the case you may need to run `helm upgrade ...` command again.
 > The previously installed OpenShift GitOps and Red Hat Advanced Cluster Management will be controlled by AutoShift after it is installed for version upgrading
 
 > [!TIP]
-> **Just developing or demoing?** Skip the following ArgoCD Application and install AutoShift with `helm` straight from your working copy. Edit a values file and re-apply, no commit/push/ArgoCD sync required. See [Alternative (development): Deploy directly with Helm](#alternative-development-deploy-directly-with-helm) just below.
+> **Just developing or demoing?** Skip the following ArgoCD Application and install AutoShift with `helm` straight from your working copy. Edit a values file and re-apply, with no commit, push, or ArgoCD sync required. See [Alternative (development): Deploy directly with Helm](#alternative-development-deploy-directly-with-helm) just below.
 
-Update your values file with desired feature flags and repo URL as defined in the [Autoshift Cluster Labels Values Reference](values-reference.md).
+Update your values file with the feature flags you need and the repo URL as defined in the [Autoshift Cluster Labels Values Reference](values-reference.md).
 
 Using helm and the values you set for cluster labels, install AutoShift. Here is an example that uses the hub values file:
 
@@ -394,7 +392,7 @@ EOF
 > [!WARNING]
 > This path is for **development and demos only, not production**. It installs the AutoShift ApplicationSet with `helm` from your local working copy instead of creating the `autoshift` ArgoCD Application. Production deployments should use the preceding ArgoCD Application so that AutoShift is self-managed and reconciled by GitOps.
 
-Instead of pointing an ArgoCD Application at values files committed in Git, you can render the `autoshift` chart directly against your **local** values files. This you can edit a values file and re-apply immediately — no commit, push, or ArgoCD sync round-trip — which is the fastest way to see how a values change behaves.
+Instead of pointing an ArgoCD Application at values files committed in Git, you can render the `autoshift` chart directly against your **local** values files. This way you can edit a values file and re-apply immediately, with no commit, push, or ArgoCD sync round-trip, which is the fastest way to see how a values change behaves.
 
 Run this from the **root of your clone**:
 
@@ -406,20 +404,20 @@ helm upgrade --install autoshift ./autoshift \
   -f autoshift/values/clustersets/managed.yaml
 ```
 
-Add any per-cluster override files the same way (for example `-f autoshift/values/clusters/my-cluster.yaml`). To iterate, edit a values file and re-run the same command — Helm re-renders the ApplicationSet with your new values.
+Add any per-cluster override files the same way (for example `-f autoshift/values/clusters/my-cluster.yaml`). To iterate, edit a values file and re-run the same command; Helm re-renders the ApplicationSet with your new values.
 
 > [!IMPORTANT]
 > Only **values** are read locally. The ApplicationSet still pulls the policy **charts** from Git (`autoshiftGitRepo` / `autoshiftGitBranchTag`, default `auto-shift/autoshiftv2` @ `main`). So local edits to *values files* take effect on the next `helm upgrade`, but edits to *policy templates* only apply after you push them and point the chart at that branch:
 > ```console
 > helm upgrade --install autoshift ./autoshift -n openshift-gitops \
 >   --set autoshiftGitRepo=https://github.com/<you>/autoshiftv2.git \
->   --set `autoshiftGitBranchTag`=<your-branch> \
+>   --set autoshiftGitBranchTag=<your-branch> \
 >   -f autoshift/values/global.yaml \
 >   -f autoshift/values/clustersets/hub.yaml \
 >   -f autoshift/values/clustersets/managed.yaml
 > ```
 
-Because Helm owns the ApplicationSet in this mode, there is **no** `autoshift` ArgoCD Application — so `oc get application.argoproj.io autoshift` (used in Step 6) will not exist. Verify with the ApplicationSet and the generated per-policy Applications instead:
+Because Helm owns the ApplicationSet in this mode, there is **no** `autoshift` ArgoCD Application, so `oc get application.argoproj.io autoshift` (used in Step 6) will not exist. Verify with the ApplicationSet and the generated per-policy Applications instead:
 
 ```console
 oc get applicationset autoshift-policies -n openshift-gitops
@@ -443,7 +441,7 @@ For managed clusters, assign them to their clusterset the same way:
 oc label managedcluster <cluster-name> cluster.open-cluster-management.io/clusterset=managed --overwrite
 ```
 
-Alternatively, you can assign clusters through the Red Hat Advanced Cluster Management Console at **All Clusters > Infrastructure > Clusters > Cluster Sets**. When provisioning a new cluster from Red Hat Advanced Cluster Management, you can also select the desired clusterset at time of creation.
+Alternatively, you can assign clusters through the Red Hat Advanced Cluster Management Console at **All Clusters > Infrastructure > Clusters > Cluster Sets**. When provisioning a new cluster from Red Hat Advanced Cluster Management, you can also select the clusterset you need at time of creation.
 
 ### Step 6: verify
 
@@ -457,8 +455,8 @@ oc get applications.argoproj.io -n openshift-gitops | grep autoshift
 # Check ACM policies
 oc get policies -A
 
-# View policy compliance
-oc get policies -n open-cluster-policies
+# View policy compliance (the namespace is policies-<release>, so policies-autoshift for the autoshift Application created above)
+oc get policies -n policies-autoshift
 ```
 
 that is it. Welcome to OpenShift Platform Plus and all of its many capabilities!
@@ -467,7 +465,7 @@ that is it. Welcome to OpenShift Platform Plus and all of its many capabilities!
 
 ## Installation from OCI release
 
-For production or version-pinned deployments, AutoShift can be installed directly from OCI artifacts hosted on Quay — no git clone required.
+For production or version-pinned deployments, AutoShift can be installed directly from OCI artifacts hosted on Quay, with no git clone required.
 
 ### Option a: using the install scripts
 
@@ -526,16 +524,22 @@ oc get mch -A -w
 ```
 
 > [!NOTE]
-> This does take roughly 10 min to install. You can proceed to installing AutoShift while this is installing but you will not be able to verify AutoShift or select a `clusterset` until this is finished.
+> This does take roughly 10 min to install. Wait for it to finish before Step 3.
 
 #### Step 3: bootstrap GitOps from OCI
 
-> [!NOTE]
-> Red Hat Advanced Cluster Management is installed first in both installation methods, so there
-> is one order to remember. OCI mode does not strictly require it: OCI deploys prerendered Helm
-> charts rather than the PolicyGenerator `ConfigManagementPlugin`, so the GitOps repo-server has
-> no dependency on the Red Hat Advanced Cluster Management image. That dependency, and therefore
-> the hard ordering requirement, applies to Source installations.
+> [!IMPORTANT]
+> Red Hat Advanced Cluster Management must be installed first, as in a Source installation. By
+> default the GitOps chart installs the PolicyGenerator plugin in the repo-server and takes its image
+> from the `acm-cli-downloads` deployment, so the image is empty when that deployment does not exist.
+> OCI mode deploys prerendered Helm charts and never calls the plugin, so you can remove the
+> dependency by adding `--set gitops.policyGenerator.enabled=false` to the following command.
+
+Confirm that the deployment is available:
+
+```console
+oc rollout status deploy/acm-cli-downloads -n open-cluster-management --timeout=15m
+```
 
 ```bash
 helm upgrade --install openshift-gitops ${OCI_REPO}/bootstrap/openshift-gitops \
@@ -698,10 +702,10 @@ oc get pods -n open-cluster-management
 oc get managedcluster local-cluster --show-labels
 
 # Check placement
-oc get placement -n open-cluster-policies
+oc get placement -n policies-<release>
 
 # Check policy status
-oc describe policy <policy-name> -n open-cluster-policies
+oc describe policy <policy-name> -n policies-<release>
 ```
 
 ### ArgoCD application not syncing

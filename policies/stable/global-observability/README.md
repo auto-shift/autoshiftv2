@@ -20,7 +20,7 @@ This chart owns only the rollup. Base MultiCluster Observability (MCO), includin
 | Intermediate hub | `global-observability: 'true'`, `self-managed: 'false'` | Stages that secret into the observability namespace and patches the MCOA `PrometheusAgent` templates with a global remote-write |
 | Workload cluster | none | Receives the patched agent and secret through MCOA replication; dual-writes automatically |
 
-`self-managed` is the placement discriminator. The global hub already receives metrics from its own managed clusters through native MCOA, so injecting a "write to global hub" remote-write there would be a self-loop. The prometheus PolicySet therefore excludes `self-managed: 'true'`.
+`self-managed` is the placement discriminator. The global hub already receives metrics from its own managed clusters through native MCOA, so injecting a "write to global hub" remote-write there would be a self-loop. The prometheus placement therefore excludes `self-managed: 'true'`.
 
 ## Policies
 
@@ -32,12 +32,12 @@ This chart owns only the rollup. Base MultiCluster Observability (MCO), includin
 
 ## Placement
 
-Both PolicySets also require `acm-observability: 'true'`, so the policies land only where `policy-acm-observability` is placed. Without that predicate a dependency on it can sit Pending forever.
+Both placements also require `acm-observability: 'true'`, so the policies land only where `policy-acm-observability` is placed. Without that predicate a dependency on it can sit Pending forever.
 
-| PolicySet | Policies | Placement |
+| Placement | Policies | Criteria |
 |-----------|----------|-----------|
-| `policyset-global-observability-secrets` | `*-secrets` | `global-observability: 'true'` AND `acm-observability: 'true'` AND `self-managed: 'true'` |
-| `policyset-global-observability-prometheus` | `*-prom-test`, `*-prometheus` | `global-observability: 'true'` AND `acm-observability: 'true'` AND `self-managed: 'false'` |
+| `placement-policy-global-observability-secrets` | `*-secrets` | `global-observability: 'true'` AND `acm-observability: 'true'` AND `self-managed: 'true'` |
+| `placement-policy-global-observability-prometheus` | `*-prom-test`, `*-prometheus` | `global-observability: 'true'` AND `acm-observability: 'true'` AND `self-managed: 'false'` |
 
 ## Dependencies
 
@@ -82,7 +82,7 @@ Optional targets beyond the built-in rollup. Each entry:
 | `url` | yes | (required) | Remote-write endpoint URL |
 | `caFile` / `certFile` / `keyFile` | yes | (required) | TLS paths inside the agent pod (`/etc/prometheus/secrets/<secret-name>/...`) |
 | `remoteTimeout` | no | `30s` | Remote-write timeout |
-| `onSelfManagedHub` | no | `false` | `false`: intermediate hubs only; `true`: every hub that carries this config |
+| `onSelfManagedHub` | no | `false` | `false`: intermediate hubs only; `true`: also applies where the hub is self-managed. The prometheus policy is placed only on hubs with `self-managed: 'false'`, so nothing under `config.globalObservability` takes effect on the global hub |
 | `secretRef.name` / `secretRef.namespace` | no | (optional) | Hub Secret replicated into the observability namespace and mounted into the agent |
 
 Keep secret names short and alphanumeric-terminated. MCOA generates `secret-<name>` volume names truncated to 63 characters; a cut that lands on a non-alphanumeric character silently breaks the agent StatefulSet.
@@ -91,20 +91,19 @@ Removing an `additionalRemoteWrites` entry does take effect: the prometheus poli
 
 ## Built-in rollup defaults
 
-Hard-coded in the chart. Override only when the AutoShift release name (and therefore the policy namespace) is not `autoshift`.
+Hard-coded in the chart.
 
 | Value | Default | Description |
 |-------|---------|-------------|
 | Observability namespace | `open-cluster-management-observability` | Hub namespace where MCOA templates and staged secrets live |
-| Agent templates patched | `mcoa-default-platform-metrics-collector-global`, `mcoa-default-user-workload-metrics-collector-global` | MCOA-owned `PrometheusAgent` names |
+| Agent templates patched | `mcoa-default-platform-metrics-collector-global*`, `mcoa-default-user-workload-metrics-collector-global*` | MCOA-owned `PrometheusAgent` names; the suffix depends on the release |
 | Rollup remote-write name | `acm-global-observability` | Built-in entry injected on intermediate hubs |
 | Rollup secret name | `global-observability-secrets` | Coalesced mTLS + URL secret |
-| Rollup secret namespace | `policies-autoshift` | Where the secrets policy writes on the global hub |
+| Rollup secret namespace | The policy namespace, `policies-<release>` | Where the secrets policy writes on the global hub |
 | Rollup timeout | `30s` | Built-in remote-write timeout |
 | TLS mount paths | `/etc/prometheus/secrets/global-observability-secrets/{ca.crt,tls.crt,tls.key}` | Paths the agent uses for the rollup |
 
-> [!IMPORTANT]
-> The secrets policy writes into `policy_namespace` (`policies-<release-name>`, default `policies-autoshift`), but the rollup reads from the hard-coded `secretNamespace` default. If the AutoShift Application is released under another name, override `spokeAgent.globalHubRollup.secretNamespace` to match or the secret copy fails silently.
+The secrets policy writes into the policy namespace, and the prometheus policy copies the secret from the same namespace, because the repo-server substitutes `${POLICY_NAMESPACE}` in both. Any AutoShift release name works.
 
 ## Prerequisites
 
@@ -114,7 +113,7 @@ On every participating hub:
 - `coo: 'true'` so the Cluster Observability Operator runs the `PrometheusAgent`s
 - Object storage for that hub's own MCO stack (`acm-observability-storage: 'noobaa'` or `'external-s3'`; see the quick start)
 
-For `additionalRemoteWrites` with `secretRef`, the referenced Secret must exist on the hub in the given namespace before the prometheus policy runs.
+For `additionalRemoteWrites` with `secretRef`, the referenced Secret must exist in the policy namespace, `policies-<release>`, on the global hub before the prometheus policy runs. Hub template lookups cannot read any other namespace.
 
 ## Examples
 
@@ -141,21 +140,6 @@ hubClusterSets:
             userWorkloadLogs: 'true'
             userWorkloadMetrics: 'true'
             userWorkloadTraces: 'true'
-      globalObservability:
-        scrapeInterval: '300s'
-        logLevel: 'warn'
-        # Optional: fan out to an external sink from every hub
-        additionalRemoteWrites:
-        - name: external-monitoring
-          onSelfManagedHub: true
-          url: https://external.example.com/api/v1/receive
-          remoteTimeout: 30s
-          caFile: /etc/prometheus/secrets/external-certs/ca.crt
-          certFile: /etc/prometheus/secrets/external-certs/tls.crt
-          keyFile: /etc/prometheus/secrets/external-certs/tls.key
-          secretRef:
-            name: external-certs
-            namespace: some-ns
 ```
 
 ### Intermediate hub (managed by the global hub)
@@ -178,6 +162,17 @@ hubClusterSets:
       globalObservability:
         scrapeInterval: '300s'
         logLevel: 'warn'
+        # Optional: fan out to an external sink as well
+        additionalRemoteWrites:
+        - name: external-monitoring
+          url: https://external.example.com/api/v1/receive
+          remoteTimeout: 30s
+          caFile: /etc/prometheus/secrets/external-certs/ca.crt
+          certFile: /etc/prometheus/secrets/external-certs/tls.crt
+          keyFile: /etc/prometheus/secrets/external-certs/tls.key
+          secretRef:
+            name: external-certs
+            namespace: policies-autoshift   # the policy namespace, policies-<release>
 ```
 
 Workload clusters need no labels. The patched `PrometheusAgent` template and its secret arrive through MCOA replication from their intermediate hub. The minimum enablement for the whole rollup is `global-observability`, the correct `self-managed` value, plus `acm-observability` and `coo` on each hub.

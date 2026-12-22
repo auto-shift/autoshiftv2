@@ -47,22 +47,22 @@ clusters:
   my-cluster:
     labels:
       cloudnative-pg: 'true'
-      cloudnative-pg-channel: 'fast'  # Override channel for this cluster
+      cloudnative-pg-channel: 'candidate'  # Override channel for this cluster
 ```
 
-Labels are defined in values files only — never directly on managed clusters. The cluster-labels policy handles propagating these labels from the values files to managed clusters.
+Labels are defined in values files only, never directly on managed clusters. The cluster-labels policy handles propagating these labels from the values files to managed clusters.
 
 ### AutoShift Policy Discovery
-New policies are automatically discovered by the ApplicationSet. In Git mode, the ApplicationSet uses a `policies/*` wildcard to pick up all subdirectories. No manual registration is required — simply adding your policy folder under `policies/` is sufficient.
+New policies are automatically discovered by the ApplicationSet. In Git mode, the ApplicationSet picks up every `policies/stable/*`, `policies/certified/*` and `policies/community/*` directory that holds a `kustomization.yaml`. No manual registration is required; adding your policy folder under one of those three directories is sufficient.
 
 ## Configuration
 
 ### Namespace Scope
 This operator is configured as:
 - **Cluster-scoped**: Manages resources across all namespaces (default)
-- **Namespace-scoped**: Limited to specific target namespaces (if `targetNamespaces` enabled in values.yaml)
+- **Namespace-scoped**: Limited to specific target namespaces (if `targetNamespaces` is set in `manifests/kustomization.yaml`)
 
-To change scope, edit `values.yaml` and uncomment/configure the `targetNamespaces` field.
+To change scope, set the `targetNamespaces` field under `valuesInline` in `manifests/kustomization.yaml`.
 
 ### Version Control
 This policy supports AutoShift's operator version control system:
@@ -141,176 +141,88 @@ After operator installation, check what Custom Resources are available:
 oc get pods -n openshift-operators
 
 # Check available CRDs
-oc get crds | grep cloudnative-pg
+oc get crds | grep cnpg.io
 
 # Explore CRD specifications
 oc explain <CustomResourceName>
 ```
 
 ### 2. Create Configuration Policies
-Add operator-specific configuration policies to `templates/` directory.
+Add operator custom resources as bare manifests in a directory of their own, such as `config/`,
+because `manifests/` holds a `kustomization.yaml` and PolicyGenerator renders only what that file
+lists. PolicyGenerator wraps the manifests into the `ConfigurationPolicy` and `Policy`, so do not write
+those by hand. Inline hub templates work in a plain manifest. Use
+`object-templates-raw` for loops, conditionals or multi-line output:
 
-#### Common Patterns:
-- `policy-cloudnative-pg-config.yaml` - Main configuration
-- `policy-cloudnative-pg-<feature>.yaml` - Feature-specific configs
-
-#### Template Structure:
 ```yaml
-{{- $policyName := "policy-cloudnative-pg-config" }}
-{{- $placementName := "placement-policy-cloudnative-pg-config" }}
-
-apiVersion: policy.open-cluster-management.io/v1
-kind: Policy
-metadata:
-  name: {{ $policyName }}
-  namespace: {{ .Values.policy_namespace }}
-  annotations:
-    policy.open-cluster-management.io/standards: NIST SP 800-53
-    policy.open-cluster-management.io/categories: CM Configuration Management
-    policy.open-cluster-management.io/controls: CM-2 Baseline Configuration
-spec:
-  disabled: false
-  dependencies:
-    - name: policy-cloudnative-pg-operator-install
-      namespace: {{ .Values.policy_namespace }}
-      apiVersion: policy.open-cluster-management.io/v1
-      compliance: Compliant
-      kind: Policy
-  policy-templates:
-    - objectDefinition:
-        apiVersion: policy.open-cluster-management.io/v1
-        kind: ConfigurationPolicy
-        metadata:
-          name: cloudnative-pg-config
-        spec:
-          remediationAction: enforce
-          severity: high
-          evaluationInterval:
-            compliant: {{ ((($.Values.autoshift).evaluationInterval).compliant) | default "10m" }}
-            noncompliant: {{ ((($.Values.autoshift).evaluationInterval).noncompliant) | default "30s" }}
-          object-templates:
-            - complianceType: musthave
-              objectDefinition:
-                apiVersion: # Your operator's API version
-                kind: # Your operator's Custom Resource
-                metadata:
-                  name: cloudnative-pg-config
-                  namespace: {{ .Values.cloudnativePg.namespace }}
-                spec:
-                  # Your operator-specific configuration
-                  # Use dynamic labels when needed:
-                  # setting: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/cloudnative-pg-setting" | default "default-value" {{ "hub}}" }}'
-          pruneObjectBehavior: None
----
-# Use same placement as operator install or create specific targeting
-apiVersion: cluster.open-cluster-management.io/v1beta1
-kind: Placement
-metadata:
-  name: {{ $placementName }}
-  namespace: {{ .Values.policy_namespace }}
-spec:
-  clusterSets:
-  {{- range $clusterSet, $value := $.Values.hubClusterSets }}
-    - {{ $clusterSet }}
-  {{- end }}
-  {{- range $clusterSet, $value := $.Values.managedClusterSets }}
-    - {{ $clusterSet }}
-  {{- end }}
-  predicates:
-    - requiredClusterSelector:
-        labelSelector:
-          matchExpressions:
-            - key: 'autoshift.io/cloudnative-pg'
-              operator: In
-              values:
-              - 'true'
-  tolerations:
-    - key: cluster.open-cluster-management.io/unreachable
-      operator: Exists
-    - key: cluster.open-cluster-management.io/unavailable
-      operator: Exists
----
-apiVersion: policy.open-cluster-management.io/v1
-kind: PlacementBinding
-metadata:
-  name: {{ $placementName }}
-  namespace: {{ .Values.policy_namespace }}
-placementRef:
-  name: {{ $placementName }}
-  apiGroup: cluster.open-cluster-management.io
-  kind: Placement
-subjects:
-  - name: {{ $policyName }}
-    apiGroup: policy.open-cluster-management.io
-    kind: Policy
+# config/cloudnative-pg-config.yaml
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: <operator apiVersion>
+      kind: <CustomResource>
+      metadata:
+        name: cloudnative-pg-config
+        namespace: openshift-operators
+      spec:
+        setting: '{{hub index .ManagedClusterLabels "autoshift.io/cloudnative-pg-setting" | default "default-value" hub}}'
 ```
+
+Then add a `policies[]` entry in `policy-generator-config.yaml` that points at it, with a dependency
+on `policy-cloudnative-pg-operator-install`.
 
 ### 3. Reference Examples
 **Study similar complexity policies:**
-- **Simple**: `policies/stable/openshift-gitops/` - Basic operator + ArgoCD config
+- **Simple**: `policies/stable/opentelemetry/` - Basic operator install
 - **Medium**: `policies/stable/advanced-cluster-security/` - Multiple related policies
-- **Complex**: `policies/stable/metallb/` - Multiple configuration types (L2, BGP, etc.)
+- **Complex**: `policies/stable/metallb/` - Multiple configuration types (L2, BGP, and so on)
 - **Advanced**: `policies/stable/openshift-data-foundation/` - Storage cluster configuration
 
 ### 4. AutoShift Labels
-Add configuration labels to `values.yaml` and use in templates:
+Document every new `autoshift.io/cloudnative-pg-*` label in `autoshift/values/clustersets/_example.yaml`, or
+the label contract in the validation suite fails, and read it in manifests:
 
 ```yaml
-# Add to values.yaml AutoShift Labels Documentation:
-# cloudnative-pg-setting<string>: Configuration option (default: 'value')
-# cloudnative-pg-feature-enabled<bool>: Enable optional feature (default: 'false')
-# cloudnative-pg-provider<string>: Provider-specific config (default: 'generic')
-
-# Use in templates:
-setting: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/cloudnative-pg-setting" | default "default-value" {{ "hub}}" }}'
+# Use in manifests (PolicyGenerator manifests take bare hub delimiters, no Helm escaping):
+setting: '{{hub index .ManagedClusterLabels "autoshift.io/cloudnative-pg-setting" | default "default-value" hub}}'
 ```
 
 ## Common Patterns
 
 ### CSV Status Checking (Optional)
-For operators that need installation verification:
+For operators that need installation verification, put the status assertion in its own manifest under
+`test/` and give it its own `policies[]` entry with `remediationAction: inform`:
+
 ```yaml
-- objectDefinition:
-    apiVersion: policy.open-cluster-management.io/v1
-    kind: ConfigurationPolicy
-    metadata:
-      name: cloudnative-pg-csv-status
-    spec:
-      remediationAction: inform
-      severity: high
-      evaluationInterval:
-        compliant: {{ ((($.Values.autoshift).evaluationInterval).compliant) | default "10m" }}
-        noncompliant: {{ ((($.Values.autoshift).evaluationInterval).noncompliant) | default "30s" }}
-      object-templates:
-        - complianceType: musthave
-          objectDefinition:
-            apiVersion: operators.coreos.com/v1alpha1
-            kind: ClusterServiceVersion
-            metadata:
-              namespace: {{ .Values.cloudnativePg.namespace }}
-            status:
-              phase: Succeeded
+# test/cloudnative-pg-csv-status.yaml
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: cloudnative-pg.v1.x.x  # required: without a name, any succeeded CSV in the namespace matches
+  namespace: openshift-operators
+status:
+  phase: Succeeded
 ```
 
 ## Troubleshooting
 
 ### Policy Not Applied
 1. Check cluster labels: `oc get managedcluster <cluster> --show-labels`
-2. Verify placement: `oc get placement -n open-cluster-policies`
-3. Check policy status: `oc describe policy policy-cloudnative-pg-operator-install`
+2. Verify placement: `oc get placement -n policies-<release>`
+3. Check policy status: `oc describe policy policy-cloudnative-pg-operator-install -n policies-<release>`
 
 ### Operator Installation Issues
-1. Check subscription: `oc get subscription -n openshift-operators`
+1. Check subscription: `oc get subscriptions.operators.coreos.com -n openshift-operators`
 2. Check install plan: `oc get installplan -n openshift-operators`
 3. Verify operator source exists: `oc get catalogsource -n openshift-marketplace`
 
 ### Template Rendering Issues
 1. Validate rendering: `cd tools && go test -tags integration ./internal/resolver/...`
-2. Check hub escaping: Look for `{{ "{{hub" }} ... {{ "hub}}" }}` patterns
+2. Check hub templates: PolicyGenerator manifests use bare `{{hub ... hub}}` delimiters, with no Helm `{{ "{{hub" }}` escaping
 3. Read the failure: the suite names the chart and the stage that failed (render, hub resolution, spoke resolution, YAML validation, label contract)
 
 ## Resources
 - [Operator Documentation](https://operatorhub.io/operator/cloudnative-pg) - Find your operator details
 - [AutoShift Developer Guide](../../../docs/developer-guide.md) - Comprehensive policy development guide
-- [ACM Policy Documentation](https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes) - Policy syntax reference in Governence Section
+- [Red Hat Advanced Cluster Management for Kubernetes documentation](https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes) - Policy syntax reference in Governance Section
 - [Similar Policies](../../README.md) - Browse other policies for patterns and examples

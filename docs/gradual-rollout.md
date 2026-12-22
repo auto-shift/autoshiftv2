@@ -13,7 +13,7 @@ Migrate clusters by moving them from one clusterset to another.
 
 ## How it works
 
-When `versionedClusterSets: true`, the version/branch is automatically appended to all ClusterSet names:
+When `versionedClusterSets: true`, the version or branch is automatically appended to all ClusterSet names:
 
 **OCI Mode** (uses `autoshiftOciVersion`):
 
@@ -43,7 +43,7 @@ Release name 'autoshift-0-0-1' produces policy namespace 'policies-autoshift-0-0
 ```
 
 Therefore the Application name must be **11 characters or fewer**, which rules out the obvious
-`autoshift-0-0-1`. This guide uses `as-0-0-1` / `as-0-0-2` — short enough, and the version stays
+`autoshift-0-0-1`. This guide uses `as-0-0-1` / `as-0-0-2`: short enough, and the version stays
 visible in the namespace. `autoshift1` and `shift-0-0-1` also fit.
 
 Note this limit applies to the **Application name only**. The clusterset suffix is independent: it
@@ -81,7 +81,7 @@ spec:
         - values/global.yaml
         - values/clustersets/hub.yaml
         - values/clustersets/managed.yaml
-      # Inline values are for deployment identity only — what makes THIS deployment different.
+      # Inline values are for deployment identity only: what makes THIS deployment different.
       values: |
         autoshift:
           dryRun: false
@@ -90,7 +90,7 @@ spec:
         autoshiftOciRepo: oci://quay.io/autoshift/policies
 
         # Recommended in OCI mode: prerendered charts never use the policy-generator CMP, and
-        # values/global.yaml defaults it to true for git mode. Not required — leaving it true
+        # values/global.yaml defaults it to true for git mode. Not required; leaving it true
         # only configures a sidecar nothing calls.
         policyGenerator: false
 
@@ -115,7 +115,7 @@ EOF
 ### 2. Assign clusters to v0.0.1
 
 There are two ways to do this. The imperative form that follows is fine for a sandbox or a one-off, but for
-a real rollout prefer the **declarative** path — see
+a real rollout prefer the **declarative** path. See
 [Declarative migration](#declarative-migration-preferred) before you start labelling by hand.
 
 ```bash
@@ -177,7 +177,7 @@ spec:
         versionedClusterSets: true
 
         # Only the DELTA from the curated profiles. Helm deep-merges maps, so this adds tempo
-        # to the labels from hub.yaml/managed.yaml — it does not replace them.
+        # to the labels from hub.yaml/managed.yaml; it does not replace them.
         hubClusterSets:
           hub:
             labels:
@@ -239,11 +239,18 @@ oc get managedclusters -l cluster.open-cluster-management.io/clusterset=hub-0-0-
 oc get managedclusters -l cluster.open-cluster-management.io/clusterset=managed-0-0-1
 # Should return empty
 
-# Delete old AutoShift deployment
-oc delete application.argoproj.io as-0-0-1 -n openshift-gitops
+# These Applications carry no finalizer, so add one or deletion leaves everything they created running
+for app in as-0-0-1 as-0-0-1-cluster-labels as-0-0-1-cluster-config-maps; do
+  oc patch applications.argoproj.io "$app" -n openshift-gitops --type=merge \
+    -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}'
+done
 
-# Clustersets will be cleaned up with the application, or manually:
-oc delete managedclusterset hub-0-0-1 managed-0-0-1
+# Delete old AutoShift deployment
+oc delete applications.argoproj.io as-0-0-1 -n openshift-gitops
+
+# Confirm nothing of the old release is left
+oc get applications.argoproj.io,applicationsets.argoproj.io -n openshift-gitops | grep as-0-0-1
+oc get managedclusterset hub-0-0-1 managed-0-0-1
 ```
 
 ## Declarative migration (preferred)
@@ -262,22 +269,28 @@ clusters:
       versionTag: '0.0.2'        # the release that should own this cluster
 ```
 
-`versionTag` is sanitized exactly like the deployment's own suffix (dots and slashes to dashes,
+Both release Applications must load this same file, for example from an
+[external values repository](external-values-repo.md). The Applications shown earlier load only the
+profiles packaged in the chart, so they never read a commit to it. The two releases must also see the
+same `versionTag`; see [cluster-set-assignment](cluster-set-assignment.md).
+
+`versionTag` is sanitized exactly as the deployment's own suffix is (dots and slashes to dashes,
 lowercased), so `0.0.2` resolves to `managed-0-0-2`.
 
 A wave is then a **commit** that bumps `versionTag` for N clusters; ArgoCD reconciles it; `git revert`
 is the rollback. Two properties matter for rollouts:
 
-- **Owner-guarded**: a deployment only re-stamps clusters it already owns, so two releases running
-  side by side cannot fight over a cluster, and a cluster you assigned by hand is never stolen.
-- **`oc label` is not a durable override** for a cluster under cluster-set-assignment — the policy
+- **Owner-guarded**: a deployment only stamps clusters that are unowned or that it already owns, so two releases running
+  side by side cannot fight over a cluster. A cluster you assigned by hand that no deployment owns is
+  stamped as soon as `config.clusterSet` is set for it.
+- **`oc label` is not a durable override** for a cluster under cluster-set-assignment; the policy
   will re-stamp it. Move it in git instead.
 
 Omit `clusterSet` entirely to keep managing that cluster's membership manually.
 
 ## Rollback
 
-Move clusters back to the old version — in git, by reverting the `versionTag` change:
+Move clusters back to the old version in git, by reverting the `versionTag` change:
 
 ```bash
 git revert <wave-commit>
@@ -290,7 +303,7 @@ oc label managedcluster spoke-cluster-1 cluster.open-cluster-management.io/clust
 ```
 
 Because the old deployment is still running and its clusterset still exists, rollback is just
-membership moving back — no redeploy.
+membership moving back, with no redeploy.
 
 ## Monitoring
 
@@ -341,10 +354,10 @@ With `versionedClusterSets: true`, names are automatically generated:
 
 ## See also
 
-- [external-values-repo.md](external-values-repo.md) — keep these values in your own repo instead of
+- [external-values-repo.md](external-values-repo.md): keep these values in your own repo instead of
   inline, and combine them with the chart through a multi-source Application
-- [cluster-set-assignment.md](cluster-set-assignment.md) — declarative clusterset membership
-- [ocp-upgrade.md](ocp-upgrade.md) — by using this same wave model to stage OpenShift upgrades
+- [cluster-set-assignment.md](cluster-set-assignment.md): declarative clusterset membership
+- [ocp-upgrade.md](ocp-upgrade.md): staging OpenShift upgrades with this same wave model
 
 ## Support
 

@@ -99,7 +99,7 @@ Ready=False AuthorinoNotReady: listener secret name authorino-server-cert not fo
 ```
 
 This policy drives `spec.listener.tls.enabled` from a managed-cluster lookup of the Secret, so the
-sequence runs itself: Authorino starts with TLS off, its Service appears,
+sequence runs itself: Authorino starts with TLS off, its Service is created,
 `policy-rhcl-authorino-cert` annotates it, service-ca issues the Secret, and the next evaluation
 turns TLS on. Three details make this the only arrangement that converges:
 
@@ -168,7 +168,7 @@ MCP catalog in Red Hat OpenShift AI needs it. On 1.4 it is not included.
 ## Disconnected
 
 Connectivity Link supports disconnected installs
-([Install Connectivity Link, chapter 2](https://access.redhat.com/documentation/en-us/red_hat_connectivity_link/1.5/html-single/install_connectivity_link/index#con-rhcl-install-disconnected_rhcl-install-disconnected)).
+([Connectivity Link in disconnected environments](https://docs.redhat.com/en/documentation/red_hat_connectivity_link/latest/install-con_rhcl_install_disconnected)).
 On 1.5 the Kuadrant Operator deploys the Authorino, Limitador, DNS and MCP Gateway components from
 images that are also the `rhcl-operator` bundle's related images, so mirroring `rhcl-operator` with
 oc-mirror brings all of them. Two things to cover in the mirror configuration:
@@ -181,7 +181,7 @@ oc-mirror brings all of them. Two things to cover in the mirror configuration:
   Connectivity Link catalog nor the OpenShift release payload. The cluster ingress operator
   installs the `servicemeshoperator3` package itself, at the exact version it names in its
   `GATEWAY_API_OPERATOR_VERSION` setting (`servicemeshoperator3.v3.3.1` on OpenShift 4.22.18), and
-  no Subscription or CSV for it appears that a mirror check would notice. Mirror that package at
+  it creates no Subscription or CSV that a mirror check would notice. Mirror that package at
   that version from `redhat-operator-index`: a channel-head-only mirror skips it once the
   `stable` head moves on, and without it there is no `istiod` and no Gateway. Read the version
   from the running cluster with

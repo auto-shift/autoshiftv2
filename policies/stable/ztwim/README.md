@@ -1,4 +1,4 @@
-# ztwim
+# `ztwim`
 
 Deploys the Red Hat **Zero Trust Workload Identity Manager** operator and its SPIRE control plane,
 giving every workload on the cluster a short-lived, cryptographically verifiable SPIFFE identity
@@ -28,13 +28,13 @@ failure modes in this component report success, so start with the inform policie
 | `policy-ztwim-federation-mesh-effective` | inform only: the mesh produced a resource per peer domain | same |
 | `policy-ztwim-ready` | inform only: SPIRE server readiness | same as install |
 | `policy-ztwim-datastore-effective` | inform only: the server runs on the datastore that was asked for | same as install |
-| `policy-ztwim-nested-hub` | gRPC Route, per-spoke kubeconfig, `k8s_psat` patch, downstream entries | `ztwim-nested-role: 'hub'` |
-| `policy-ztwim-nested-spoke` | trust bundle, upstream agent, upstream CSI, upstream authority | `ztwim-nested-role: 'spoke'` |
-| `policy-ztwim-nested-auto-reset` | deletes the spoke's operands so a changed chain takes effect | `+ ztwim-nested-auto-reset: 'true'` |
-| `policy-ztwim-nested-auto-resume` | restores create-only mode once the reset has been applied | same |
-| `policy-ztwim-nested-hub-effective` | inform only: hub-side policies actually produced something | `ztwim-nested-role: 'hub'` |
-| `policy-ztwim-nested-spoke-effective` | inform only: spoke-side policies actually produced something | `ztwim-nested-role: 'spoke'` |
-| `policy-ztwim-nested-spoke-chained` | inform only: the CA chain actually formed | `ztwim-nested-role: 'spoke'` |
+| `policy-ztwim-nested-hub` | gRPC Route, per-spoke kubeconfig, `k8s_psat` patch, downstream entries | `ztwim-nested-role: 'hub'` or `'both'` |
+| `policy-ztwim-nested-spoke` | trust bundle, upstream agent, upstream CSI, upstream authority | `ztwim-nested-role: 'spoke'` or `'both'` |
+| `policy-ztwim-nested-auto-reset` | scales the spoke's SPIRE server to 0 and **deletes its datastore volume claim** so a changed chain takes effect | `+ ztwim-nested-auto-reset: 'true'` |
+| `policy-ztwim-nested-auto-resume` | scales the SPIRE server back to 1 after the reset | same |
+| `policy-ztwim-nested-hub-effective` | inform only: hub-side policies actually produced something | `ztwim-nested-role: 'hub'` or `'both'` |
+| `policy-ztwim-nested-spoke-effective` | inform only: spoke-side policies actually produced something | `ztwim-nested-role: 'spoke'` or `'both'` |
+| `policy-ztwim-nested-spoke-chained` | inform only: the CA chain actually formed | `ztwim-nested-role: 'spoke'` or `'both'` |
 | `policy-ztwim-operand-drift` | inform only: operands still on the previous release's images | same as install |
 | `policy-ztwim-operand-reconcile` | deletes a stale operand so the operator recreates it | `autoshift.io/ztwim-operand-reconcile: 'true'` |
 
@@ -57,8 +57,9 @@ SPIRE CA is self-signed, which is enough to start issuing SVIDs on a single clus
 
 All settings are data, so they live in `config.ztwim` rather than in labels. The full shape is in
 [`autoshift/values/clustersets/_example.yaml`](../../../autoshift/values/clustersets/_example.yaml).
-Every key is optional for a standalone cluster. Nested SPIRE is the exception: it requires
-`trustDomain` and `nested.hubEndpoint`, neither of which has a useful default.
+Every key is optional. In nested SPIRE a `spoke` inherits `trustDomain` from the hub, and the policy
+fails if it cannot read it. Set `trustDomain` explicitly on a `both` cluster, which does not inherit it.
+`nested.hubEndpoint` is derived from the hub's Route.
 
 | Key | Default | Notes |
 |---|---|---|
@@ -69,14 +70,14 @@ Every key is optional for a standalone cluster. Nested SPIRE is the exception: i
 | `persistence` | `5Gi`, `ReadWriteOnce` | Datastore volume. `storageClass` is omitted unless set. |
 | `datastore` | `sqlite3` | See the database note below. |
 | `datastore.external` | omitted | Points SPIRE at a database AutoShift does not run. Suppresses the CloudNativePG cluster. |
-| `datastore.tlsSecretName` | omitted | Client certificate authentication instead of a password. |
+| `datastore.tlsSecretName` | omitted | Client certificate authentication instead of a password. PostgreSQL rejects it today, because the Operator mounts the key world-readable. |
 | `upstreamAuthority` | omitted | Chains the SPIRE CA under an external authority. |
 | `federatedTrustDomains` | empty | One `ClusterFederatedTrustDomain` per foreign domain. Requires the `ztwim-federation` label. |
 | `federation` | omitted | `SpireServer.spec.federation`: this server's own bundle endpoint and peers. Distinct from the row above. |
 | `federation.bundleEndpoint.profile` | `https_spiffe` | How peers authenticate this endpoint. Immutable once set. |
 | `federation.publishEndpointRoute` | `'true'` | Publishes the bundle endpoint under the `*.apps` wildcard. |
 | `federation.bundleEndpointHost` | derived from the Route | The name peers fetch from when the Route is off. |
-| `federation.publishBundleJwks` | `'true'` | Runs the CronJob that republishes this bundle as JWKS. Only `https_spiffe` needs it. |
+| `federation.publishBundleJwks` | `'true'` | Runs the CronJob that republishes this bundle as JWKS. Required on every member of a federation mesh. |
 | `federation.bundleJwksSchedule` | `'*/10 * * * *'` | Schedule for that conversion. |
 | `bundleConfigMap` | `spire-bundle` | ConfigMap the server publishes its trust bundle into. |
 | `subscriptionName` | operator package name | Override only for a mirrored or renamed package. |
@@ -164,7 +165,8 @@ in `manifests/cnpg` and the password read from the Secret it generates.
 > **The password lands in the `SpireServer` resource on all three paths.** `connectionString` is a
 > plain string and the CRD has no secret reference for it, so options 2 and 3 keep the credential out
 > of git but not off the cluster. `datastore.tlsSecretName` is the CRD's own answer: client
-> certificate authentication, with no password in the string at all. It is passed through when set
+> certificate authentication, with no password in the string at all. It does not work with PostgreSQL
+> today; see [Fields the API refuses to change](#fields-the-api-refuses-to-change). It is passed through when set
 > and is the right choice for production, but the certificate has to be trusted by the database,
 > which is work on the database rather than here.
 
@@ -174,14 +176,14 @@ would mint the trust domain's certificate authority against it, and swapping the
 discards that authority and makes every agent re-attest. On a running cluster the same substitution
 is destructive outright, putting SQLite over a live database under `musthave` and enforce.
 
-The barrier is inform only and Compliant on every cluster that did not ask for postgres, so it stalls
-nothing else. It shares a placement with `policy-ztwim-config` because an ACM dependency resolves
+The barrier is inform only and Compliant on every cluster that did not ask for PostgreSQL, so it stalls
+nothing else. It shares a placement with `policy-ztwim-config` because a policy dependency resolves
 against the depending cluster's own copy of a policy. While it is NonCompliant the operand policy is
 Pending, so a new cluster waits and a running `SpireServer` keeps its datastore. The template carries
 the same protection independently: it omits the `datastore` key rather than write SQLite over a live
 database, and `musthave` never removes a field it is not given.
 
-A cluster that asks for postgres and supplies no credentials therefore does not deploy SPIRE at all.
+A cluster that asks for PostgreSQL and supplies no credentials therefore does not deploy SPIRE at all.
 That is deliberate. The alternative builds a certificate authority on the wrong datastore and
 destroys it later.
 
@@ -247,11 +249,11 @@ AutoShift: no setting in this policy changes it. When the pod is down, agents ke
 `config.ztwim.defaultX509Validity` expires, one hour by default, after which the trust domain stops
 issuing. Plan maintenance inside that window.
 
-**The persistence fields are immutable, and the API enforces it.** The custom resource definition
-carries validation rules rejecting any change to `persistence.size`, `accessMode` or
-`storageClass`, so editing `config.ztwim.persistence` after the first deployment makes the policy
-fail rather than drift. Resizing means deleting the `SpireServer` resource, which discards the
-certificate authority unless the volume is preserved by hand, so choose the size at install time.
+**Changing persistence recreates the `SpireServer`.** The custom resource definition rejects any change
+to `persistence.size`, `accessMode` or `storageClass`, so when you edit `config.ztwim.persistence` the
+policy deletes the `SpireServer` and creates it again. The certificate authority survives in the
+datastore, because the existing volume claim is kept. For the same reason the new size does not resize
+that volume, so choose the size at install time.
 
 **Federation cannot be turned off once enabled.** A validation rule states that federation
 configuration cannot be removed once set, so even editing the resource directly will not clear it.
@@ -266,9 +268,10 @@ singletons in the same way.
 
 ### Fields the API refuses to change
 
-Every rule below is enforced by the custom resource definitions, so **changing** one of these
-values after the first deployment is rejected and the policy reports NonCompliant. Undoing one means
-deleting the resource, which discards the certificate authority.
+Every rule below is enforced by the custom resource definitions. **Changing** `trustDomain`,
+`clusterName` or `bundleConfigMap` after the first deployment is rejected and the policy reports
+NonCompliant. The other fields belong to the `SpireServer`, which the policy deletes and recreates to
+apply the change.
 
 **Removing** a key behaves differently, and quietly. These manifests use `complianceType: musthave`,
 which merges: when a key disappears from values the template stops emitting the field, and nothing
@@ -282,9 +285,9 @@ refuse if the field is one of the immutable ones.
 | `config.ztwim.trustDomain` | immutable |
 | `config.ztwim.clusterName` | immutable |
 | `config.ztwim.bundleConfigMap` | immutable |
-| `config.ztwim.persistence.size`, `.accessMode`, `.storageClass` | immutable |
+| `config.ztwim.persistence.size`, `.accessMode`, `.storageClass` | immutable; the policy recreates the `SpireServer` |
 | `config.ztwim.federation` | cannot be removed once set |
-| `config.ztwim.federation.bundleEndpoint.profile` | immutable once set |
+| `config.ztwim.federation.bundleEndpoint.profile` | immutable once set; the policy recreates the `SpireServer` |
 | `config.ztwim.federation.bundleEndpoint.httpsWeb` | cannot switch between `acme` and `servingCert` |
 
 Three further rules reject a resource outright rather than on change: `upstreamAuthority` accepts
@@ -301,8 +304,8 @@ operator mounts `tlsSecretName` world-readable at mode 0644, which the PostgreSQ
 **The datastore defaults to SQLite.** That is a single replica backed by one volume, which is
 appropriate for most clusters but is not highly available. The CRD also accepts `postgres` and
 `mysql`. Note that `connectionString` is a literal string with no secret reference, so a connection
-string carrying a password must not be committed to a values file. Use client certificate
-authentication through `datastore.tlsSecretName` instead.
+string carrying a password must not be committed to a values file. Keep the password in a Secret and
+let the policy assemble the string.
 
 ## Scheduling and resources
 
@@ -380,7 +383,7 @@ chained check is what catches it.
 
 A hub SPIRE server signs the spoke's intermediate CA, so both clusters chain to one root. Enable it
 with `autoshift.io/ztwim-nested-role` set to `hub` on the signing cluster and `spoke` on each signed
-cluster, plus the two required config keys:
+cluster, and, if you do not use the default trust domain, set it on the hub:
 
 ```yaml
 config:
@@ -388,9 +391,9 @@ config:
     trustDomain: 'spire.example.com'
 ```
 
-`trustDomain` must be the **same literal on both ends**. The spoke's upstream-authority plugin
-derives the expected upstream server ID from its own trust domain, so a mismatch fails the TLS
-handshake with `unexpected ID`. It is deliberately not derived: it is a fleet-wide choice, and
+A spoke inherits the hub's `trustDomain`. If you set it on the spoke as well, it must be the **same
+literal**. The spoke's upstream-authority plugin derives the expected upstream server ID from its own
+trust domain, so a mismatch fails the TLS handshake with `unexpected ID`. It is a fleet-wide choice, and
 changing it later is destructive.
 
 The hub endpoint needs no configuration. The spoke-side policy runs hub templates, which resolve
@@ -399,7 +402,7 @@ it if the host ever changes. Set `nested.hubEndpoint` only to override that, for
 balancer in front of the hub. Both the upstream agent and the upstream-authority plugin use it, and
 the plugin dials it on port 443.
 
-No external secret store is involved. The spoke's TokenReview credential comes from ACM's
+No external secret store is involved. The spoke's TokenReview credential comes from the hub's
 `ManagedServiceAccount` add-on, and the hub assembles the kubeconfig from state it already holds.
 The hub trust bundle is public CA material, delivered by a hub template.
 
@@ -421,16 +424,19 @@ endpoint and keeps it current on its own.
 AutoShift seeds `trustDomainBundle`, because the default profile needs it. Under `https_spiffe` a
 member authenticates its peer by the SPIFFE SVID that peer presents, so it must already hold the
 peer's bundle before it can complete the first fetch. The field takes a SPIFFE bundle in JWKS form
-rather than the PEM that SPIRE's own `spire-bundle` ConfigMap holds, and nothing in a policy
+rather than the PEM held in the `spire-bundle` ConfigMap that SPIRE itself maintains, and nothing in a policy
 template can convert between them, so each member runs a small CronJob that republishes its own
 bundle as JWKS into a `ztwim-bundle-jwks` ConfigMap. The mesh policy reads that through a
 `ManagedClusterView` and writes it into each peer's resource.
 
 Setting the field to PEM is worse than leaving it off: the API server accepts it, the resource keeps
 an empty status, the policy reports Compliant, and the controller manager silently drops the
-relationship with `Ignoring invalid ClusterFederatedTrustDomain` in its log. Under `https_web` the
-seed is unnecessary, because that profile's whole point is that no trust has to exist in advance,
-and the CronJob can be turned off with `config.ztwim.federation.publishBundleJwks: 'false'`. See
+relationship with `Ignoring invalid ClusterFederatedTrustDomain` in its log.
+
+The mesh supports only `https_spiffe`, and it creates a relationship only for a peer whose JWKS exists.
+Do not turn off the CronJob on a mesh member with `config.ztwim.federation.publishBundleJwks: 'false'`
+unless you maintain that ConfigMap by hand. To federate over `https_web`, which needs no seed, define
+the peers yourself in `config.ztwim.federatedTrustDomains`. See
 [Workload identity topology](../../../docs/workload-identity-topology.md) for why the conversion runs
 locally rather than fetching the endpoint.
 
@@ -456,11 +462,11 @@ publish the endpoint peers fetch from. Note that enabling federation on a cluste
 in create-only mode for nesting does not take effect until its operands are recreated, because the
 Operator cannot rewrite the generated configuration while that mode is on.
 
-**Under `https_web`, each member's ingress wildcard certificate has to be one its peers trust.**
+**Under `https_web`, which the mesh does not manage, each peer's ingress wildcard certificate has to be one its peers trust.**
 AutoShift publishes the bundle endpoint on a Route under `*.apps.<baseDomain>`, and `https_web`
 authenticates that endpoint with ordinary web public key infrastructure. A stock Red Hat OpenShift
 cluster signs its ingress wildcard with a per-cluster self-signed authority, which a peer rejects.
-Set `config.certManager.ingressCert` with a real issuer on every member, or run the mesh on
+Set `config.certManager.ingressCert` with a real issuer on every peer, or federate
 clusters whose ingress already carries a publicly issued wildcard. The backend certificate is not
 part of this: the Route re-encrypts, so only what the router presents has to be trusted.
 
@@ -491,7 +497,7 @@ oc logs -n zero-trust-workload-identity-manager spire-server-0 -c spire-controll
 
 Every spoke costs the hub one `ManagedServiceAccount`, one key in the `spoke-kubeconfigs` Secret,
 and two `ClusterStaticEntry` resources. The pod specification does not grow: all spoke kubeconfigs
-share one Secret, mounted once at `/run/spire/spoke-kubeconfigs`, where each key appears as a file.
+share one Secret, mounted once at `/run/spire/spoke-kubeconfigs`, where each key becomes a file.
 
 The limit is therefore the Secret, not the pod. Kubernetes caps a Secret at 1048576 bytes of
 decoded data, so:
@@ -540,8 +546,11 @@ Measure it for a real fleet rather than assuming:
 
 ```bash
 oc get secret spoke-kubeconfigs -n zero-trust-workload-identity-manager \
-  -o jsonpath='{.data}' | wc -c        # divide 1048576 by the per-spoke share
+  -o jsonpath='{.data}' | wc -c
 ```
+
+The output counts base64 text, and the 1048576 byte limit applies to the decoded data. Multiply the
+result by 3/4, divide it by the number of spokes, then divide 1048576 by that per-spoke share.
 
 Two further limits arrive before any hardware does:
 
@@ -556,6 +565,11 @@ one. Nesting is a tree and nothing requires it to be two levels deep.
 
 Set `autoshift.io/ztwim-nested-role` to `both` on the middle tier. A regional hub is then a nested
 spoke of the hub-of-hubs and a nested hub to its own spokes, squaring whatever one hub carries.
+
+> [!IMPORTANT]
+> The root does not enroll a `both` cluster automatically. Its hub-side templates select only clusters
+> whose `ztwim-nested-role` is `spoke`, so the root creates no kubeconfig, `k8s_psat` entry or downstream
+> entry for the middle tier.
 
 Both manifest sets are placed by the **hub-of-hubs** instance, because a regional hub is not managed
 by its own Red Hat Advanced Cluster Management and cannot place policies on itself. One label has to
@@ -582,17 +596,19 @@ oc delete pvc spire-data-spire-server-0 -n zero-trust-workload-identity-manager
 oc scale sts spire-server -n zero-trust-workload-identity-manager --replicas=1
 ```
 
-Do this only after all three nested policies report Compliant. Setting
+Do this only after `policy-ztwim-nested-hub`, `policy-ztwim-nested-spoke` and
+`policy-ztwim-nested-spoke-effective` report Compliant. `policy-ztwim-nested-spoke-chained` stays
+NonCompliant until the datastore is cleared. Setting
 `autoshift.io/ztwim-nested-auto-reset` to `'true'` has a policy do it instead, once the spoke's
 configuration is correct and its server is ready. If the chain can never form, that policy clears the
 datastore again after every restart, so leave it off unless the fleet is too large to do this by hand.
 
 ### Why there are three inform checks
 
-An enforcing policy that renders **no** object templates reports **Compliant** — ACM's own words are
+An enforcing policy that renders **no** object templates reports **Compliant**; the governance framework's own status message says it
 *"contains no object templates to check, and thus has no violations"*. The nested manifests guard
-their output on inputs being present, so a missing `trustDomain` or an unresolved image makes a
-policy render nothing and go green while doing nothing at all.
+their output on inputs being present, so an unresolved image makes a
+policy render nothing and report Compliant while doing nothing at all.
 
 The three inform policies exist because an enforcing policy's own status is therefore not evidence
 that it did anything:
@@ -625,7 +641,7 @@ oc get cm spire-bundle -n zero-trust-workload-identity-manager -o jsonpath='{.da
 # on the spoke; same digest means the spoke trusts the hub root
 ```
 
-On the hub, the spoke's agent appears in `spire-server agent list` as
+On the hub, the spoke's agent is listed in `spire-server agent list` as
 `spiffe://<trust-domain>/spire/agent/k8s_psat/<spoke>/<uid>`, and
 `spire-server entry show -downstream` lists the spoke's server entry with `Downstream: true`.
 

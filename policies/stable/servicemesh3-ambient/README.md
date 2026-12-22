@@ -33,7 +33,7 @@ S3 backend.
 | Core mesh | `policy-servicemesh3-ambient` |
 | Tempo Operator | `policy-tempo-operator-install` |
 | OpenTelemetry Operator | `policy-opentelemetry-operator-install` |
-| Red Hat OpenShift Data Foundation (ODF) storage cluster | `policy-storage-cluster-test` |
+| Red Hat OpenShift Data Foundation storage cluster | `policy-storage-cluster-test` |
 
 ## Configuration labels
 
@@ -72,16 +72,17 @@ hubClusterSets:
 
 | Component | Namespace | Resource |
 |---|---|---|
-| Namespaces | istio-system, istio-cni, ztunnel | Mesh infrastructure namespaces |
+| Namespaces | `istio-system`, `istio-cni`, `ztunnel` | Mesh infrastructure namespaces |
 | Network | cluster | Sets `routingViaHost: true` for ambient CNI compatibility |
 | IstioCNI | istio-cni | CNI plugin for transparent traffic capture |
 | Istio control plane | istio-system | istiod for xDS configuration (ambient profile) |
-| ZTunnel | ztunnel | Per-node L4 proxy DaemonSet for mTLS |
+| ZTunnel | `ztunnel` | Per-node L4 proxy DaemonSet for mTLS |
 | Kiali | istio-system | Service mesh visualization with OpenShift OAuth |
 | Telemetry | istio-system | Enables Prometheus metrics for all proxies |
 | ServiceMonitor | istio-system | Prometheus scraping for istiod |
-| PodMonitor | ztunnel | Prometheus scraping for ztunnel L4 metrics |
+| PodMonitor | `ztunnel` | Prometheus scraping for ztunnel L4 metrics |
 | ClusterRoleBinding | cluster | Kiali monitoring RBAC |
+| PeerAuthentication | istio-system | Mesh-wide mTLS mode from `config.servicemesh3-ambient.mtls.mode` |
 
 ### Cluster network ownership
 
@@ -99,7 +100,7 @@ mode does not receive Open vSwitch hardware-offload benefits. The Cluster Networ
 apply this field after installation, but convergence can take up to 30 minutes. Validate ordinary
 workload egress, not only mesh traffic, before treating the change as complete.
 
-When `autoshift.dryRun` is `true`, the core policy is inform-only. It reports the desired
+When `autoshift.dryRun` is `true`, the core policy is inform-only. It reports the required
 `routingViaHost` value but does not create or change the `Network` resource.
 
 The policy uses `musthave`. Removing the `servicemesh3-ambient` label stops enforcement but leaves
@@ -116,7 +117,7 @@ oc patch network.operator.openshift.io cluster --type=merge \
 The current core policy owns this prerequisite together with the ambient mesh. A future separate
 prerequisites policy could make that ownership and Placement independent; until then, enabling the
 ambient policy opts the entire cluster into local gateway mode. See the [Red Hat OpenShift Container
-Platform gateway configuration documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/ovn-kubernetes_network_plugin/index)
+Platform gateway configuration documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/networking-ovn_kubernetes_architecture_con)
 for the upstream behavior and verification procedure.
 
 ### Tracing (manifests-tracing/)
@@ -128,7 +129,7 @@ for the upstream behavior and verification procedure.
 | Kiali tracing patch | istio-system | Adds Tempo query URL to Kiali CR |
 | Namespace | tracing-system | Tracing infrastructure namespace |
 | OpenTelemetryCollector | istio-system | Receives spans from Istio, exports to Tempo |
-| ObjectBucketClaim | tracing-system | ODF S3 bucket for Tempo storage |
+| ObjectBucketClaim | tracing-system | OpenShift Data Foundation S3 bucket for Tempo storage |
 | Secret | tracing-system | S3 credentials derived from the OBC |
 | ConfigMap | tracing-system | S3 CA bundle for Tempo |
 | TempoStack | tracing-system | Distributed tracing backend with Jaeger query |
@@ -182,7 +183,7 @@ it does not remove them. Explicit cleanup is required.
 
 Before running cleanup commands, remove `servicemesh3operator-tempo` from the cluster's values and
 confirm that the tracing policy no longer targets the cluster. Otherwise an in-flight reconciliation
-can reapply the fields during cleanup. To verify, check whether the cluster still appears in the
+can reapply the fields during cleanup. To verify, check whether the cluster still shows in the
 tracing Placement decisions on the hub:
 
 ```bash
@@ -191,7 +192,7 @@ oc get placementdecision -n <policy-namespace> \
   -o jsonpath='{.items[*].status.decisions[*].clusterName}'
 ```
 
-When the cluster name no longer appears in the output, proceed with cleanup:
+When the cluster name is no longer displayed in the output, proceed with cleanup:
 
 ```bash
 # Remove tracing fields from the Istio CR

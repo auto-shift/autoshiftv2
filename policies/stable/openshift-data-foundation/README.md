@@ -1,6 +1,6 @@
 # openshift-data-foundation
 
-Installs Red Hat OpenShift Data Foundation (ODF) and creates its `StorageCluster`: full Ceph block,
+Installs Red Hat OpenShift Data Foundation and creates its `StorageCluster`: full Ceph block,
 file and object storage, or the Multicloud Object Gateway alone (the standalone configuration). On bare metal,
 Ceph can run on dedicated Multus networks instead of the pod network.
 
@@ -14,10 +14,10 @@ Ceph can run on dedicated Multus networks instead of the pod network.
 | `policy-storage-cluster-multus` | enforce | standard, `odf-multus` | The same `StorageCluster`, on the Multus networks. Also waits for `policy-odf-multus-networks` |
 | `policy-storage-cluster-standalone` | enforce | standalone | A Multicloud Object Gateway only `StorageCluster` |
 | `policy-storage-cluster-test` | inform | `odf` | The `StorageCluster` reports `Available` |
-| `policy-default-storageclass` | enforce | standard | Makes `odf-default-storageclass` the default StorageClass |
+| `policy-default-storageclass` | enforce | standard | Makes the StorageClass named by the `odf-default-storageclass` label (default `ocs-storagecluster-ceph-rbd`) the default StorageClass |
 | `policy-noobaa-backing-store` | enforce | `odf-noobaa-pvpool` | A PV pool backing store for NooBaa |
 | `policy-noobaa-pdb-alert` | enforce | `odf` | Silences the NooBaa PodDisruptionBudget-at-limit alert |
-| `policy-odf-console-plugin` | enforce | `odf` | Enables the ODF console plugin |
+| `policy-odf-console-plugin` | enforce | `odf` | Enables the Red Hat OpenShift Data Foundation console plugin |
 
 Standard means `odf-multi-cloud-gateway` is anything but `standalone`.
 
@@ -42,15 +42,15 @@ spec, field for field. `clustersets/non-ha-acps-odf-custom-example.yaml` shows o
 
 ## Multus networks
 
-By default Ceph traffic runs on the OpenShift pod network. On bare metal, ODF can put it on
+By default Ceph traffic runs on the OpenShift pod network. On bare metal, Red Hat OpenShift Data Foundation can put it on
 dedicated networks through Multus:
 
 - **public**: Ceph clients and every Ceph daemon. Moves storage traffic off the pod network.
 - **cluster**: OSD replication and recovery only. Optional.
 
-ODF recommends starting with the public network alone. A separate cluster network pays off only on
+Red Hat recommends starting with the public network alone. A separate cluster network pays off only on
 separate links: two networks sharing one NIC split the same bandwidth. The networks are chosen when
-the `StorageCluster` is created, and ODF does not support moving a running cluster onto Multus or
+the `StorageCluster` is created, and Red Hat does not support moving a running cluster onto Multus or
 between networks, so decide before the first install. The policy enforces this: if `odf-multus` is
 set to `'true'` on a cluster whose `StorageCluster` already exists without Multus,
 `policy-storage-cluster-multus` goes NonCompliant with a message saying so, and leaves the
@@ -62,7 +62,7 @@ Set `odf-multus: 'true'` and describe the networks under `config.odf.networks`:
 
 1. `policy-odf-multus-networks` creates one NetworkAttachmentDefinition per network in
    `openshift-storage`, named `public-net` and `cluster-net` unless `name` is set.
-2. `policy-storage-cluster-multus` creates the `StorageCluster` only once those exist, because ODF
+2. `policy-storage-cluster-multus` creates the `StorageCluster` only once those exist, because Red Hat OpenShift Data Foundation
    requires the NADs before the `StorageCluster`. It sets `spec.network.provider: multus` and
    `spec.network.selectors` to `openshift-storage/<name>`.
 3. `policy-storage-cluster` is not placed on the cluster. A policy dependency cannot be
@@ -106,12 +106,12 @@ Each network is either structured, as above, or a raw CNI `config`, as a map or 
 replaces `type`, `master`, `bridge`, `mode`, `mtu` and `ipam`. Every field is in the
 [values reference](../../../docs/values-reference.md#openshift-data-foundation).
 
-ODF's requirements for the NADs:
+Red Hat OpenShift Data Foundation requirements for the NADs:
 
-- **macvlan with whereabouts IPAM.** ODF supports no other CNI or IPAM without a support exception.
+- **macvlan with whereabouts IPAM.** Red Hat supports no other CNI or IPAM without a support exception.
   The policy also accepts `ipvlan` and `bridge`, for clusters that have one.
 - **One IP family.** IPv4 or IPv6, not both.
-- **No address overlap.** No node address may fall in the pod range. Keep the node shim addresses
+- **No address overlap.** Node addresses must not fall in the pod range. Keep the node shim addresses
   out of it with `exclude`, or with a `range` that does not contain them.
 - **A route to the nodes on the public network.** Its `ipam.routes` must cover the node shim
   addresses. The cluster network takes no routes: hosts never attach to it.
@@ -127,9 +127,9 @@ If Rook cannot detect the networks' CIDRs, set `addressRanges` on an entry. It b
 ### The node shim
 
 The public network needs every node to reach the Ceph pods on it, and a macvlan pod cannot talk to
-its own host through the parent interface. ODF therefore requires a shim on each node: a `mac-vlan`
-host interface on the same parent, with a static address on the public network. Without it, ODF does
-not work.
+its own host through the parent interface. Red Hat OpenShift Data Foundation therefore requires a shim
+on each node: a `mac-vlan` host interface on the same parent, with a static address on the public
+network. Without it, the product does not work.
 
 The [nmstate policy](../nmstate/README.md#mac-vlan-interfaces) renders it. Give the parent no
 address and the shim one address per host:
@@ -164,22 +164,22 @@ address and the shim one address per host:
                       prefixLength: 24
 ```
 
-Repeat the `hosts` entry for every node that runs Ceph or mounts ODF volumes. Each entry selects
+Repeat the `hosts` entry for every node that runs Ceph or mounts Ceph volumes. Each entry selects
 its node as `<key>.<base domain>`; set `hostname` on the entry when the node name differs. Size the
 shim's prefix to cover the pod range, as here, so the host reaches the pods without a route.
 `networking.routes` always renders a next hop, so it cannot add the on-link route a smaller shim
 block would need.
 
-Apply the shim before ODF: the policies do not wait for nmstate.
+Apply the shim before installing Red Hat OpenShift Data Foundation: the policies do not wait for nmstate.
 
 ### Before the StorageCluster
 
 - **The whereabouts reconciler.** OpenShift does not deploy it for NADs created from YAML, and
   without it addresses from deleted pods are never released. Add the `whereabouts-shim` network to
   the cluster Network operator, as described in the OpenShift
-  [secondary networks](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/multiple_networks/secondary-networks)
+  [secondary networks](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/networking-understanding_multiple_networks_con_2)
   documentation.
-- **Validate the networks.** ODF ships a Multus validation tool, meant to run after the NADs exist
+- **Validate the networks.** Red Hat OpenShift Data Foundation ships a Multus validation tool, meant to run after the NADs exist
   and before the `StorageCluster` does. The policies create the `StorageCluster` as soon as the
-  NADs are in place, so run the tool before enabling ODF on the cluster, against NADs created by
+  NADs are in place, so run the tool before setting `odf: 'true'` on the cluster, against NADs created by
   hand from the same configuration.

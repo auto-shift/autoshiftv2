@@ -33,18 +33,19 @@ mode under the matching key in `config.acm-failover`:
 |---|---|
 | `active` | This hub writes the backups |
 | `passive` | This hub is a standby, continuously restoring from the same object store |
+| `promote` | This standby is taking over: it activates the restore, then starts writing backups |
 | `false` | No hub disaster recovery on this cluster |
 
-Both modes configure the object store and the `DataProtectionApplication`, because the standby
+Every mode except `false` configures the object store and the `DataProtectionApplication`, because the standby
 restores from the same bucket the active hub writes.
 
 ### Choosing where the backups live
 
 `config.acm-failover.storage.type` selects the backend.
 
-Use `s3` for anything real. The bucket must outlive the hub it protects, so it has to sit outside
-the fleet: Amazon Simple Storage Service, or an S3-compatible store such as MinIO or Ceph RADOS
-Gateway reached through `storage.endpoint`. Credentials never appear in values files. An
+Use `s3`, `azure` or `gcp` for anything real. The bucket must outlive the hub it protects, so it has
+to sit outside the fleet: Amazon Simple Storage Service, an S3-compatible store such as MinIO or Ceph
+RADOS Gateway reached through `storage.endpoint`, Azure Blob Storage or Google Cloud Storage. Credentials never appear in values files. An
 administrator creates the Secret on the hub and AutoShift references it:
 
 ```bash
@@ -103,7 +104,7 @@ hubClusterSets:
 Quote the cron expression. A value beginning with an asterisk is a YAML alias when it is unquoted,
 and the policy then fails to render.
 
-### Only one hub may hold the schedule
+### Only one hub can hold the schedule
 
 Two hubs writing to one storage location put both `BackupSchedule` resources into
 `BackupCollision`, and backups stop on **both**, including the healthy one. AutoShift enforces this
@@ -315,8 +316,8 @@ clusters. It is a different job from hub backup and runs in a different place: o
 rather than the hub.
 
 It is the Velero schedules only. The operator and the object store come from the `oadp` policy
-described above, and enabling `autoshift.io/vm-backup` places that policy too, so there is no second
-label to set.
+described above, and `autoshift.io/vm-backup` places that policy too on a cluster that also has
+`virt: 'true'`.
 
 ![Virtual machine backup](diagrams/autoshift-vm-backup.drawio.svg)
 
@@ -355,10 +356,10 @@ CSI-provisioned.
 
 ### Restoring is a runbook
 
-Restore is deliberately not automated, for the same reason promotion is not: it is
+Restore is deliberately not automated: it is
 per-virtual-machine and operational, and a policy that restored on reconcile would overwrite a
 running virtual machine. Stop the virtual machine, then create a Velero `Restore` naming the backup.
-The [policy README](https://github.com/auto-shift/autoshiftv2/tree/main/policies/stable/vm-backup)
+The [policy README](../policies/stable/vm-backup/README.md)
 has a worked example.
 
 ## Related pages

@@ -14,10 +14,10 @@ only; there is no `enabled` flag, because the label is the switch.
 | `policy-image-registries` | `ocp-allowed-registries`, `ocp-allowed-registries-for-import` |
 | `policy-classification-banner` | `classification-banner` |
 | `policy-motd` | `openshift-motd-exists` |
-| `policy-oauth-customization` | `oauth-login-template-set`, `oauth-provider-selection-set`, `oauth-logout-url-set` |
-| `policy-route-rate-limits` | `routes-rate-limit` |
+| `policy-oauth-customization` | `oauth-login-template-set`, `oauth-provider-selection-set`, `oauth-logout-url-set`, `oauth-or-oauthclient-token-maxage` |
+| `policy-route-rate-limits` | `routes-rate-limit`; `route-ip-whitelist` when `routeRateLimits.ipWhitelist` is set |
 | `policy-reject-unsigned-images` | `reject-unsigned-images-by-default` |
-| `policy-project-template` | `project-config-and-template-network-policy`, `project-config-and-template-resource-quota` |
+| `policy-project-template` | `project-config-and-template-resource-quota`; `project-config-and-template-network-policy` when `projectTemplate.networkPolicies` is `true` |
 | `policy-quota-guard` | none; inform only, reports quotas that will reject pods |
 | `policy-kubelet-eviction` | `kubelet-eviction-thresholds-set-hard-imagefs-available`, `-nodefs-available` |
 | `policy-auditd-config` | `auditd-data-disk-error-action`, `-disk-full-action`, `-retention-flush`, `-retention-space-left-action` |
@@ -47,9 +47,9 @@ and the two audit forwarding rules are covered by `logging`.
 `container-security-operator-exists` names an operator that Red Hat deprecated in Red Hat Quay 3.16
 and AutoShift does not install. Enable `acs` instead and accept the rule in
 `config.compliance.manualReview.accepted`, as
-[docs/compliance.md](../../../docs/compliance.md#the-container-security-operator) describes.
+[`docs/compliance.md`](../../../docs/compliance.md#the-container-security-operator) describes.
 
 Findings that cannot be remediated at all are reported by `policy-stig-manual-review` in
 `openshift-compliance-operator`.
 
-Full walkthrough: [docs/compliance.md](../../../docs/compliance.md).
+Full walkthrough: [`docs/compliance.md`](../../../docs/compliance.md).

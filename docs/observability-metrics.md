@@ -32,8 +32,8 @@ oc get deploy -A | grep metrics-collector   # classic collector
 
 | Collector | Mechanism | Present when |
 |---|---|---|
-| Classic MultiCluster Observability | `observability-metrics-custom-allowlist` config map | default installation |
-| Multicluster observability add-on | `ScrapeConfig` federated by a `PrometheusAgent` | the add-on is enabled, including by `global-observability` |
+| Classic MultiCluster Observability | `observability-metrics-custom-allowlist` config map | `platformMetrics` and `userWorkloadMetrics` are both `'false'` |
+| Multicluster observability add-on | `ScrapeConfig` federated by a `PrometheusAgent` | either capability is on, which is the AutoShift default |
 
 The add-on **replaces** the classic collector. Where it is enabled the config map is still written
 and is read by nothing. AutoShift renders both from one configuration block, so the same values work
@@ -75,7 +75,7 @@ used or not.
                 - -cluster_infrastructure_provider
 ```
 
-This only works on the classic collector, because the default set arrives through the add-on's own
+This only works on the classic collector, so by default it has no effect, because the default set arrives through the add-on's own
 `platform-metrics` ScrapeConfig, which AutoShift does not own. Removal entries are skipped when
 building the add-on selectors rather than becoming a meaningless `{__name__="-metric"}` matcher.
 
@@ -107,7 +107,7 @@ A single pod scoped histogram can cost more than an entire default collection. H
 labels are what drive this: `pod`, `container_id`, `path`, and `le` multiply series counts, while
 node scoped metrics stay flat.
 
-With a single hub the figures above are the whole cost. With a hub of hubs they are multiplied by
+With a single hub the figures above are the whole cost. With the `global-observability` rollup they are multiplied by
 the number of participating hubs, because a metric collected on an intermediate hub is stored there
 and again on the hub above it.
 
@@ -164,17 +164,16 @@ Observability storage is set in the `MultiClusterObservability` custom resource 
 
 | Component | Default | Purpose |
 |---|---|---|
-| `receiveStorageSize` | 100Gi per replica | ingest, the first thing to fill |
+| `receiveStorageSize` | 100Gi per replica | incoming samples, the first thing to fill |
 | `compactStorageSize` | 100Gi | working space for compaction |
 | `storeStorageSize` | 10Gi per shard | index cache |
 | Object bucket | unbounded | long term storage under the retention policy |
 
-The bucket grows according to `retentionConfig`, which defaults to 4 days raw, 30 days at 5 minute
-resolution, and 365 days at 1 hour resolution.
+The bucket grows according to `retentionConfig`, which defaults to 365 days at every resolution.
 
 Adding 100 pod scoped metrics to a 500 pod fleet is on the order of 100,000 new series, so raise
 `receiveStorageSize` and size the bucket deliberately first. A full `thanos-receive` volume stops
-ingest for every metric, not only the new ones. Shortening raw retention is the cheapest lever and
+intake for every metric, not only the new ones. Shortening raw retention is the cheapest lever and
 is usually overlooked.
 
 ## Platform guardrails
@@ -187,8 +186,9 @@ them, which is what protects a fleet from a metric nobody anticipated. They are 
 AutoShift already manages user workload monitoring through the `uwm` label and `config.uwm`, which
 covers retention, storage and resources for Prometheus, Thanos Ruler and Alertmanager. It does
 **not** currently expose the enforcement limits, so setting them means editing the
-`user-workload-monitoring-config` config map on the managed cluster directly, which AutoShift does
-not reconcile. Extending `config.uwm` to carry them is the better long term answer if you intend to
+`user-workload-monitoring-config` config map on the managed cluster directly. That works only where the
+`uwm` label is off: with `uwm: 'true'` AutoShift enforces the whole `config.yaml` value and reverts a
+manual edit. Extending `config.uwm` to carry them is the better long term answer if you intend to
 open user workload collection widely.
 
 The underlying problem the product calls an unbound attribute: a label whose value set is unlimited,
@@ -224,9 +224,9 @@ oc get managedclusteraddon multicluster-observability-addon -n <cluster> \
 | Policy is Compliant, metric never arrives | the hub runs the add-on and the config map path is inactive, or the metric is not exported on the managed cluster |
 | Adding a metric changes nothing | it is already in the default allowlist |
 | Metric arrives from one hub only (hub of hubs) | the label and configuration are missing from the other hub cluster set |
-| Recorded metric never appears | the rule computes but nothing selects it, or the expression matches no series |
+| Recorded metric never arrives | the rule computes but nothing selects it, or the expression matches no series |
 | Add-on stuck in `Deploying` | a configuration reference names an object that does not exist |
-| Ingest stops for all metrics | a `thanos-receive` volume is full |
+| Intake stops for all metrics | a `thanos-receive` volume is full |
 
 ## Reference
 
@@ -255,5 +255,5 @@ guide inside OpenShift Container Platform:
 - [Configuring performance and scalability for user workload monitoring][ocp-uwm], which covers
   unbound metrics attributes, scrape sample limits and the alerts that warn before a limit is hit
 
-[acm-obs]: https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html/observability/observing-environments-intro
-[ocp-uwm]: https://docs.redhat.com/en/documentation/monitoring_stack_for_red_hat_openshift/4.22/html/configuring_user_workload_monitoring/configuring-performance-and-scalability-uwm
+[acm-obs]: https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/observe-observability_enable
+[ocp-uwm]: https://docs.redhat.com/en/documentation/monitoring_stack_for_red_hat_openshift/latest/optimize-configuring_performance_and_scalability_uwm

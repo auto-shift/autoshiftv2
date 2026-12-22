@@ -1,8 +1,8 @@
 # Community Operator Policies
 
-Policies in this directory deploy operators from the **Community Operator Catalog** (`community-operators`).
+Policies in this directory deploy community content: operators from the **Community Operator Catalog** (`community-operators`), and other components that Red Hat does not support.
 
-Community operators are maintained by the open source community. They are **not certified or supported by Red Hat or any vendor**. Use at your own risk in production environments.
+This content is maintained by the open source community. It is **not certified or supported by Red Hat or any vendor**. Use at your own risk in production environments.
 
 ## Adding a Community Operator
 
@@ -10,14 +10,15 @@ Community operators are maintained by the open source community. They are **not 
 ./scripts/generate-operator-policy.sh my-operator my-operator-sub \
   --channel stable \
   --namespace my-operator-system \
-  --source community-operators
+  --source community-operators \
+  --add-to-autoshift
 ```
 
 The generator automatically places the policy in `policies/community/` based on `--source`.
 
 ## Excluding Community Policies
 
-To exclude individual community operator policies from a cluster, add to your values:
+To exclude individual community policies from the whole deployment, add to your values. To skip one cluster, leave the label of the policy unset there:
 
 ```yaml
 excludePolicies:

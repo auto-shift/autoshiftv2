@@ -1,6 +1,7 @@
 # Documentation style
 
-`README.md` and everything under `docs/` are linted with Red Hat's own Vale style,
+`README.md`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, everything under `docs/` and the Markdown under
+`policies/` are linted with Red Hat's own Vale style,
 `vale-at-red-hat`. Continuous integration fails on error-level findings only. Everything below that
 level is reported as a visible backlog and does not block a merge. Which rules are promoted to
 error, and why, is recorded in `.vale.ini` next to each rule.
@@ -8,7 +9,7 @@ error, and why, is recorded in `.vale.ini` next to each rule.
 Run both checks before opening a pull request that touches documentation:
 
 ```bash
-vale sync && vale --minAlertLevel=error README.md docs/
+vale sync && vale --minAlertLevel=error --glob='!**/charts/**' README.md AGENTS.md CLAUDE.md CONTRIBUTING.md docs/ policies/
 ./scripts/build-docs.sh
 ```
 
@@ -16,8 +17,6 @@ vale sync && vale --minAlertLevel=error README.md docs/
 > The build does not validate a link to anything that is not a page. Zensical copies files that
 > have an extension, so a link to a diagram or an example YAML file resolves, but a file with no
 > extension is never copied and 404s on the published site while the build still reports success.
-> `LICENSE` is the one case in the repository, and `scripts/build-docs.sh` copies it explicitly and
-> fails if it is missing. Adding a link to another extensionless file needs the same treatment.
 
 The second command matters as much as the first. It builds the site, removes the files that must
 not be published, and checks the result. `mkdocs.yaml` sets `strict: true`, so a warning
@@ -27,7 +26,7 @@ too.
 
 Install the site generator with `pip install -r docs/requirements.txt`, which pins the same
 version continuous integration builds and publishes with. Dependabot raises a pull request when a
-new release appears. Zensical is before version 1.0, so read the release note before merging one.
+new release is published. Zensical is before version 1.0, so read the release note before merging one.
 
 ## Getting Vale
 
@@ -38,7 +37,7 @@ Vale files:
 |---|---|---|
 | `.vale.ini` | yes | Configuration: which rules gate the build, and why |
 | `.vale/styles/config/vocabularies/AutoShift/accept.txt` | yes | The vocabulary, which is ours |
-| `.vale/styles/RedHat/` | no | The Red Hat rule package, 46 files, fetched by `vale sync` |
+| `.vale/styles/RedHat/` | no | The Red Hat rule package, fetched by `vale sync` |
 
 `.gitignore` excludes `.vale/styles/*` and re-includes `.vale/styles/config/`, because the rule
 package is a build dependency rather than source. Committing it would mean reviewing 46 vendored
@@ -51,7 +50,7 @@ brew install vale        # or download the release binary for your platform
 vale sync                # reads Packages from .vale.ini and downloads the style
 ```
 
-Continuous integration pins Vale itself to **3.17.1** and installs it by downloading the release
+Continuous integration pins Vale itself to **3.32.0** and installs it by downloading the release
 binary, so that a developer runs the same command that the build runs. Match that version locally
 when a finding is difficult to reproduce.
 
@@ -66,7 +65,7 @@ style 'RedHat' does not exist on StylesPath
 > [!IMPORTANT]
 > The rule package is not version-pinned. `.vale.ini` declares `Packages = RedHat`, which resolves
 > through the Vale registry to the latest `vale-at-red-hat` release, and the build runs `vale sync`
-> on every run. A new upstream release can therefore turn a clean repository red with no change on
+> on every run. A new upstream release can therefore make a clean repository fail the lint with no change on
 > our side.
 
 When that happens, the finding is usually genuine, so fix the prose. If a new rule is wrong for an
@@ -77,7 +76,7 @@ vocabulary file. To take the change deliberately rather than on the next build, 
 
 ## Rules that fail the build
 
-Eight rules are promoted to error in `.vale.ini`. Each was promoted only after the repository was
+Fifteen rules are promoted to error in `.vale.ini`. Each was promoted only after the repository was
 already clean against it, so an error means a regression that this change introduced.
 
 | Rule | What it enforces |
@@ -90,6 +89,13 @@ already clean against it, so an error means a regression that this change introd
 | `RedHat.RepeatedWords` | A word accidentally repeated |
 | `RedHat.ReleaseNotes` | Release-note phrasing |
 | `RedHat.ProductCentricWriting` | Describe what the reader does, not what the product does |
+| `RedHat.EmDash` | No em dashes. Use a comma, colon, parentheses or two sentences |
+| `RedHat.Spelling` | Spelling. Add a real product, project or tool name to the vocabulary |
+| `RedHat.CaseSensitiveTerms` | Product names written in full and in their own case |
+| `RedHat.TermsWarnings` | Terminology with a preferred replacement |
+| `RedHat.Slash` | No `and/or` or `A/B` constructions. Write `or` or `and` |
+| `RedHat.SmartQuotes` | Straight quotes only |
+| `RedHat.HeadingPunctuation` | No punctuation at the end of a heading |
 
 The banned terms that come up most often in this repository, with the replacement Vale asks for:
 
@@ -112,6 +118,16 @@ The banned terms that come up most often in this repository, with the replacemen
 The full list lives in `.vale/styles/RedHat/TermsErrors.yml` after `vale sync`. It is a substitution
 rule, so the message always names the exact replacement.
 
+Two of the blocking rules need more than a word swap:
+
+- **No em dashes.** A pair of em dashes is a parenthetical, so rewrite both halves together rather
+  than one at a time.
+- **Product names carry the `Red Hat` prefix.** Write `Red Hat Advanced Cluster Management for
+  Kubernetes` on first use in a document and `Red Hat Advanced Cluster Management` after that. The
+  same applies to `Red Hat OpenShift Data Foundation` and `Red Hat Advanced Cluster Security for
+  Kubernetes`. `.vale.ini` deliberately does not add the short form to the vocabulary, because
+  accepting it would hide the rule rather than answer it.
+
 ## Rules that are reported but do not block
 
 These are the current backlog, largest first. `.vale.ini` records the reason each is still open.
@@ -119,16 +135,8 @@ House style is to follow them anyway, so the backlog shrinks rather than grows.
 
 - **Headings** use sentence-style capitalization. Renaming a heading moves its anchor and breaks
   inbound links, so clearing this rule needs a deliberate pass rather than a sweep.
-- **No em dashes.** The `README.md` file is clean, and roughly 80 remain in `docs/` prose. Use a
-  comma, a colon, parentheses, or split the sentence. A pair of em dashes is a parenthetical, so
-  rewrite both halves together rather than one at a time.
-- **Product names carry the `Red Hat` prefix.** Write `Red Hat Advanced Cluster Management for
-  Kubernetes` on first use in a document and `Red Hat Advanced Cluster Management` after that. The
-  same applies to `Red Hat OpenShift Data Foundation` and `Red Hat Advanced Cluster Security for
-  Kubernetes`. `.vale.ini` deliberately does not add the short form to the vocabulary, because
-  accepting it would silence 99 findings in one line and hide the rule rather than answer it.
 - **Abbreviations** are defined on first use as `Full Name (ABBR)`, and only when the abbreviation is
-  reused later. If it appears once, write the full name.
+  reused later. If it occurs once, write the full name.
 - **Kubernetes kinds belong in backticks**, which also improves the rendered page.
 - **Passive voice** reads case by case, and is often correct when the actor is a controller.
 - **No gerunds in titles**: `Install X` rather than `Installing X`. This also moves anchors.
@@ -138,13 +146,22 @@ House style is to follow them anyway, so the backlog shrinks rather than grows.
 - **`via`** is flagged at suggestion level. Use `through`, `by`, or `by using`.
 - **American spelling** throughout.
 
-`RedHat.ConsciousLanguage` is the one rule turned off. `master` is the name of an OpenShift node
+Two rules are turned off. `RedHat.ConsciousLanguage`: `master` is the name of an OpenShift node
 role, `node-role.kubernetes.io/master`, and `blue/green` is the deployment strategy rather than a
-description of color. Every finding the rule produced here was a false positive.
+description of color. Every finding the rule produced here was a false positive. `RedHat.GitLinks`:
+AutoShift is hosted on GitHub, so its issues, releases and related projects are legitimate links.
+
+**Links within the repository are relative.** AutoShift is meant to be cloned and owned in other
+repositories, and an absolute GitHub URL would send those readers to the upstream copy. The published
+site keeps only the home page and `docs/`, so a relative link from `docs/` to `policies/` works in the
+repository but not on the site.
+
+`blue/green` is in the vocabulary, so `RedHat.Slash` accepts it. `RedHat.DoNotUseTerms` still reports
+its two color words as warnings, which do not fail the build.
 
 ## Callouts and diagrams
 
-Callouts use GitHub syntax, which the `callouts` plugin converts for the published site, so they
+Callouts use GitHub syntax, which the `callouts` Markdown extension converts for the published site, so they
 render both on GitHub and in the documentation site:
 
 ```markdown
@@ -160,7 +177,7 @@ Do not use the `!!! note` admonition syntax. It renders on the site and not on G
 For diagrams, use draw.io for the canonical architecture pictures and mermaid for an inline
 explanation inside a page. A mermaid `classDef` fill must also set an explicit `color:`, or the
 label text is unreadable in dark mode. The house style for the draw.io diagrams is documented in
-[docs/diagrams/README.md](diagrams/README.md).
+[`docs/diagrams/README.md`](diagrams/README.md).
 
 ## The vocabulary file
 

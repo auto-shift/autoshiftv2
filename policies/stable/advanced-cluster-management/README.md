@@ -1,16 +1,16 @@
 # advanced-cluster-management (policy)
 
-This policy installs and configures Red Hat Advanced Cluster Management. Like every other policy it is
+This policy installs and configures Red Hat Advanced Cluster Management. As with most policies, it is
 rendered by **PolicyGenerator** (`kustomization.yaml` → `policy-generator-config.yaml`), generating the
 policies for operator install, MultiClusterHub, observability, search-storage, add-on tuning, and
 provisioning.
 
-The operator install uses the **shared `components/operator-install` chart** (like quay/odf/etc.) —
+The operator install uses the **shared `components/operator-install` chart**, as `quay`, `odf`, and other policies do, through
 `manifests/operator-install/kustomization.yaml`. Two things about the values it passes are worth noting:
 
 ## Own-namespace (SingleNamespace) install mode
 
-ACM installs scoped to its own namespace, so the caller sets `targetNamespaces`:
+This operator installs scoped to its own namespace, so the caller sets `targetNamespaces`:
 
 ```yaml
 namespace: open-cluster-management
@@ -19,25 +19,22 @@ targetNamespaces:
 ```
 
 The shared component emits `targetNamespaces` only when a caller supplies it; the default (omitted) is
-an AllNamespaces / cluster-scoped OperatorGroup. ACM is one of the few operators that needs the scoped
-form. (ACM was hand-written as a raw `OperatorPolicy` until the component gained `targetNamespaces`
+an AllNamespaces / cluster-scoped OperatorGroup. This operator is one of the few that needs the scoped
+form. (This install was hand-written as a raw `OperatorPolicy` until the component gained `targetNamespaces`
 support; it now uses the common chart.)
 
-## Creates the policy namespace too
+## Does not create the policy namespace
 
-ACM's install also creates the AutoShift policy namespace as an extra namespace, via the component's
-`namespaces` list:
-
-```yaml
-namespaces:
-  - ${POLICY_NAMESPACE}
-```
+The operator install passes no `namespaces` list, so it does not create the AutoShift policy namespace.
+`policy-foundation` creates that namespace on the cluster AutoShift is deployed to. On a managed hub
+the namespace belongs to that hub's own deployment, which is what `policy-managed-hub-namespace`
+asserts.
 
 ## Bootstrap note
 
-ACM is a **bootstrap operator**: the root-level `advanced-cluster-management/` Helm chart is
-`helm install`-ed during bootstrap phase 1 to stand up ACM before ArgoCD/PolicyGenerator exist. This
-`policies/` version then manages ACM day-2 through PolicyGenerator once the CMP is available.
+Red Hat Advanced Cluster Management for Kubernetes is a **bootstrap operator**: the root-level `advanced-cluster-management/` Helm chart is
+`helm install`-ed during bootstrap phase 1 to stand up the hub before ArgoCD/PolicyGenerator exist. This
+`policies/` version then takes over Day 2 management through PolicyGenerator once the CMP is available.
 
 ## Capabilities
 
@@ -81,7 +78,7 @@ Create that Secret on every hub that runs observability, including each intermed
 ## Version pinning
 
 Standard: `config.acm.versions` (and optional `config.acm.startingCSV`) pins the permitted CSV(s), else
-the `autoshift.io/acm-version` label is used — the dual-mode block lives in the operator-install caller.
+the `autoshift.io/acm-version` label is used; the dual-mode block lives in the operator-install caller.
 
 A pin makes the Red Hat Advanced Cluster Management Subscription Manual. From 5.0 the
 MultiClusterHub copies that approval onto the multicluster engine Subscription, and nothing approves
@@ -96,7 +93,7 @@ Upgrading across a major version needs every release in between: a hub on 2.16 r
 ## Custom metrics
 
 Full guidance, including cardinality cost and storage sizing, is in
-[docs/observability-metrics.md](../../../docs/observability-metrics.md).
+[`docs/observability-metrics.md`](../../../docs/observability-metrics.md).
 
 MultiCluster Observability collects a fixed default set of metrics. To collect more, enable
 `autoshift.io/acm-observability-custom-metrics` and set `config.acm.observability.customMetrics`:
@@ -136,8 +133,8 @@ Two limits worth knowing:
   groups differ and a wrong one is ignored silently: `ScrapeConfig` is `monitoring.rhobs`,
   `PrometheusRule` is `monitoring.coreos.com`.
 - `policy-acm-custom-metrics-addon` reads the live `ClusterManagementAddOn`, appends its references
-  and writes the object back whole. It preserves anything not named `autoshift-custom-*`, so MCOA's
-  own configs survive. Removing a metric tier from config removes its `ScrapeConfig` contents, but
+  and writes the object back whole. It preserves anything not named `autoshift-custom-*`, so MCOA
+  keeps its own configs. Removing a metric tier from config removes its `ScrapeConfig` contents, but
   the dangling reference in the add-on has to be cleared by hand.
 
 In a multitiered rollup a metric is only forwarded if it is allowed on the hub whose collectors

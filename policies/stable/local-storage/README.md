@@ -3,7 +3,10 @@
 ## Overview
 
 Installs the Local Storage Operator (LSO) and turns local disks into persistent volumes, most often
-for an ODF `StorageCluster` built on local disks. Enable it with `local-storage: 'true'`.
+for a Red Hat OpenShift Data Foundation `StorageCluster` built on local disks. Enable it with `local-storage: 'true'`.
+
+`policy-local-volume-set` also waits for `policy-storage-nodes-test`, so set the `storage-nodes` label too.
+Without it the policy stays Pending and no volumes are created.
 
 | Policy | What it does |
 |---|---|
@@ -26,7 +29,7 @@ Defaults for both `localVolumeSets` and `localVolumes` entries:
 
 | Key | Default |
 |---|---|
-| `storageClassName` | `nvme-storageclass` (what the default ODF `StorageCluster` consumes) |
+| `storageClassName` | `nvme-storageclass` (what the default OpenShift Data Foundation `StorageCluster` consumes) |
 | `volumeMode` | `Block` |
 | `nodeSelector` | `cluster.ocs.openshift.io/openshift-storage: Exists` |
 | `tolerations` | `node.ocs.openshift.io/storage`, `NoSchedule` |
@@ -49,7 +52,7 @@ config:
 ```
 
 - Use stable names: `/dev/disk/by-path` (the PCI slot, the same across identical servers) or
-  `/dev/disk/by-id`. Kernel names such as `/dev/nvme0n1` can change between boots.
+  `/dev/disk/by-id`. Names that the kernel assigns, such as `/dev/nvme0n1`, can change between boots.
 - One entry applies to every node its `nodeSelector` matches. If the paths differ between nodes,
   use one entry per group of nodes, each with its own `nodeSelector`.
 - `devicePaths` is required. The policy fails with a message naming the entry if it is empty.

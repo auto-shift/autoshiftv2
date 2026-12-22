@@ -19,12 +19,12 @@ catalog.
 
 The generator defaults to this tier, so no extra flag is needed. For a configuration policy that
 does not install an operator, use `generate-policy.sh` instead. Both are documented in
-[scripts/README.md](../../scripts/README.md), and the full walkthrough is in the
+[`scripts/README.md`](../../scripts/README.md), and the full walkthrough is in the
 [developer guide](../../docs/developer-guide.md).
 
 ## What lives here
 
-Most of the four remaining Helm charts are in this tier rather than being PolicyGenerator
+All four remaining Helm charts are in this tier rather than being PolicyGenerator
 directories: `cluster-config-maps`, `cluster-labels`, `openshift-gitops`, and `policy-foundation`.
 They keep the older chart layout because they generate resources that PolicyGenerator cannot
 express. Everything else is a PolicyGenerator directory.

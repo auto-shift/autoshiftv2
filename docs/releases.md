@@ -36,7 +36,7 @@ The OCI chart includes a `files/policy-list.txt` that is **automatically generat
 |--------|----------|----------|
 | **Generator** | `git:` - auto-discovers `policies/{stable,certified,community}/*` | `list:` - reads `policy-list.txt` |
 | **Source** | Git repository path | OCI chart reference |
-| **Version** | Git branch/tag | Chart version (pinned) |
+| **Version** | Git branch or tag | Chart version (pinned) |
 | **Dynamic** | Auto-discovers new policies | Fixed to released policies |
 | **Use Case** | Development, customization | Production, version-pinned |
 
@@ -52,9 +52,9 @@ quay.io/autoshift/
 ├── autoshift                      # Main chart (ApplicationSet)
 └── policies/
     ├── openshift-gitops           # Policy: Helm chart (takes over GitOps)
-    ├── advanced-cluster-management # Policy: PolicyGenerator (takes over ACM)
-    ├── advanced-cluster-security  # Policy: PolicyGenerator
-    └── ... (additional policies: mostly PolicyGenerator dirs, a few Helm charts)
+    ├── advanced-cluster-management # Policy: Helm chart (takes over ACM)
+    ├── advanced-cluster-security  # Policy: Helm chart
+    └── ... (additional policies, each published as a rendered Helm chart)
 ```
 
 All charts share the same version number, set during the release process.
@@ -85,7 +85,7 @@ autoshiftOciVersion: "0.0.5"
 AutoShift releases consist of multiple Helm charts:
 - **2 bootstrap charts**: `openshift-gitops`, `advanced-cluster-management`
 - **1 main chart**: `autoshift` (ApplicationSet)
-- **Policies**: Red Hat Advanced Cluster Management for Kubernetes policies for Day 2 operations (one per `policies/` subdirectory) — mostly PolicyGenerator directories, plus a few Helm charts (openshift-gitops, policy-foundation, cluster-labels, cluster-config-maps)
+- **Policies**: Red Hat Advanced Cluster Management for Kubernetes policies for Day 2 operations (one per `policies/` subdirectory). Most are PolicyGenerator directories, and a few are Helm charts (openshift-gitops, policy-foundation, cluster-labels, cluster-config-maps)
 
 All artifacts are version-synchronized and published to an OCI registry. Released artifacts are completely self-contained with no Git repository access required at runtime.
 
@@ -94,7 +94,7 @@ All artifacts are version-synchronized and published to an OCI registry. Release
 ### Required tools
 
 ```bash
-# Helm 3.14+
+# Helm 4 (the release toolchain installs v4.2.4, the Helm that Red Hat OpenShift GitOps 1.22 ships)
 helm version
 
 # yq (YAML processor) 4.x
@@ -225,6 +225,7 @@ make validate                  # Check required tools
 make install-policy-generator  # Install kustomize and the PolicyGenerator plugin into .tools/
 make lint                      # Lint all Helm charts
 make test                      # Run the policy validation suite
+make test-imageset             # Run the imageset generator tests (slow)
 make verify                    # Run the suite, helm lint, prose lint and the docs build
 make validate-version          # Validate VERSION format
 make clean                     # Remove build artifacts
@@ -239,6 +240,7 @@ make release                   # Full release process
 make release-no-mirror         # Full release without mirror artifacts
 make package-only              # Package without version updates
 make generate-imageset         # Generate an ImageSetConfiguration for disconnected mirroring
+make verify-imageset           # Dry-run oc-mirror against the generated ImageSetConfiguration
 ```
 
 `make discover` lists only charts that already exist as Helm charts. The PolicyGenerator policies
@@ -353,7 +355,7 @@ When enabled, AutoShift:
 3. Mounts the CA bundle into the ArgoCD repo server at `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`
 
 > [!NOTE]
-> Your custom CA must already be added to the cluster's truststore through the [cluster-wide proxy](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/networking/configuring-a-custom-pki) for the injection to include it.
+> Your custom CA must already be added to the cluster's truststore through the [cluster-wide proxy](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/networking-nw_proxy_configure_object) for the injection to include it.
 
 ## Disconnected and air-gapped environments
 
@@ -361,8 +363,8 @@ For disconnected environments, mirror the released artifacts to an internal regi
 
 [![AutoShift disconnected delivery](diagrams/autoshift-oci-disconnected.drawio.svg)](diagrams/autoshift-oci-disconnected.drawio.svg)
 
-> **One artifact type.** Every AutoShift policy ships as a **Helm chart** under `oci://<registry>/policies/<name>`
-> — the hand-authored holdout charts and the PolicyGenerator policies (rendered to stock Helm charts in CI by
+> **One artifact type.** Every AutoShift policy ships as a **Helm chart** under `oci://<registry>/<namespace>/policies/<name>`,
+> both the hand-authored holdout charts and the PolicyGenerator policies (rendered to stock Helm charts in CI by
 > `make render-policy-charts`). `helm pull` works on every one. `policy-list.txt` lists all of them except
 > `cluster-labels` and `cluster-config-maps`, which the main chart deploys as their own Applications; mirror
 > those two as well. The policy-generator `ConfigManagementPlugin` is never used for OCI.
@@ -387,7 +389,7 @@ bash scripts/generate-imageset-config.sh \
   autoshift/values/clustersets/hub.yaml \
   --output imageset-config.yaml --include-autoshift-charts
 
-oc mirror --config imageset-config.yaml docker://registry.example.com
+oc mirror -c imageset-config.yaml --workspace file://mirror docker://registry.example.com:8443 --v2
 ```
 
 Generation fails, rather than writing a partial file, when the dependencies cannot be resolved, when a
@@ -491,7 +493,7 @@ oc annotate application.argoproj.io autoshift -n openshift-gitops \
 oc get applicationset -n openshift-gitops -o yaml
 
 # Check ApplicationSet controller logs
-oc logs -n openshift-gitops deployment/argocd-applicationset-controller --tail=100
+oc logs -n openshift-gitops deployment/infra-gitops-applicationset-controller --tail=100
 
 # Verify OCI mode is enabled
 oc get application.argoproj.io autoshift -n openshift-gitops -o yaml | grep autoshiftOciRepo

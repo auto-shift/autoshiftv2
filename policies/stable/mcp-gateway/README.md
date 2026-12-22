@@ -138,7 +138,7 @@ has no `issuerUrl`, a server lacks `name`, `namespace`, `port` or `prefix`, a vi
 | Policy | Mode | Does |
 |--------|------|------|
 | `policy-mcp-gateway-prereqs` | inform | The MCP Gateway CRDs are established and `KuadrantControlPlane` is `Ready`. Waits for `policy-rhcl-ready` |
-| `policy-mcp-gateway` | enforce | The namespace, `Gateway`, `Route`, `ReferenceGrant`, `MCPGatewayExtension`, the `AuthPolicy` objects and the Authorino TLS `EnvoyFilter`, and per server an `HTTPRoute` and an `MCPServerRegistration`, per virtual server an `MCPVirtualServer`. Also the shared `openshift-default` GatewayClass |
+| `policy-mcp-gateway` | enforce | The namespace, `Gateway`, its options `ConfigMap`, `Route`, `ReferenceGrant`, `MCPGatewayExtension`, the `AuthPolicy` objects and the Authorino TLS `EnvoyFilter`, and per server an `HTTPRoute` and an `MCPServerRegistration`, per virtual server an `MCPVirtualServer`. Also the shared `openshift-default` GatewayClass |
 | `policy-mcp-gateway-ready` | inform | The EnvoyFilter CRD exists, the `Gateway` is `Programmed`, the extension and each registration `Ready`, each `AuthPolicy` `Enforced`, and each Secret created out of band is present |
 
 The prerequisite gate matters because a `ConfigurationPolicy` naming a kind whose CRD does not
@@ -161,7 +161,7 @@ One `Gateway`, `openshift-ingress/<name>`, with two plain-HTTP listeners on `int
 Both listeners share one port because the MCP Gateway controller matches a server's route to the
 `MCPGatewayExtension` by the port of the listener the route attaches to. With the public listener
 on 443 and the servers on 8080, every `MCPServerRegistration` stays `NotReady` with "no matching
-mcpgatewayextensions for attached listener".
+`mcpgatewayextensions` for attached listener".
 
 Clients outside the cluster reach the gateway through a `Route`, `openshift-ingress/<name>`, for
 `gateway.hostname`, with edge TLS at the default router, as Connectivity Link 1.5 documents for
@@ -234,12 +234,12 @@ are never anonymous, whatever port the two listeners share, so a deployment that
 ### TLS to Authorino
 
 With Red Hat OpenShift AI on the cluster, Authorino serves TLS on its gRPC authorization port.
-Kuadrant generates a plain text connection to it for each Gateway, and RHOAI's
+Kuadrant generates a plain text connection to it for each Gateway, and the Red Hat OpenShift AI
 odh-model-controller patches that to TLS for the MaaS gateway only. Without the same patch every
 authenticated request through this gateway fails with HTTP 500, the Wasm log reports "gRPC status
 code is not OK", and Authorino logs nothing. When `auth.type` is not `none` and
 `gateway.authorinoTLS` is true (the default), this policy creates `EnvoyFilter` `<name>-authn-ssl`
-in `openshift-ingress`, which gives the connection TLS, trusting the service CA. It uses Authorino's
+in `openshift-ingress`, which gives the connection TLS, trusting the service CA. It uses the Authorino
 Service in `toolAuthorization.kuadrantNamespace`. On a cluster where Authorino serves plain gRPC,
 set `gateway.authorinoTLS` to `false`, which skips the EnvoyFilter.
 
@@ -330,4 +330,4 @@ curl -s -D - -o /dev/null "${H[@]}" http://localhost:8080/mcp -d '{"jsonrpc":"2.
 ```
 
 Without a token the endpoint answers 401. A `tools/call` answered by the broker with "does not forward
-tool calls" means the router EnvoyFilter is missing (see below).
+tool calls" means the router EnvoyFilter is missing (see [How the gateway is wired](#how-the-gateway-is-wired)).

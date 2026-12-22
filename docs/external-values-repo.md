@@ -1,11 +1,11 @@
 # External values repository
 
 AutoShift separates **code** from **configuration**. The `autoshiftv2` repo holds policy charts and
-the ApplicationSet; your values — which clusters exist, what each clusterset turns on — belong in a
+the ApplicationSet; your values (which clusters exist, what each clusterset turns on) belong in a
 repo you own. ArgoCD stitches the two together with a **multi-source Application**.
 
-This is the recommended production model. The alternative — editing `autoshift/values/` in a fork, or
-pasting labels inline into the Application — works for a sandbox but makes every AutoShift upgrade a
+This is the recommended production model. The alternative (editing `autoshift/values/` in a fork, or
+pasting labels inline into the Application) works for a sandbox but makes every AutoShift upgrade a
 merge conflict.
 
 ## Why separate them
@@ -22,10 +22,10 @@ merge conflict.
 
 | Belongs in `autoshiftv2` | Belongs in your values repo |
 |---|---|
-| `policies/**` — the charts | `global.yaml` — fleet-wide settings |
-| `autoshift/templates/**` — the ApplicationSet | `clustersets/*.yaml` — profiles per clusterset |
-| `autoshift/values/**` — reference profiles | `clusters/*.yaml` — per-cluster overrides |
-| Anything you'd send upstream in a PR | Anything specific to your estate |
+| `policies/**`: the charts | `global.yaml`: fleet-wide settings |
+| `autoshift/templates/**`: the ApplicationSet | `clustersets/*.yaml`: profiles per clusterset |
+| `autoshift/values/**`: reference profiles | `clusters/*.yaml`: per-cluster overrides |
+| Anything you would send upstream in a PR | Anything specific to your estate |
 
 Treat the shipped `autoshift/values/` as **reference material**: copy a profile as your starting
 point, then diverge in your own repo.
@@ -45,7 +45,7 @@ site-config/
     spoke2.yaml
 ```
 
-Nothing enforces this layout — `valueFiles` paths are explicit — but matching the upstream shape
+Nothing enforces this layout (`valueFiles` paths are explicit), but matching the upstream shape
 makes it obvious which reference profile a file descends from.
 
 ## The multi-source application
@@ -92,7 +92,7 @@ spec:
       selfHeal: true
 ```
 
-The `ref` source must be a **git** repo — you cannot `$ref` a Helm/OCI source. The values repo is
+The `ref` source must be a **git** repo; you cannot `$ref` a Helm/OCI source. The values repo is
 fetched but never rendered, so it needs no `path` and produces no resources of its own.
 
 `repoURL` is the only place the repository is named. Argo CD injects it into `autoshiftGitRepo`,
@@ -140,17 +140,20 @@ Two rules govern what actually reaches the chart:
 valueFiles:
   - $siteValues/global.yaml            # fleet-wide
   - $siteValues/clustersets/hub.yaml   # clusterset profile
-  - $siteValues/clusters/spoke1.yaml   # per-cluster override — wins
+  - $siteValues/clusters/spoke1.yaml   # per-cluster values
 ```
 
+File order decides only between files that set the same key. A `clusters:` entry wins over its
+clusterset in any order, because the policies merge them in that precedence.
+
 **2. Maps deep-merge; they are not replaced.** A file (or an inline `values:` block) that sets one
-label under `hubClusterSets.hub.labels` **adds** it — every other label from earlier files survives.
+label under `clusters.spoke1.labels` **adds** it; every other label from earlier files survives.
 This is what makes a delta file practical:
 
 ```yaml
-# clusters/spoke1.yaml — adds tempo without restating the profile
-hubClusterSets:
-  hub:
+# clusters/spoke1.yaml: adds tempo without restating the profile
+clusters:
+  spoke1:
     labels:
       tempo: 'true'
 ```
@@ -163,16 +166,16 @@ encodes that as a delete sentinel and strips the label from the `ManagedCluster`
 clusters:
   spoke1:
     labels:
-      odf:            # empty — removes the label inherited from the clusterset profile
+      odf:            # empty: removes the label inherited from the clusterset profile
 ```
 
-Inline `helm.values` is merged last of all, so reserve it for deployment identity — the OCI/git
-coordinates, `versionedClusterSets`, `policyGenerator` — not for configuration that belongs in a file.
+Inline `helm.values` is merged last of all, so reserve it for deployment identity (the OCI or git
+coordinates, `versionedClusterSets`, `policyGenerator`), not for configuration that belongs in a file.
 
 ## Constraints that bite
 
 **`policyGenerator` is required for git mode, recommended-off for OCI.** Git mode renders
-PolicyGenerator directories through the `ConfigManagementPlugin` (CMP) sidecar, so `policyGenerator: true` is mandatory —
+PolicyGenerator directories through the `ConfigManagementPlugin` (CMP) sidecar, so `policyGenerator: true` is mandatory;
 without it those directories never render and most policies never deploy. Setting it to `false` in
 git mode fails at render time:
 
@@ -182,7 +185,7 @@ Git/source mode requires policyGenerator: true.
 
 OCI ships prerendered charts and never calls the CMP, so `false` is **recommended but not required**.
 The shipped `global.yaml` defaults to `true` for git mode; an OCI deployment that inherits it still
-works correctly — the deploy mode is chosen by `autoshiftOciRepo`, not by this flag. Overriding
+works correctly, because the deploy mode is chosen by `autoshiftOciRepo`, not by this flag. Overriding
 to `false` simply avoids configuring a sidecar nothing uses.
 
 **Application name ≤ 11 characters.** The policy namespace is `policies-<app-name>`, capped at 20
@@ -192,7 +195,7 @@ characters and validated at render time. See [gradual-rollout.md](gradual-rollou
 references it. For an on-cluster GitLab with a self-signed certificate, the repo secret also needs
 `insecure: "true"`, and the certificate Subject Alternative Name must match the actual ingress domain.
 
-**The values repo has no schema.** A typing error in a label key is not a render error — it produces a label
+**The values repo has no schema.** A typing error in a label key is not a render error; it produces a label
 nothing consumes. The policy-validation suite only lints labels inside `autoshiftv2`. Compare against
 `autoshift/values/clustersets/_example.yaml`, which is the catalog of every declared label.
 
@@ -226,7 +229,7 @@ oc get application.argoproj.io -n openshift-gitops   # the ApplicationSet's chil
 ## Migrating an existing deployment
 
 1. Create the values repo and copy in the profiles you currently use from `autoshift/values/`.
-2. Move anything from the Application's inline `helm.values` into those files — keep only deployment
+2. Move anything from the Application's inline `helm.values` into those files, and keep only deployment
    identity inline.
 3. Render locally (as described earlier) and diff against what is live, so the migration is provably a no-op.
 4. Convert `source:` to `sources:` with the `ref` block, and apply.
@@ -236,7 +239,7 @@ churn.
 
 ## See also
 
-- [gradual-rollout.md](gradual-rollout.md) — running two versions side by side
-- [cluster-set-assignment.md](cluster-set-assignment.md) — moving clusters between releases from git
-- [values-reference.md](values-reference.md) — every label and config key
-- [quickstart.md](quickstart.md) — the single-source Application this replaces
+- [gradual-rollout.md](gradual-rollout.md): running two versions side by side
+- [cluster-set-assignment.md](cluster-set-assignment.md): moving clusters between releases from git
+- [values-reference.md](values-reference.md): every label and config key
+- [quickstart.md](quickstart.md): the single-source Application this replaces

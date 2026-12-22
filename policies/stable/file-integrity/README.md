@@ -1,9 +1,9 @@
 # file-integrity AutoShift Policy
 
 ## Overview
-Installs the file-integrity-operator operator by using AutoShift's ACM **PolicyGenerator** pattern. The
+Installs the file-integrity-operator operator by using AutoShift's **PolicyGenerator** pattern for Red Hat Advanced Cluster Management for Kubernetes. The
 directory is a Kustomize source: `policy-generator-config.yaml` wraps the bare manifests under
-`manifests/` into an ACM `Policy`, and pairs it with the hand-authored `placement.yaml`.
+`manifests/` into a `Policy`, and pairs it with the hand-authored `placement.yaml`.
 
 ## Layout
 ```
@@ -18,9 +18,9 @@ file-integrity/
     aide-config.yaml            # ConfigMap holding the AIDE configuration the instances read
     file-integrity-instances.yaml # FileIntegrity CRs from config.fileIntegrity.instances
 ```
-The operator-install renders the shared `components/operator-install` chart — edit the visible ACM
-lookups in `manifests/operator-install/kustomization.yaml` to tune the subscription/version. Add
-further CRs as new `policies[]` entries in `policy-generator-config.yaml` pointing at their own dirs.
+The operator-install renders the shared `components/operator-install` chart. Edit the visible hub
+lookups in `manifests/operator-install/kustomization.yaml` to tune the subscription and version. Add
+further CRs as new `policies[]` entries in `policy-generator-config.yaml` pointing at their own directories.
 
 ## Test Locally
 ```bash
@@ -36,7 +36,7 @@ The `${POLICY_NAMESPACE}`, `${REMEDIATION}`, `${EVAL_COMPLIANT}`, `${EVAL_NONCOM
 substituted per-deployment by the repo-server CMP before `kustomize build` runs; leave them as-is.
 
 ## Enable on Clusters
-Labels are defined in values files only — never directly on managed clusters. The cluster-labels
+Labels are defined in values files only, never directly on managed clusters. The cluster-labels
 policy propagates them, and this policy's `placement.yaml` selects clusters with
 `autoshift.io/file-integrity: 'true'`.
 
@@ -56,11 +56,11 @@ hubClusterSets:
 the label-contract CI requires for every consumed `autoshift.io/*` key).
 
 The ApplicationSet auto-discovers new directories under `policies/stable/*` (and `certified`/
-`community`) — no manual registration required.
+`community`), so no manual registration is required.
 
 ## Version Control
 - **Automatic upgrades** within the channel by default.
-- **Pin a version** with the `file-integrity-version` label — a pinned version sets a manual
+- **Pin a version** with the `file-integrity-version` label; a pinned version sets a manual
   install plan (`startingCSV` + `versions`), so upgrades become explicit.
 ```bash
 # Find available CSV versions
@@ -68,13 +68,13 @@ oc get packagemanifests file-integrity-operator -o jsonpath='{.status.channels[*
 ```
 
 ## Adding Configuration (operator CRs)
-After the operator installs, add its Custom Resources as **bare manifests** — do NOT hand-write a
+After the operator installs, add its Custom Resources as **bare manifests**. Do NOT hand-write a
 ConfigurationPolicy wrapper; PolicyGenerator generates it.
 
 1. Explore the CRDs the operator installed:
    ```bash
    oc get pods -n openshift-file-integrity
-   oc get crds | grep file-integrity
+   oc get crds | grep fileintegrit
    oc explain <CustomResourceName>
    ```
 2. For a **static** CR, drop a bare manifest into `manifests/`:
@@ -113,18 +113,18 @@ or the label-contract CI (`go test -tags integration`) fails with `Missing`.
 
 ### Readiness / status checks
 A status assertion (e.g. CSV `phase: Succeeded`) can only be observed, so give it its own
-`policies[]` entry with `remediationAction: inform` — never fold an inform check into an enforce
-manifest (ACM's root action would clobber it).
+`policies[]` entry with `remediationAction: inform`. Never fold an inform check into an enforce
+manifest (the root policy's remediation action would clobber it).
 
 ## Reference Examples
-- **Simple operator**: `policies/stable/cert-manager/` — bare Namespace + OperatorPolicy (this shape)
+- **Simple operator**: `policies/stable/cert-manager/` (bare Namespace + OperatorPolicy, this shape)
 - **Multiple related policies / placements**: `policies/stable/advanced-cluster-security/`
 - **Multiple config types**: `policies/stable/metallb/`
 - **Storage cluster config**: `policies/stable/openshift-data-foundation/`
 
 ## Troubleshooting
 - **Policy not applied**: `oc get managedcluster <cluster> --show-labels`; check the Placement
-  (`oc get placement -n policies-autoshift`) and `oc describe policy policy-file-integrity-operator-install`.
+  (`oc get placement -n policies-<release>`) and `oc describe policy policy-file-integrity-operator-install`.
 - **Operator install issues**: `oc get subscription,installplan -n openshift-file-integrity`;
   `oc get catalogsource -n openshift-marketplace`.
 - **Render issues**: run the `kustomize build` above; hub templates use bare `{{hub … hub}}`
@@ -133,4 +133,4 @@ manifest (ACM's root action would clobber it).
 ## Resources
 - [Operator Documentation](https://operatorhub.io/operator/file-integrity-operator)
 - [AutoShift Developer Guide](../../../docs/developer-guide.md)
-- [ACM PolicyGenerator](https://github.com/open-cluster-management-io/policy-generator-plugin)
+- [Open Cluster Management PolicyGenerator plugin](https://github.com/open-cluster-management-io/policy-generator-plugin)

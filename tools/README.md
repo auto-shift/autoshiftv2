@@ -5,7 +5,8 @@ Policy validation for AutoShift. Uses the ACM hub template resolver
 
 ## What it checks
 
-1. **Helm rendering** — every chart under `policies/` renders without error
+1. **Rendering** — every policy under `policies/` renders without error: PolicyGenerator
+   directories through kustomize and the PolicyGenerator plugin, the Helm holdouts through Helm
 2. **Hub template resolution** — `{{hub ... hub}}` expressions resolve cleanly against
    synthetic ManagedClusterLabels and rendered-config ConfigMaps built from the example files
 3. **Config section coverage** — strips `| default "..."` before spoke resolution so any
@@ -22,24 +23,25 @@ Policy validation for AutoShift. Uses the ACM hub template resolver
 
 ```bash
 cd tools
-go test ./... -v
+go test -tags integration ./... -v
 ```
 
-Requires Go 1.21+ and Helm 3.x on `$PATH`.
+Requires the Go version in `go.mod` and Helm 4.2 on `$PATH`, plus kustomize and the PolicyGenerator
+plugin from `make install-policy-generator`.
 
 The label contract report is written to `$LABEL_REPORT_OUTPUT` if set (used by CI
 to produce the uploadable artifact).
 
 ## Extending
 
-**New policy** — add a chart under `policies/<category>/<name>/`. No registration needed.
+**New policy** — add a policy directory under `policies/<category>/<name>/`. No registration needed.
 
 **New label** — add it under `labels:` in `autoshift/values/clustersets/_example.yaml`. CI will fail with `Missing` until you do.
 
 **New config section** — add it under `config:` in the same example files.
 
 **Hub lookups (Secrets/ConfigMaps on the hub)** — drop mock YAML in `tools/testdata/`.
-The lookup is matched by `(kind, namespace, name)`.
+The lookup is matched by `(apiVersion, kind, namespace, name)`.
 
 **New API group**: no code change. The fake discovery client is built from whatever
 `tools/testdata/` holds, so adding a stub of the new kind registers it. A namespaced kind must
@@ -56,7 +58,7 @@ Each document is matched by `(apiVersion, kind, namespace, name)`.
 
 ```bash
 cd tools
-go test ./...                          # unit tests only — no helm required
-go test -tags integration ./...        # all tests — requires helm on $PATH
+go test ./...                          # unit tests; includes the slow imageset tests, which need bash, jq and yq v4
+go test -tags integration ./...        # all tests — requires helm, kustomize and PolicyGenerator
 go test -tags integration ./... -v     # verbose (shows per-policy pass/fail)
 ```

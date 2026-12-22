@@ -22,7 +22,7 @@ hubClusterSets:
       node-feature-discovery-channel: stable
       node-feature-discovery-source: redhat-operators
       node-feature-discovery-source-namespace: openshift-marketplace
-      # node-feature-discovery-version: 'nfd.4.22.0-202610140833'   # optional CSV pin
+      # node-feature-discovery-version: 'nfd.4.22.0-202612081239'   # optional CSV pin
 ```
 
 Set labels in values files only. The `cluster-labels` policy stamps them onto each cluster.
@@ -97,7 +97,7 @@ config:
 
 - `workerConfig` replaces the default rather than merging with it. Copy the default and extend it,
   or a node loses the vendor labels the GPU Operators depend on. Its lists, `deviceClassWhitelist`
-  and `deviceLabelFields`, are replaced whole by a cluster that sets them, like every list in config.
+  and `deviceLabelFields`, are replaced whole by a cluster that sets them, as with every list in config.
 - A rule label with no prefix lands in `feature.node.kubernetes.io/`. Any other prefix must be in
   `extraLabelNs`, or `nfd-master` drops the label.
 - The instance and each rule are applied with `mustonlyhave`, so an edited rule replaces the old
@@ -165,6 +165,6 @@ oc get nodefeaturerule -n openshift-nfd
 
 ## References
 
-- [Node Feature Discovery Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/specialized_hardware_and_driver_enablement/psap-node-feature-discovery-operator)
-- [NVIDIA GPU architecture](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/hardware_accelerators/nvidia-gpu-architecture)
-- [AMD GPU Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/hardware_accelerators/amd-gpu-operator)
+- [Node Feature Discovery Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/configure-psap_node_feature_discovery_operator__discover_and_label_hardware_features_on_nodes)
+- [Configure NVIDIA GPU accelerators](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/configure-configure_nvidia_gpu_accelerators_intro)
+- [AMD GPU Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/plan-amd_about_amd_gpu_operator)

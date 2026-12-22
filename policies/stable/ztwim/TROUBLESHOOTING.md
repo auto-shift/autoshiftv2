@@ -1,4 +1,4 @@
-# Troubleshooting ztwim
+# Troubleshooting `ztwim`
 
 Field notes for a SPIRE deployment that is not behaving. Start with the inform policies, because
 several failure modes in this component report success.
@@ -6,7 +6,7 @@ several failure modes in this component report success.
 ## Start here: the inform policies
 
 An unsatisfied guard renders no object templates, and a ConfigurationPolicy with no object templates
-reports Compliant. An enforcing policy reading green is therefore not evidence that it did anything.
+reports Compliant. An enforcing policy that reports Compliant is therefore not evidence that it did anything.
 These checks assert the effects instead, and each violation message says what failed.
 
 | Policy | Violation | Meaning |
@@ -15,6 +15,9 @@ These checks assert the effects instead, and each violation message says what fa
 | `policy-ztwim-operand-drift` | `Stale SPIRE operands: <workloads>` | Operator upgraded, that workload still runs the previous images |
 | `policy-ztwim-datastore-effective` | `spire-server ConfigMap is still on <type>` | Configuration asked for PostgreSQL, the running server is on something else |
 | `policy-ztwim-datastore-effective` | `CloudNativePG Cluster spire-db does not exist` | The CloudNativePG cluster was never created |
+| `policy-ztwim-datastore-effective` | `Set config.ztwim.datastore.databaseType to postgres` | `external` or `tlsSecretName` is set while `databaseType` is still `sqlite3` |
+| `policy-ztwim-datastore-creds` | `Create Secret <namespace>/<name> with key <key>` | PostgreSQL was asked for and its password Secret is missing, so SPIRE is held back |
+| `policy-ztwim-federation-mesh-effective` | peer domains | The federation mesh did not produce a `ClusterFederatedTrustDomain` for a peer domain, a peer has not reported its trust domain, or `server.conf` has no federation block |
 | `policy-ztwim-nested-hub-effective` | hub objects | Hub side produced nothing |
 | `policy-ztwim-nested-spoke-effective` | spoke objects | Spoke side produced nothing |
 | `policy-ztwim-nested-spoke-chained` | bundle comparison | Spoke still serves its own root rather than the hub's |
@@ -113,7 +116,8 @@ Two causes, and the second is easy to miss. The server tolerates only the infras
 default, so a cluster whose nodes carry others needs `config.ztwim.tolerations`. More awkwardly, the
 datastore volume is ReadWriteOnce and pinned to one availability zone, so the pod cannot move
 outside that zone. If no node there will take it, the server cannot start anywhere. An external
-PostgreSQL datastore avoids this, because the volume then holds only key material.
+PostgreSQL datastore does not remove the pinning, because the server still mounts the volume, but it
+makes the volume safe to delete, because the volume then holds only key material.
 
 ### A policy reports a missing Route or other kind
 

@@ -8,7 +8,7 @@ distributed inference with llm-d, which Models-as-a-Service uses.
 ## Prerequisites
 
 cert-manager. The OpenShift "AI workloads" documentation, chapter
-[Leader Worker Set Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/ai_workloads/leader-worker-set-operator),
+[Leader Worker Set Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/optimize-install_leader_worker_set_operator_intro),
 says: "Before you install the Leader Worker Set Operator, you must install the cert-manager
 Operator for Red Hat OpenShift because it is required to configure services and manage metrics
 collection." Enable the cert-manager policy (label `cert-manager: 'true'`) alongside
@@ -22,7 +22,7 @@ Subscription reports the Subscription missing instead.
 |---|---|---|
 | `policy-lws-operator-install` | enforce | The `openshift-lws-operator` namespace, an OwnNamespace OperatorGroup and the `leader-worker-set` subscription |
 | `policy-lws-instance` | enforce | The `LeaderWorkerSetOperator` named `cluster`, which tells the Operator to deploy the controller. Waits for the Operator |
-| `policy-lws-ready` | inform | The `openshift-lws-operator` Deployment is `Available` |
+| `policy-lws-ready` | inform | The `LeaderWorkerSetOperator` reports `Available` and nothing `Degraded`, the `lws-controller-manager` Deployment has an available replica, and cert-manager is installed |
 
 `lws` abbreviates the policy names to stay within the 40-character limit.
 
@@ -55,16 +55,18 @@ Compliant, and no LeaderWorkerSet workload can ever be scheduled. `policy-lws-in
 resource with the singleton name `cluster` and `managementState: Managed`, as the CSV's own example
 does.
 
-`policy-lws-ready` asserts the Operator Deployment, which is named after its namespace,
-`openshift-lws-operator`. It depends on `policy-lws-instance` rather than on the install, so a
-missing controller is reported against the custom resource rather than the subscription.
+`policy-lws-ready` asserts the controller the Operator deploys, the `lws-controller-manager`
+Deployment in `openshift-lws-operator`, and the custom resource's own status. It depends on
+`policy-lws-instance` rather than on the install, so a missing controller is reported against the
+custom resource rather than the subscription.
 
 ## Configuration
 
 The custom resource's spec is read from `config.leader-worker-set.operator` in the cluster's
 rendered-config, merged over a base of `managementState: Managed` and both log levels `Normal`. Any
-spec field is accepted; maps merge key by key, the configured value wins, and a field removed from
-config returns to its default.
+spec field is accepted; maps merge key by key and the configured value wins. Removing one of those three
+from config returns it to its base value. Any other field removed from config stays on the object until
+you clear it.
 
 ```yaml
 hubClusterSets:

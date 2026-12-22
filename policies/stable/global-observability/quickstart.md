@@ -1,11 +1,11 @@
-# Global Observability — Quick start
+# Global Observability: Quick start
 
-Gets the three-tier metrics rollup (global hub → intermediate hubs → workload clusters) running from a working AutoShift deployment. See [architecture.md](architecture.md) for how it works and [README.md](README.md) for the full label/values reference.
+Gets the three-tier metrics rollup (global hub → intermediate hubs → workload clusters) running from a working AutoShift deployment. See [architecture.md](architecture.md) for how it works and [README.md](README.md) for the full label and values reference.
 
 ## What you end up with
 
 - Full MCO stack (Thanos + Observatorium + Grafana) on the global hub **and** on each intermediate hub
-- MCOA capabilities (platform/user-workload metrics, logs, traces) enabled everywhere
+- MCOA capabilities (platform and user-workload metrics, and right-sizing, by default) enabled everywhere
 - Every workload cluster dual-writing metrics: to its own intermediate hub, and directly to the global hub over mTLS
 
 ## Prerequisites
@@ -19,10 +19,10 @@ Three policy layers are involved, all enabled by labels:
 | Layer | Chart | Enable label | What it does |
 |-------|-------|--------------|--------------|
 | Base MCO | `advanced-cluster-management` (`policy-acm-observability`) | `acm-observability: 'true'` | Namespace, pull secret, and the `MultiClusterObservability` object. `noobaa` or `external-s3` writes `thanos-object-storage` |
-| COO | `cluster-observability` (`policy-coo-operator-install`) | `coo: 'true'` | Cluster Observability Operator — runs the `PrometheusAgent`s |
-| Rollup | `global-observability` (this chart) | `global-observability: 'true'` | MCOA capabilities patch, rollup secret, `PrometheusAgent` remote-write patching |
+| COO | `cluster-observability` (`policy-coo-operator-install`) | `coo: 'true'` | Cluster Observability Operator, which runs the `PrometheusAgent`s |
+| Rollup | `global-observability` (this chart) | `global-observability: 'true'` | Rollup secret, `PrometheusAgent` remote-write patching |
 
-## Step 1 — Create the S3 credentials secret on each hub
+## Step 1: Create the S3 credentials secret on each hub
 
 Skip this step when `acm-observability-storage` is `noobaa` or unset. NooBaa creates the bucket.
 
@@ -38,7 +38,7 @@ oc create secret generic thanos-s3-credentials \
 
 Each hub runs its own MCO stack, so each needs its own bucket and credentials. The inform policy stays NonCompliant until both fields can be read from that Secret on that hub.
 
-## Step 2 — Label and configure the global hub
+## Step 2: Label and configure the global hub
 
 In the global hub's clusterset values file:
 
@@ -65,12 +65,13 @@ hubClusterSets:
             source:
               namespace: acm-thanos   # namespace of the credentials Secret on this hub
               secretName: thanos-s3-credentials
-          # capabilities, scrapeInterval, and logLevel default to all-on, 300s, and warn.
+          # capabilities default to platform and user workload metrics and right-sizing on,
+          # logs and traces off.
           # capabilities:
-          #   userWorkloadTraces: 'false'
+          #   userWorkloadTraces: 'true'
 ```
 
-## Step 3 — Label and configure each intermediate hub
+## Step 3: Label and configure each intermediate hub
 
 The same labels, with `self-managed: 'false'`. Each intermediate hub still needs its own credentials Secret from step 1, and its own `thanosStorage` block, when it uses `external-s3`:
 
@@ -95,43 +96,44 @@ hubClusterSets:
               secretName: thanos-s3-credentials
 ```
 
-Workload clusters need **no labels or config** — the patched `PrometheusAgent` and its mTLS secret arrive automatically via MCOA replication.
+Workload clusters need **no labels or config**: the patched `PrometheusAgent` and its mTLS secret arrive automatically via MCOA replication.
 
-## Step 4 — Deploy and wait for convergence
+## Step 4: Deploy and wait for convergence
 
 Commit and push; ArgoCD syncs the policies. Expected convergence order (on the global hub):
 
 ```bash
-oc get policies -n policies-autoshift | grep -E 'acm-observability|coo|global-observability'
+oc get policies -n policies-<release> | grep -E 'acm-observability|coo|global-observability'
 ```
 
 1. `policy-acm-observability` → Compliant (MCO CR created, capabilities applied, Thanos pods running)
 2. `policy-coo-operator-install` → Compliant on every hub
-3. `policy-global-observability-secrets` → Compliant (global hub only — rollup secret assembled)
+3. `policy-global-observability-secrets` → Compliant (global hub only; rollup secret assembled)
 4. `policy-global-observability-prom-test` → Compliant per intermediate hub once MCOA has created its templates (this can lag a few minutes; it is the gate)
 5. `policy-global-observability-prometheus` → Compliant (templates patched)
 
-## Step 5 — Verify the rollup
+## Step 5: Verify the rollup
 
-On an **intermediate hub** — template patched and secret staged:
+On an **intermediate hub** (template patched and secret staged):
 
 ```bash
 oc -n open-cluster-management-observability get prometheusagents
 oc -n open-cluster-management-observability get secret global-observability-secrets
 oc -n open-cluster-management-observability get prometheusagent \
-  mcoa-default-platform-metrics-collector-global \
+  "$(oc get prometheusagents.monitoring.rhobs -n open-cluster-management-observability \
+    -l app.kubernetes.io/component=platform-metrics-collector -o jsonpath='{.items[0].metadata.name}')" \
   -o jsonpath='{.spec.remoteWrite[*].name}'
 # expect: ...acm-global-observability
 ```
 
-On a **workload cluster** — MCOA delivered both:
+On a **workload cluster** (MCOA delivered both):
 
 ```bash
-oc -n open-cluster-management-addon get prometheusagent
-oc -n open-cluster-management-addon get secret global-observability-secrets
+oc -n open-cluster-management-agent-addon get prometheusagent
+oc -n open-cluster-management-agent-addon get secret global-observability-secrets
 ```
 
-On the **global hub** — metrics from workload clusters of intermediate hubs arriving: open Grafana (`Route` in `open-cluster-management-observability`) and query any metric filtered by a workload cluster's `cluster` label, e.g. `up{cluster="<workload-cluster-name>"}`.
+On the **global hub** (metrics from workload clusters of intermediate hubs arriving), open Grafana (`Route` in `open-cluster-management-observability`) and query any metric filtered by a workload cluster's `cluster` label, e.g. `up{cluster="<workload-cluster-name>"}`.
 
 ## Common issues
 
@@ -140,6 +142,6 @@ On the **global hub** — metrics from workload clusters of intermediate hubs ar
 | `policy-acm-observability-ext-s3-test` stays NonCompliant | The credentials Secret from step 1 is missing or misnamed **on that hub**, or it lacks `access-key` or `secret-key`. It is read locally on each hub, not from the global hub. Bucket and endpoint come from `config.acm.observability.thanosStorage` on that hub's clusterset. OpenShift Data Foundation is not involved |
 | `policy-acm-observability-noobaa` stays Pending | That hub is in noobaa mode and OpenShift Data Foundation is not Compliant yet. Switch the hub to `external-s3` if it should not wait on Data Foundation |
 | `*-prom-test` stays NonCompliant | MCOA has not created its `PrometheusAgent` templates yet. Verify MCOA is running and capabilities were patched (`oc get mco observability -o yaml`). This is the gate working as intended. |
-| `*-prometheus` NonCompliant: "rollup secret … not found" | The chart's `spokeAgent.globalHubRollup.secretNamespace` (default `policies-autoshift`) does not match your policy namespace. Override it if your AutoShift release is not named `autoshift` |
+| `*-prometheus` NonCompliant: "rollup secret … not found" | `global-observability-secrets` is not in the policy namespace on the global hub yet. Check that `policy-global-observability-secrets` is Compliant there |
 | Agent pod fails to roll out silently after adding `additionalRemoteWrites` | Secret-name truncation: MCOA volume names are `secret-<name>` cut at 63 chars; keep secret names short and alphanumeric-terminated |
 | Disabling a capability toggle has no effect | `musthave` does not remove a capability already on the object. Set the toggle to `'false'` in `config.acm.observability.capabilities` and delete the stale block from the `MultiClusterObservability` object |

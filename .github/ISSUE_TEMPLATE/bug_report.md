@@ -38,7 +38,7 @@ labels: bug
 
 ```
 # Paste relevant output here
-oc describe policy <name> -n open-cluster-policies
+oc describe policy <name> -n policies-<release>
 ```
 
 ## Additional Context

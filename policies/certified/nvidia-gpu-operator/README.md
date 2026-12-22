@@ -1,4 +1,4 @@
-# nvidia-gpu-operator
+# `nvidia-gpu-operator`
 
 Installs the NVIDIA GPU Operator from the certified catalog and creates its `ClusterPolicy`, which
 builds and loads the driver and makes each GPU node advertise `nvidia.com/gpu` capacity. The
@@ -76,7 +76,7 @@ section explains.
 
 The API server rejects the whole `ClusterPolicy` on the first field its CRD does not define, with
 `strict decoding error: unknown field "spec.<x>"`. The policy then reports the resource as
-"missing, and cannot be created", which reads like a permissions or ordering problem rather than a
+"missing, and cannot be created", which reads as a permissions or ordering problem rather than a
 schema mismatch. Every field in the base spec exists in the CRD that the default channel, `v25.3`,
 installs. Five fields from newer releases are left out for that reason:
 `spec.cdi.nriPluginEnabled`, `spec.sandboxWorkloads.mode`, `spec.driver.licensingConfig.secretName`,

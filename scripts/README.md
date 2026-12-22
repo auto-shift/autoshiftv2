@@ -17,12 +17,17 @@ This directory contains utility scripts for AutoShiftv2 policy generation and ma
 | `deploy-oci.sh` | Deploy AutoShift from OCI registry |
 | `generate-bootstrap-installer.sh` | Generate release installation artifacts |
 | `get-operator-dependencies.sh` | Extract operator dependencies from catalog |
+| `pg-render.sh` | Render one PolicyGenerator policy the way the repo-server plugin does |
+| `render-policygen-charts.sh` | Render PolicyGenerator policies into Helm charts for an OCI release (`make render-policy-charts`) |
+| `oc-mirror-to-values.sh` | Print `config.disconnected.releaseSignatures` and `config.update-service` values from oc-mirror output |
+| `build-docs.sh` | Build the documentation site |
+| `install-release-toolchain.sh` | Install the toolchain `make release` needs in the release container |
 
 ---
 
 ## 📦 generate-operator-policy.sh
 
-Generate RHACM operator policies for AutoShiftv2 with proper Helm chart structure.
+Generate RHACM operator policies for AutoShiftv2 as PolicyGenerator directories.
 
 ### Usage
 
@@ -84,7 +89,7 @@ The generator names the policy `policy-<component>-operator-install`. It drops a
 
 A policy name can be at most 40 characters. ACM replicates each policy to managed clusters as
 `<policy-namespace>.<policy-name>`, which must fit in 62 characters, and `make test` rejects longer
-names. That leaves 17 characters for the component, and the generator stops with the measured
+names. That leaves 16 characters for the component, and the generator stops with the measured
 length when it does not fit.
 
 Pass `--short-name` with an abbreviation, as the existing `policy-acs-`, `policy-virt-`,
@@ -155,14 +160,14 @@ custom resources deletes.
 The manifests are **bare** — you author only the resource, and PolicyGenerator generates the
 `ConfigurationPolicy` wrapper and injects `remediationAction`/`severity`/`evaluationInterval`. The
 per-deployment `${POLICY_NAMESPACE}`, `${REMEDIATION}`, `${EVAL_COMPLIANT}`, `${EVAL_NONCOMPLIANT}`
-tokens are substituted by the repo-server CMP before `kustomize build`.
+and `${CLUSTER_SET_SUFFIX}` tokens are substituted by the repo-server CMP before `kustomize build`.
 
 ### Key Features
 
 - **Version Control**: Supports operator version pinning via CSV names for precise lifecycle management
 - **Subscription Name Labels**: Automatically adds `<component>-subscription-name` label for operator tracking
 - **Channel Configuration**: Sets up proper channel subscriptions
-- **AutoShift Integration**: Optional automatic addition to hub values file (and `_example*.yaml`)
+- **AutoShift Integration**: Optional automatic addition to the `_example*.yaml` files and the profiles you choose
 - **Namespace Support**: Handles both cluster-scoped and namespace-scoped operators (`targetNamespaces`)
 - **PolicyGenerator native**: bare manifests + hand-authored placement; no Helm chart boilerplate
 
@@ -216,8 +221,8 @@ Missing required values are prompted interactively.
 - `--target TARGET`: Placement target: `hub`, `spoke`, `both`, `all` (default: prompted)
 - `--label LABEL`: Label predicate key without `autoshift.io/` prefix (default: directory basename; ignored for `hub`/`all` targets)
 - `--dependency POLICY`: Policy this one depends on, repeatable. Takes the policy name with or without its `policy-` prefix, so `--dependency lvm-operator-install` and `--dependency policy-lvm-operator-install` are equivalent
-- `--add-to-autoshift`: Add enable label to AutoShift values files (only for `spoke`/`both` targets)
-- `--values-files FILES`: Comma-separated list of values files to update (e.g., `hub,sbx`). Default: all non-example files
+- `--add-to-autoshift`: Add enable label to AutoShift values files (not for `all`)
+- `--values-files FILES`: Comma-separated list of values files to update (e.g., `hub,sbx`). The `_example*.yaml` files are always updated. By default an interactive run also offers a picker of the other profiles, and a non-interactive run updates only the examples
 - `--help`: Display help message
 
 ### Examples
@@ -254,8 +259,8 @@ top autoshift chart creates in the policy namespace, filtered by a label predica
 
 | Target | Predicate |
 |--------|-----------|
-| `hub` | `autoshift.io/self-managed Exists` (hub-only marker; managed clusters never carry it) |
-| `spoke` | `autoshift.io/self-managed DoesNotExist` **AND** `autoshift.io/<label> In ['true']` |
+| `hub` | `autoshift.io/cluster-type In ['hub']` |
+| `spoke` | `autoshift.io/cluster-type In ['spoke']` **AND** `autoshift.io/<label> In ['true']` |
 | `both` | `autoshift.io/<label> In ['true']` (hub + managed) |
 | `all` | none (every bound cluster) |
 
@@ -275,6 +280,7 @@ policies/<dir-name>/
 ├── kustomization.yaml                  # entrypoint
 ├── policy-generator-config.yaml        # PolicyGenerator (one policies[] entry)
 ├── placement.yaml                      # Placement predicate for the target
+├── README.md                           # skeleton with TODOs
 └── manifests/
     └── <policy-name>.yaml              # bare placeholder resource (PG wraps it)
 ```
@@ -286,6 +292,12 @@ The generated manifest is a **bare** placeholder ConfigMap — replace it with y
 ---
 
 ## 🔄 update-operator-policies.sh
+
+> [!NOTE]
+> Operator policies no longer carry a bare `manifests/operator.yaml`: the OperatorPolicy is rendered
+> from the shared `components/operator-install` chart by `manifests/operator-install/kustomization.yaml`,
+> and `scripts/templates/manifest-operator.yaml.template` no longer exists. The script therefore finds
+> nothing to regenerate. To change every operator install at once, edit `components/operator-install`.
 
 Re-render every operator's bare OperatorPolicy manifest (`manifests/operator.yaml`, wherever it lives
 under `manifests/`) from `manifest-operator.yaml.template`. Use this when the template gains a new
@@ -362,17 +374,14 @@ The `scripts/templates/` directory contains templates used by the policy generat
 - `kustomization.yaml.template`: Kustomize entrypoint (shared by both generators)
 - `pg-config-operator.yaml.template`: PolicyGenerator config for operator policies
 - `placement-operator.yaml.template`: Placement for operator policies (`autoshift.io/<component>`)
+- `manifest-operator-install-kustomization.yaml.template`: caller of `components/operator-install`, which renders the Namespace and the OperatorPolicy
 - `manifest-operator-uninstall-kustomization.yaml.template`: caller of `components/operator-uninstall`, one per teardown part
 - `placement-remove-operands.yaml.template`, `placement-remove-operator.yaml.template`: teardown placements
 - `testdata-operator-uninstall.yaml.template`: validation suite stub for the teardown discovery
-- `manifest-namespace.yaml.template`: bare operator Namespace manifest
-- `manifest-operator.yaml.template`: bare OperatorPolicy manifest (unescaped `{{hub … hub}}`)
 - `pg-config.yaml.template`: PolicyGenerator config for configuration policies
 - `manifest-config.yaml.template`: bare placeholder ConfigMap for configuration policies
 - `README.md.template`: Policy documentation template (operator policies)
-
-`update-operator-policies.sh` reuses `manifest-operator.yaml.template` (the same one
-`generate-operator-policy.sh` writes), so a template change propagates through both paths.
+- `README-config.md.template`: Policy documentation template (configuration policies)
 
 ### Template Variables
 
@@ -387,12 +396,14 @@ Operator templates:
 - `{{CHANNEL}}`: Operator channel
 - `{{SOURCE}}`: Operator catalog source (e.g., 'redhat-operators')
 - `{{SOURCE_NAMESPACE}}`: Catalog source namespace (e.g., 'openshift-marketplace')
+- `{{POLICY_COMPONENT}}`: The component in policy names, `policy-<component>-operator-install`: the `--short-name` value, or the component name without a trailing `-operator`
 - `{{PART}}`, `{{STEP}}`, `{{OLM_LABEL}}`: teardown templates only. The `components/operator-uninstall` part, the teardown step in a placement name, and the Operator Lifecycle Manager label `<package>.<namespace>` cut to 63 characters
 
 Configuration templates:
 - `{{DIR_BASENAME}}`: Directory name (PolicyGenerator `metadata.name`)
 - `{{POLICY_NAME}}`: Policy/manifest name (e.g., 'dns-tolerations')
 - `{{LABEL}}`: Placement predicate label without the `autoshift.io/` prefix
+- `{{POLICY_DIR}}`, `{{PLACEMENT_SUMMARY}}`, `{{DEPENDENCY_BLOCK}}`: the policy directory, the placement description in the README, and the generated `dependencies` block
 
 ## 🛠️ Development
 
@@ -408,13 +419,12 @@ Configuration templates:
 ```bash
 # PolicyGenerator render (needs: make install-policy-generator). The generators run this
 # validation automatically, but you can re-run it by hand:
-PG_RENDER() { KUSTOMIZE_PLUGIN_HOME=$PWD/.tools/kustomize-plugin .tools/kustomize build \
-  --enable-alpha-plugins --enable-helm --load-restrictor LoadRestrictionsNone "$1"; }
+PG_RENDER() { scripts/pg-render.sh "$1"; }
 
 # Test operator policy generation
 ./scripts/generate-operator-policy.sh test-op test-operator --channel stable --namespace test-operator
 PG_RENDER policies/stable/test-op/
-rm -rf policies/stable/test-op/
+rm -rf policies/stable/test-op/ tools/testdata/test-op-uninstall.yaml
 
 # Test configuration policy generation
 ./scripts/generate-policy.sh test-config --dir policies/stable/test-config --target both
@@ -772,11 +782,12 @@ The file `scripts/known-dependencies.json` contains manual dependencies for oper
 
 ```json
 {
-  "odf-operator": ["odf-dependencies"]
+  "odf-operator": ["odf-dependencies"],
+  "advanced-cluster-management": ["multicluster-engine"]
 }
 ```
 
-The script will recursively resolve `odf-dependencies` from the catalog to get the full dependency tree.
+The script will recursively resolve these from the catalog to get the full dependency tree.
 
 ---
 
@@ -784,18 +795,20 @@ The script will recursively resolve `odf-dependencies` from the catalog to get t
 
 ### Self-Contained — No External Dependencies
 
-All scripts keep temporary files inside the repo under `.tmp/` (gitignored). No script writes to `/tmp/` or any directory outside the repository.
+The catalog and imageset scripts (`generate-imageset-config.sh`, `get-operator-dependencies.sh`, `update-operator-channels.sh`) keep temporary files inside the repo under `.tmp/` (gitignored). `pg-render.sh` and `render-policygen-charts.sh` use `mktemp -d`, and `install-release-toolchain.sh` unpacks into `/tmp`.
 
 ### Pull Secret Handling
 
-Scripts that access the Red Hat registry (`generate-imageset-config.sh`, `get-operator-dependencies.sh`, `update-operator-channels.sh`) share a common pull secret resolution order:
+`get-operator-dependencies.sh` looks for a Red Hat registry pull secret in this order:
 
 1. `--pull-secret <path>` flag (explicit)
 2. `pull-secret.json` or `pull-secret.txt` in the repo root (auto-detected)
 3. `REGISTRY_AUTH_FILE` environment variable
 4. `~/.docker/config.json`, then the `podman login` file (`$XDG_RUNTIME_DIR/containers/auth.json` or `~/.config/containers/auth.json`)
 
-Place your pull secret in the repo root as `pull-secret.json` and all scripts will find it automatically. The file is gitignored.
+`update-operator-channels.sh` supports only the first two. `generate-imageset-config.sh` has no `--pull-secret` flag: it uses `REGISTRY_AUTH_FILE` when set, then the file in the repo root.
+
+Place your pull secret in the repo root as `pull-secret.json` and all three scripts will find it automatically. The file is gitignored.
 
 ### Windows (Git Bash)
 
@@ -804,7 +817,7 @@ Scripts that use `oc image extract` (catalog extraction) require symlink support
 - If **Developer Mode** is enabled (Settings > System > For developers), symlinks work and scripts run normally.
 - If symlinks are not available, the script exits with instructions to either enable Developer Mode or run on Mac/Linux/WSL2.
 
-For `generate-imageset-config.sh` on Windows without symlink support, use the `--dependencies-file` flag with the pre-generated `scripts/operator-dependencies.json`:
+For `generate-imageset-config.sh` on Windows without symlink support, use the `--dependencies-file` flag with a `scripts/operator-dependencies.json` generated on Mac, Linux or WSL2 by `./scripts/get-operator-dependencies.sh --all --json > scripts/operator-dependencies.json`:
 
 ```bash
 ./scripts/generate-imageset-config.sh autoshift/values/clustersets/hub.yaml --dependencies-file scripts/operator-dependencies.json
@@ -819,4 +832,4 @@ Scripts that extract the operator catalog auto-detect the catalog version from t
 ## 📚 See Also
 
 - [AutoShift Developer Guide](../docs/developer-guide.md)
-- [oc-mirror Documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/disconnected_environments/index)
+- [oc-mirror Documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/disconnected_environments-oc_mirror_v2_about)
