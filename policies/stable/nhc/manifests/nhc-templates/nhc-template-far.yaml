@@ -1,0 +1,61 @@
+apiVersion: policy.open-cluster-management.io/v1
+kind: ConfigurationPolicy
+metadata:
+  name: policy-nhc-template
+spec:
+  evaluationInterval:
+    compliant: 30s
+    noncompliant: 30s
+  remediationAction: enforce
+  severity: high
+  object-templates-raw: |
+    {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
+    {{hub- $config := (index ($cm.data | default dict) "config" | default "" | fromYaml | default dict) hub}}
+    {{hub- if hasKey $config "Error" hub}}
+    {{hub- fail (printf "nhc config error: rendered-config YAML parse error: %v" (index $config "Error")) hub}}
+    {{hub- end hub}}
+    {{hub- $list := (index (index $config "nhc" | default dict) "templates") | default list hub}}
+    {{hub- if not $list hub}}
+    {{hub- fail "nhc config error: nhc.templates must contain at least one entry" hub}}
+    {{hub- end hub}}
+    {{hub- range $nhc := $list hub}}
+    {{hub- /* state: present (default) creates or updates the NodeHealthCheck, absent deletes it */hub}}
+    {{hub- $state := ($nhc.state | default "present") hub}}
+    {{hub- if not (or (eq $state "present") (eq $state "absent")) hub}}
+    {{hub- fail (printf "nhc config error for %v: state must be present or absent, got '%v'" $nhc.name $state) hub}}
+    {{hub- end hub}}
+    {{hub- if not $nhc.name hub}}
+    {{hub- fail (printf "nhc config error: every entry needs a name, got %v" $nhc) hub}}
+    {{hub- end hub}}
+    {{hub- if and (eq $state "present") (not $nhc.spec) hub}}
+    {{hub- fail (printf "nhc config error for %v: an entry with state present needs a spec" $nhc.name) hub}}
+    {{hub- end hub}}
+    {{hub- if eq $state "absent" hub}}
+    - complianceType: mustnothave
+      objectDefinition:
+        apiVersion: remediation.medik8s.io/v1alpha1
+        kind: NodeHealthCheck
+        metadata:
+          name: {{hub $nhc.name hub}}
+    {{hub- else hub}}
+    {{- /* Pause requests set in the config (from the hub) */}}
+    {{- $cfgPause := (fromJson `{{hub toRawJson (dict "p" (($nhc.spec.pauseRequests) | default list)) hub}}`).p }}
+    {{- /* Pause requests currently on the live NodeHealthCheck, such as ones added in the OpenShift console. Only look the object up if its CRD exists, because lookup errors when the API is not installed */}}
+    {{- $livePause := list }}
+    {{- if lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "nodehealthchecks.remediation.medik8s.io" }}
+    {{- $live := lookup "remediation.medik8s.io/v1alpha1" "NodeHealthCheck" "" "{{hub $nhc.name hub}}" }}
+    {{- if $live.spec }}{{- $livePause = default list $live.spec.pauseRequests }}{{- end }}
+    {{- end }}
+    {{- /* Enforce everything except pauseRequests, then add back the union of config and live pauses */}}
+    {{- $spec := (fromJson `{{hub toRawJson (omit $nhc.spec "pauseRequests") hub}}`) }}
+    {{- $pause := uniq (concat (default list $cfgPause) $livePause) }}
+    {{- if $pause }}{{- $_ := set $spec "pauseRequests" $pause }}{{- end }}
+    - complianceType: mustonlyhave
+      objectDefinition:
+        apiVersion: remediation.medik8s.io/v1alpha1
+        kind: NodeHealthCheck
+        metadata:
+          name: {{hub $nhc.name hub}}
+        spec: {{ toRawJson $spec }}
+    {{hub- end hub}}
+    {{hub- end hub}}

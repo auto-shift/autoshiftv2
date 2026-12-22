@@ -1,0 +1,21 @@
+# One control-plane NodeHealthCheck. maxUnhealthy: 1 keeps two of three etcd members up, and
+# minHealthy must be absent: NodeHealthCheck rejects a spec that sets both.
+apiVersion: remediation.medik8s.io/v1alpha1
+kind: NodeHealthCheck
+metadata:
+  name: nhc-control-plane
+spec:
+  selector:
+    matchExpressions:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+  maxUnhealthy: 1
+  minHealthy: null
+  unhealthyConditions:
+    - {type: Ready, status: 'False', duration: 300s}
+    - {type: Ready, status: Unknown, duration: 300s}
+  remediationTemplate:
+    apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
+    kind: FenceAgentsRemediationTemplate
+    name: far-compact-redfish
+    namespace: openshift-workload-availability

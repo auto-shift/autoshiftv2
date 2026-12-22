@@ -227,39 +227,113 @@ The FAR policy creates `FenceAgentsRemediationTemplate` objects. It does not cre
 trigger. Without a trigger that references those templates, unhealthy nodes are not fenced
 automatically.
 
-Install and configure the Node Health Check operator (or another Medik8s-compatible trigger) out of
-band. Point its `remediationTemplate` at a template this policy created in
-`openshift-workload-availability`:
+The `nhc` policy creates that trigger: set `nhc: 'true'` and add a `NodeHealthCheck` entry under
+`config.nhc.templates` whose `remediationTemplate` names a template from `config.far.templates[].name`.
+See [policies/stable/nhc/README.md](../nhc/README.md). Any other Medik8s-compatible trigger, managed
+out of band, works the same way.
 
 ```yaml
-apiVersion: remediation.medik8s.io/v1alpha1
-kind: NodeHealthCheck
-metadata:
-  name: far-worker-fencing
-spec:
-  selector:
-    matchLabels:
-      node-role.kubernetes.io/worker: ''
-  remediationTemplate:
-    apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
-    kind: FenceAgentsRemediationTemplate
-    name: far-template-redfish
-    namespace: openshift-workload-availability
-  minHealthy: '51%'
-  unhealthyConditions:
-    - type: Ready
-      status: 'False'
-      duration: 300s
-    - type: Ready
-      status: Unknown
-      duration: 300s
+config:
+  nhc:
+    templates:
+      - name: far-worker-fencing
+        spec:
+          selector:
+            matchExpressions:
+              - {key: node-role.kubernetes.io/worker, operator: Exists}
+              - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+          minHealthy: '51%'
+          unhealthyConditions:
+            - {type: Ready, status: 'False', duration: 300s}
+            - {type: Ready, status: Unknown, duration: 300s}
+          remediationTemplate:
+            apiVersion: fence-agents-remediation.medik8s.io/v1alpha1
+            kind: FenceAgentsRemediationTemplate
+            name: far-template-redfish
+            namespace: openshift-workload-availability
 ```
-
-Use the template `name` from `config.far.templates[].name`. Adjust the selector, `minHealthy`, and
-`unhealthyConditions` for the cluster. AutoShift does not manage the `NodeHealthCheck` object.
 
 When Node Health Check creates a `FenceAgentsRemediation`, `policy-far-active-remediations` reports
 NonCompliant until that remediation finishes.
+
+## Compact clusters (three control-plane nodes)
+
+On a compact cluster every node is a control-plane node that also runs workloads, so the template
+has to fence control-plane nodes. Nothing in the policy changes for that: give every node its own
+BMC address in `nodeparameters.--ip`, keyed by its Kubernetes `Node` name exactly as `oc get nodes`
+prints it (often the FQDN). The `nhc` policy checks that every node its NodeHealthCheck selects has
+an entry in each `nodeparameters` map before it creates the NodeHealthCheck. See
+[nhc: Compact clusters](../nhc/README.md#compact-clusters-three-control-plane-nodes) for the
+NodeHealthCheck side, including `maxUnhealthy: 1` for etcd quorum.
+
+Dell iDRAC over Redfish:
+
+```yaml
+config:
+  far:
+    secretsMode: external
+    sharedSecretName: bmc-creds          # openshift-workload-availability/bmc-creds
+    templates:
+      - name: far-redfish
+        agent: fence_redfish
+        remediationStrategy: OutOfServiceTaint
+        retrycount: 5
+        retryinterval: '5s'
+        timeout: '180s'                  # whole agent run, power off and on
+        sharedparameters:
+          '--ssl-insecure': ''           # iDRAC self-signed certificate
+          '--power-timeout': '60'        # iDRAC can take over 20 s (the default) to report On
+          '--systems-uri': '/redfish/v1/Systems/System.Embedded.1'
+        nodeparameters:
+          '--ip':
+            node1.cluster.example.com: '192.0.2.21'
+            node2.cluster.example.com: '192.0.2.22'
+            node3.cluster.example.com: '192.0.2.23'
+```
+
+`--action` is left out because FAR defaults it to `reboot`. With `secretsMode: external`, create the
+Secret once the operator-install policy has created the namespace. `policy-far-secrets-ready` reports
+NonCompliant until the Secret exists, and the template waits for it.
+
+```bash
+oc create secret generic bmc-creds -n openshift-workload-availability \
+  --from-literal=--username='<idrac-user>' \
+  --from-literal=--password='<idrac-password>'
+```
+
+External Secrets Operator or any other out-of-band process can deliver the same Secret. Use
+`secretsMode: copy` instead to copy it from a namespace you control. If the nodes' BareMetalHosts
+carry the iDRAC addresses, `autoNodeIPsFromBMH: true` can fill `--ip` instead of listing it.
+
+### Fence test before enabling Node Health Check
+
+Run a fence test with `far: 'true'` and before setting `nhc: 'true'`. The FAR controller image
+includes the fence agents, so run the agent there with the template's parameters. Pass them on stdin
+so the password stays out of the process list.
+
+```bash
+NS=openshift-workload-availability
+U=$(oc get secret bmc-creds -n $NS -o go-template='{{index .data "--username" | base64decode}}')
+P=$(oc get secret bmc-creds -n $NS -o go-template='{{index .data "--password" | base64decode}}')
+fence() {  # fence <bmc-ip> <action>
+  printf 'ip=%s\nusername=%s\npassword=%s\nssl_insecure=1\nsystems_uri=%s\naction=%s\n' \
+    "$1" "$U" "$P" /redfish/v1/Systems/System.Embedded.1 "$2" |
+    oc exec -i -n $NS deploy/fence-agents-remediation-controller-manager -c manager -- fence_redfish
+}
+for ip in 192.0.2.21 192.0.2.22 192.0.2.23; do fence $ip status; done   # each prints Status: ON
+```
+
+Every BMC must answer `status`. Then reboot one node at a time with `fence <ip> reboot`. Skip the
+node the controller pod runs on (`oc get pod -n $NS -o wide`): `fence_redfish` powers the node off
+and then on, and the pod would stop in between, leaving the node off. Reboot that node from its
+iDRAC, or run the agent in a controller pod on another node (`oc exec -i -n $NS <pod> -c manager --
+fence_redfish`; the deployment runs two replicas). Wait for the node to be `Ready` and `oc get co etcd` to show the operator available and not degraded before you
+move on to the next node. Never reboot a second control-plane node while one is down.
+
+If a `reboot` prints `Timed out waiting to power ON` before `Success: Rebooted`, raise
+`--power-timeout` (default 20 s; Dell iDRACs can take longer to report On). The agent recovered that
+time, but against a slower BMC it fails, and FAR then retries the whole reboot. Keep `timeout`
+above the full off-and-on cycle.
 
 ## Observability
 
