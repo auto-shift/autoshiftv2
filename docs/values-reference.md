@@ -265,13 +265,15 @@ For `external-s3`, set `config.acm.observability.thanosStorage` on each hub clus
 
 `bucket`, `endpoint`, `source.namespace`, and `source.secretName` are required when `acm-observability-storage` is `external-s3`. A missing one fails the policy instead of writing an empty Secret.
 
-The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` from `config.acm.observability.capabilities`: metrics and right-sizing default to on, while log collection, traces, the metrics UI (`platformMetricsUI`) and `incidentDetection` default to off.
+The global-observability chart reads `scrapeInterval` (default `300s`), `logLevel` (default `warn`), and `additionalRemoteWrites` from `config.globalObservability`. `policy-acm-observability` applies MCOA `capabilities` from `config.acm.observability.capabilities`: metrics and right-sizing default to on, while log collection, traces, the metrics UI (`platformMetricsUI`), `incidentDetection` and alert forwarding (`platformAlerts`, `userWorkloadAlerts`) default to off. Each alert capability needs the matching metrics capability, and the policy fails without it. `config.acm.observability.advanced` accepts `queryTimeout` and `writeTimeout` for the observability gateway.
+
+`config.acm.networkPolicies.enabled` sets `networkPolicies.enabled` on the `MultiClusterHub`, which controls the NetworkPolicies that Red Hat Advanced Cluster Management 5.0 deploys into its own namespaces. The Operator turns them on when the key is unset.
 
 **Config block** (`config.acm.provisioning`):
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `osImages` | list | | Red Hat Enterprise Linux CoreOS images the hub offers to the Assisted Installer. Each entry takes `openshiftVersion`, `version`, `cpuArchitecture` and `url`, plus an optional `rootFSUrl` |
+| `osImages` | list | | Red Hat Enterprise Linux CoreOS images the hub offers to the Assisted Installer. Each entry takes `openshiftVersion`, `version`, `cpuArchitecture` and `url` |
 | `provisioningIP` | string | | Sets `provisioningIP` on the metal3 `Provisioning` CR. Ironic only puts an IP SAN in its TLS certificate when this is set, so BMCs that require HTTPS with a valid certificate need it to mount virtual-media ISOs from `https://<ip>:6183`. With `provisioningNetwork: Disabled`, metal3 does not assign this address to any interface, so it must be an IP the node already has. On single-node hubs, use the node IP. A value that is not an IPv4 or IPv6 address fails the policy. Removing the key leaves the last value on the CR; clear it there by hand |
 | `annotations` | map of strings | | Annotations added to the `AgentServiceConfig`. Values must be quoted strings. Write the full annotation name as one key: the dots in it do not nest. The operator does not allow the `assisted-service-pvc-prefix`, `assisted-service-secrets-prefix` and `enable-image-service` annotations to be added, changed or removed after the `AgentServiceConfig` exists. Removing an entry from the values leaves the annotation on the object; except for those three, remove it there by hand |
 | `assistedServiceConfig` | map of strings | | Environment variables for the `assisted-service` container. They override the ones in the ConfigMap that the operator generates. Values must be quoted strings. See **Assisted service environment variables** |

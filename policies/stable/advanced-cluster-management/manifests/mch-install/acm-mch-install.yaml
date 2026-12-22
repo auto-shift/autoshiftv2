@@ -1,4 +1,6 @@
 object-templates-raw: |
+  {{hub- $raw := fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" hub}}
+  {{hub- $networkPolicies := dig "acm" "networkPolicies" dict ($raw | fromYaml) hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: operator.open-cluster-management.io/v1
@@ -19,6 +21,10 @@ object-templates-raw: |
         {{- if eq (print $selfmanaged) "false" }}
         disableHubSelfManagement: true
         {{- end }}
+        {{hub- if hasKey $networkPolicies "enabled" hub}}
+        networkPolicies:
+          enabled: {{hub index $networkPolicies "enabled" hub}}
+        {{hub- end hub}}
         {{- /* Optional MultiClusterHub components, each gated on its own label.
                Enabling a component here is not reversible from values: musthave does not remove
                list entries, so clearing the label leaves the component enabled and the policy
