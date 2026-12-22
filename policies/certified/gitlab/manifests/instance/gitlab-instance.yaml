@@ -2,10 +2,16 @@ object-templates-raw: |
   {{- $ingressDomain := (lookup "config.openshift.io/v1" "Ingress" "" "cluster").spec.domain }}
   {{- $ns := "gitlab-system" }}
 
-  # Service modes: managed (default), external, or bundled
+  # Service modes: managed (default) or external. GitLab chart 10 has no bundled backends.
   {{- $dbMode := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-db-mode" | default "managed" hub}}" }}
   {{- $redisMode := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-redis-mode" | default "managed" hub}}" }}
   {{- $objStoreMode := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-object-storage-mode" | default "managed" hub}}" }}
+
+  {{- range $label, $mode := (dict "gitlab-db-mode" $dbMode "gitlab-redis-mode" $redisMode "gitlab-object-storage-mode" $objStoreMode) }}
+  {{- if not (has $mode (list "managed" "external")) }}
+  {{- fail (printf "%s: %s is not managed or external. GitLab chart 10 removed the bundled PostgreSQL, Redis and MinIO" $label $mode) }}
+  {{- end }}
+  {{- end }}
 
   # Gitaly HA (Praefect)
   {{- $gitalyHA := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-gitaly-ha" | default "false" hub}}" }}
@@ -22,7 +28,6 @@ object-templates-raw: |
 
   # Storage classes for persistent volumes (empty = use cluster default; set label to override)
   {{- $gitalyStorageClass := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-gitaly-storage-class" | default "" hub}}" }}
-  {{- $redisStorageClass := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-redis-storage-class" | default "" hub}}" }}
   {{- $disconnected := "{{hub index .ManagedClusterLabels "autoshift.io/disconnected-mirror" | default "false" hub}}" }}
 
   # config.gitlab.imageTagSuffix: appended to every GitLab image tag (for example -fips for GitLab's
@@ -30,7 +35,7 @@ object-templates-raw: |
   # or digit.
   {{- $imageTagSuffix := "{{hub (index (index (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) "gitlab" | default dict) "imageTagSuffix" | default "") hub}}" }}
 
-  # Check if non-bundled services are ready by looking for their connection secrets
+  # Check if the backing services are ready by looking for their connection secrets
   # For managed mode: CNPG/Redis/NooBaa policies create these secrets
   # For external mode: user creates these secrets manually
   {{- $dbReady := true }}
@@ -38,7 +43,6 @@ object-templates-raw: |
   {{- $dbPort := "" }}
   {{- $dbUser := "" }}
   {{- $dbPass := "" }}
-  {{- if ne $dbMode "bundled" }}
   {{- $dbSecret := (lookup "v1" "Secret" $ns "gitlab-db-app") | default dict }}
   {{- $dbData := ($dbSecret.data | default dict) }}
   {{- $dbHost = (printf "gitlab-db-pooler-rw.%s.svc" $ns) }}
@@ -51,26 +55,20 @@ object-templates-raw: |
   {{- if not (empty $customHost) }}{{- $dbHost = $customHost }}{{- end }}
   {{- end }}
   {{- if (empty $dbPass) }}{{- $dbReady = false }}{{- end }}
-  {{- end }}
 
   {{- $redisReady := true }}
-  {{- if ne $redisMode "bundled" }}
   {{- $redisSecret := (lookup "v1" "Secret" $ns "gitlab-redis-password") | default dict }}
   {{- $redisData := ($redisSecret.data | default dict) }}
   {{- if (empty (index $redisData "redis-password" | default "")) }}{{- $redisReady = false }}{{- end }}
-  {{- end }}
 
   {{- $objStoreReady := true }}
   {{- $bucketName := "" }}
-  {{- if ne $objStoreMode "bundled" }}
   {{- $obcCM := (lookup "v1" "ConfigMap" $ns "gitlab-objectstorage") | default dict }}
   {{- $bucketName = (index ($obcCM.data | default dict) "BUCKET_NAME" | default "") }}
   {{- if (empty $bucketName) }}{{- $objStoreReady = false }}{{- end }}
-  {{- end }}
 
   # Only deploy when all enabled external services are ready
   {{- if and $dbReady $redisReady $objStoreReady }}
-  {{- if ne $dbMode "bundled" }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -82,7 +80,6 @@ object-templates-raw: |
       stringData:
         postgresql-password: {{ $dbPass }}
         postgresql-postgres-password: {{ $dbPass }}
-  {{- end }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: apps.gitlab.com/v1beta1
@@ -99,13 +96,15 @@ object-templates-raw: |
                found here is applied to an existing GitLab too; with neither, an existing GitLab
                keeps the version it has. */}}
           {{- $chartVersion := "{{hub (index (index (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) "gitlab" | default dict) "chartVersion" | default "") hub}}" }}
-          {{- $csvList := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "gitlab-system" "") | default dict }}
-          {{- range $_, $c := ($csvList.items | default list) }}
-          {{- if and (not $chartVersion) (hasPrefix "gitlab-operator-kubernetes" $c.metadata.name) }}
-          {{- $ex := (index $c.metadata.annotations "alm-examples" | default "[]" | fromJson) }}
+          {{- /* Read the installed CSV, not the first one listed: both exist during an upgrade. */}}
+          {{- $subName := "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-subscription-name" | default "gitlab-operator-kubernetes" hub}}" }}
+          {{- $sub := (lookup "operators.coreos.com/v1alpha1" "Subscription" "gitlab-system" $subName) | default dict }}
+          {{- $installedCSV := (dig "status" "installedCSV" "" $sub) }}
+          {{- if and (not $chartVersion) $installedCSV }}
+          {{- $c := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "gitlab-system" $installedCSV) | default dict }}
+          {{- $ex := (dig "metadata" "annotations" "alm-examples" "[]" $c | fromJson) }}
           {{- range $_, $e := $ex }}
-          {{- if not $chartVersion }}{{- $chartVersion = (index $e "spec" "chart" "version" | default "") }}{{- end }}
-          {{- end }}
+          {{- if not $chartVersion }}{{- $chartVersion = (dig "spec" "chart" "version" "" $e) }}{{- end }}
           {{- end }}
           {{- end }}
           {{- $existingGitLab := (lookup "apps.gitlab.com/v1beta1" "GitLab" "gitlab-system" "gitlab") | default dict }}
@@ -122,8 +121,11 @@ object-templates-raw: |
               # not install the TCPRoute CRD the chart's Gateway API path needs, and without Ingress objects
               # OpenShift creates no Routes. Keep the Ingress path, edge-terminated by the router, so no
               # TLS Secret is needed (tls.enabled false: the Routes use the router's certificate).
+              # installEnvoy defaults to true and deploys Envoy Gateway from docker.io even with
+              # gatewayApi disabled.
               gatewayApi:
                 enabled: false
+                installEnvoy: false
               ingress:
                 enabled: true
                 annotations:
@@ -131,18 +133,13 @@ object-templates-raw: |
                 class: none
                 tls:
                   enabled: false
-              minio:
-                enabled: {{ eq $objStoreMode "bundled" }}
           {{- if $imageTagSuffix }}
               image:
                 tagSuffix: {{ $imageTagSuffix | quote }}
           {{- end }}
-          {{- if ne $objStoreMode "bundled" }}
               certificates:
                 customCAs:
                   - configMap: gitlab-openshift-service-ca
-          {{- end }}
-          {{- if ne $dbMode "bundled" }}
               psql:
                 host: {{ $dbHost }}
                 port: {{ $dbPort }}
@@ -151,7 +148,6 @@ object-templates-raw: |
                 password:
                   secret: gitlab-postgresql-password
                   key: postgresql-password
-          {{- end }}
           {{- if eq $redisMode "managed" }}
               redis:
                 host: gitlab-redis
@@ -167,7 +163,7 @@ object-templates-raw: |
                   enabled: true
                   secret: gitlab-redis-password
                   key: redis-password
-          {{- else if eq $redisMode "external" }}
+          {{- else }}
               redis:
                 host: {{ "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-redis-host" | default "gitlab-redis" hub}}" }}
                 port: {{ "{{hub index .ManagedClusterLabels "autoshift.io/gitlab-redis-port" | default "6379" hub}}" }}
@@ -176,7 +172,6 @@ object-templates-raw: |
                   secret: gitlab-redis-password
                   key: redis-password
           {{- end }}
-          {{- if ne $objStoreMode "bundled" }}
               appConfig:
                 object_store:
                   enabled: true
@@ -235,28 +230,6 @@ object-templates-raw: |
               storage:
                 secret: gitlab-registry-storage
                 key: config
-          {{- end }}
-            postgresql:
-              install: {{ eq $dbMode "bundled" }}
-            redis:
-              install: {{ eq $redisMode "bundled" }}
-          {{- if eq $redisMode "bundled" }}
-              resources:
-                requests:
-                  cpu: 100m
-          {{- if not (empty $redisStorageClass) }}
-              master:
-                persistence:
-                  storageClass: {{ $redisStorageClass }}
-          {{- end }}
-          {{- end }}
-            minio:
-              install: {{ eq $objStoreMode "bundled" }}
-          {{- if eq $objStoreMode "bundled" }}
-              resources:
-                requests:
-                  cpu: 100m
-          {{- end }}
             nginx-ingress:
               enabled: false
             installCertmanager: false
@@ -285,7 +258,8 @@ object-templates-raw: |
                   accessMode: ReadWriteMany
           {{- end }}
           {{- if eq $gitalyHA "true" }}
-            praefect:
-              replicas: {{ $praefectReplicas }}
+              # The chart reads gitlab.praefect.replicas and ignores a top-level praefect key.
+              praefect:
+                replicas: {{ $praefectReplicas }}
           {{- end }}
   {{- end }}
