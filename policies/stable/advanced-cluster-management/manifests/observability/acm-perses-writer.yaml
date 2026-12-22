@@ -1,0 +1,19 @@
+# Lets the ACM work agent write Perses dashboards and datasources. The Cluster Observability
+# Operator admission policy requires these permissions, and the default right-sizing dashboards
+# need them even when platformMetricsUI is off. ACM aggregates roles with this label into the agent.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: autoshift-acm-perses-writer
+  labels:
+    open-cluster-management.io/aggregate-to-work: "true"
+rules:
+  - apiGroups:
+      - authorization.observability.openshift.io
+    resources:
+      - persesdashboards
+      - persesdatasources
+    verbs:
+      - create
+      - update
+      - delete

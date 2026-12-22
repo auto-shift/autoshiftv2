@@ -48,7 +48,31 @@ policies:
   - name: policy-acm-mch-install
     manifests:
       - path: manifests/mch-install
-  # 3) ACM Observability shared objects: namespace, pull secret, MultiClusterObservability.
+  # 3) Observability namespace. The storage policies below write into it before
+  #    MultiClusterObservability exists.
+  - name: policy-acm-observability-namespace
+    placement:
+      placementPath: placement-observability.yaml
+    dependencies:
+      - name: policy-acm-mch-install
+    manifests:
+      - path: manifests/observability-namespace
+  # 3-storage-test) thanos-object-storage exists. The ACM 5.0 admission webhook rejects a
+  #    MultiClusterObservability whose object storage Secret is missing.
+  - name: policy-acm-observability-storage-test
+    remediationAction: inform
+    placement:
+      placementPath: placement-observability.yaml
+    dependencies:
+      - name: policy-acm-observability-namespace
+    manifests:
+      - path: test/acm-observability-storage.yaml
+    customMessage:
+      noncompliant: >-
+        Secret thanos-object-storage does not exist in open-cluster-management-observability, so
+        MultiClusterObservability is not created yet. policy-acm-observability-noobaa or
+        policy-acm-observability-external-s3 writes it: check whichever is placed on this hub.
+  # 3-mco) Pull secret and MultiClusterObservability.
   #    Object storage is a separate policy so external-s3 is not blocked on OpenShift Data Foundation.
   - name: policy-acm-observability
     placement:
@@ -57,6 +81,7 @@ policies:
       serviceAccountName: autoshift-policy-service-account
     dependencies:
       - name: policy-acm-mch-install
+      - name: policy-acm-observability-storage-test
     manifests:
       - path: manifests/observability
   # 3-noobaa) NooBaa ObjectBucketClaim plus the Thanos secret derived from it.
@@ -65,7 +90,7 @@ policies:
     placement:
       placementPath: placement-observability-noobaa.yaml
     dependencies:
-      - name: policy-acm-observability
+      - name: policy-acm-observability-namespace
       - name: policy-storage-cluster-test
     manifests:
       - path: manifests/observability-noobaa
@@ -77,7 +102,7 @@ policies:
     placement:
       placementPath: placement-observability-external-s3.yaml
     dependencies:
-      - name: policy-acm-observability
+      - name: policy-acm-observability-namespace
     manifests:
       - path: test/acm-observability-s3-secret.yaml
     customMessage:
@@ -91,7 +116,7 @@ policies:
     placement:
       placementPath: placement-observability-external-s3.yaml
     dependencies:
-      - name: policy-acm-observability
+      - name: policy-acm-observability-namespace
       - name: policy-acm-observability-ext-s3-test
     manifests:
       - path: manifests/observability-external-s3
