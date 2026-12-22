@@ -187,8 +187,8 @@ them, which is what protects a fleet from a metric nobody anticipated. They are 
 AutoShift already manages user workload monitoring through the `uwm` label and `config.uwm`, which
 covers retention, storage and resources for Prometheus, Thanos Ruler and Alertmanager. It does
 **not** currently expose the enforcement limits, so setting them means editing the
-`user-workload-monitoring-config` config map on the managed cluster directly, which AutoShift does
-not reconcile. Extending `config.uwm` to carry them is the better long term answer if you intend to
+`user-workload-monitoring-config` config map on the managed cluster directly. AutoShift keeps the
+settings in that config map that it does not manage. Extending `config.uwm` to carry them is the better long term answer if you intend to
 open user workload collection widely.
 
 The underlying problem the product calls an unbound attribute: a label whose value set is unlimited,

@@ -1,0 +1,18 @@
+# user-workload-monitoring-config as Red Hat Advanced Cluster Management leaves it with alert
+# forwarding on, read back by policy-uwm-enable.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-workload-monitoring-config
+  namespace: openshift-user-workload-monitoring
+data:
+  config.yaml: |
+    prometheus:
+      additionalAlertmanagerConfigs:
+      - apiVersion: v2
+        scheme: https
+        staticConfigs:
+        - alertmanager-open-cluster-management-observability.apps.hub.example.com
+      externalLabels:
+        managed_cluster: 00000000-0000-0000-0000-000000000000
+      retention: 12h
