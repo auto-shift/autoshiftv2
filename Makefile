@@ -136,7 +136,7 @@ validate-version: ## Validate version format
 	@printf "$(BLUE)[INFO]$(NC) Validating version format: $(VERSION)\n"
 	@echo "$(VERSION)" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9]+)?$$' || { \
 		printf "$(RED)[ERROR]$(NC) Invalid version format: $(VERSION)\n"; \
-		echo "Expected: X.Y.Z or X.Y.Z-prerelease (e.g., 1.0.0 or 1.0.0-rc.1)"; \
+		echo "Expected: X.Y.Z or X.Y.Z-prerelease (e.g., 1.0.0 or 1.0.0-rc1)"; \
 		exit 1; \
 	}
 	@printf "$(GREEN)✓$(NC) Version format is valid\n"
