@@ -34,7 +34,13 @@ Users who relied on them lose access to those operator APIs in their namespaces.
 label, review the `RoleBinding` and `ClusterRoleBinding` objects that reference `admin`, `edit` or `view`, and
 grant any access users still need with explicit Roles.
 
-The field exists only on OpenShift releases that carry the fix. On an earlier release
-`policy-olm-role-aggregation` stays `NonCompliant` with `unknown field
+The field exists only on OpenShift releases that carry the fix, 4.22.26 and 5.0.4 or later; see
+[KCS 7151111](https://access.redhat.com/kb/7151111) for earlier minor versions. On an earlier
+release `policy-olm-role-aggregation` stays `NonCompliant` with `unknown field
 "spec.features.roleAggregation"` and changes nothing until you upgrade the cluster.
+
+The setting covers only the roles that OLM generates for owned APIs. Some operators create their
+own aggregated roles, such as `cert-manager-edit` and `external-secrets-edit`, and namespace `edit`
+users keep that access. The bulletin tracks those operators under separate CVEs, fixed by operator
+updates.
 Turning off aggregation does not revoke access granted some other way, nor undo earlier misuse.
