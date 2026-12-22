@@ -135,7 +135,7 @@ least secure method and the last resort, for secrets that cross several hub tier
 comparison and configuration are in the
 [External Secrets Operator policy](../policies/stable/external-secrets-operator/README.md#choose-how-secrets-reach-a-cluster).
 
-[![Secret delivery options for External Secrets Operator, by security](diagrams/autoshift-eso-secret-delivery.drawio.svg)](diagrams/autoshift-eso-secret-delivery.drawio.svg)
+[![Secret delivery options for External Secrets Operator, by security](diagrams/autoshift-eso-delivery-options.drawio.svg)](diagrams/autoshift-eso-delivery-options.drawio.svg)
 
 [![Hub relay across tiers for External Secrets Operator](diagrams/autoshift-eso-hub-relay.drawio.svg)](diagrams/autoshift-eso-hub-relay.drawio.svg)
 

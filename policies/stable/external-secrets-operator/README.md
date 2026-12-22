@@ -12,7 +12,7 @@ each bootstrap trust mode, from empty deployment to consumed secrets.
 
 ## Choose how secrets reach a cluster
 
-[![Secret delivery options for External Secrets Operator, by security](../../../docs/diagrams/autoshift-eso-secret-delivery.drawio.svg)](../../../docs/diagrams/autoshift-eso-secret-delivery.drawio.svg)
+[![Secret delivery options for External Secrets Operator, by security](../../../docs/diagrams/autoshift-eso-delivery-options.drawio.svg)](../../../docs/diagrams/autoshift-eso-delivery-options.drawio.svg)
 
 Every copy of a secret is something to protect. Choose the most secure method a cluster can use,
 in this order:
@@ -307,9 +307,8 @@ Two operator rules apply to `networkPolicies`:
 - **Removing an entry replaces the object.** The `ExternalSecretsConfig` CRD makes each entry's
   `name` and `componentName` immutable, so the API server rejects an update that drops an entry.
   When an entry on the live object is missing from config, `policy-eso-install` deletes and
-  recreates `ExternalSecretsConfig` with the new list. The operator then redeploys ESO on that
-  cluster, so for about a minute nothing syncs and creating an ExternalSecret fails. Secrets that
-  are already synced stay in place. The operator does not delete the NetworkPolicy it created for
+  recreates `ExternalSecretsConfig` with the new list in one step. The ESO deployments keep running,
+  and Secrets that are already synced stay in place. The operator does not delete the NetworkPolicy it created for
   the removed entry, `eso-user-<name>`, so the policy deletes it. Any other rejected update does
   not replace the object: it fails and names the reason.
 
