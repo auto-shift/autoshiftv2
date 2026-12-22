@@ -575,6 +575,22 @@ object-templates-raw: |
                           key: tls.key
             {{- end }}
             {{- end }}
+            ##### A store whose additionalReadStores entry was removed: delete it, so the removed entry stops #####
+            ##### reading the parent. Runs only without precondition errors, like the stores above. #####
+            {{- $arsKeep := dict }}
+            {{- range $es := ($additionalReadStores | default list) }}
+              {{- $_ := set $arsKeep (index ($es | default dict) "name" | default "") true }}
+            {{- end }}
+            {{- range $css := (lookup "external-secrets.io/v1" "ClusterSecretStore" "" "" "autoshift.io/eso-additional-read-store").items }}
+              {{- if not (hasKey $arsKeep $css.metadata.name) }}
+          - complianceType: mustnothave
+            objectDefinition:
+              apiVersion: external-secrets.io/v1
+              kind: ClusterSecretStore
+              metadata:
+                name: {{ $css.metadata.name }}
+              {{- end }}
+            {{- end }}
             ##### Consumers create their own ExternalSecrets referencing this store ($storeName, #####
             ##### kind ClusterSecretStore) — this policy provisions ONLY the store + its auth. #####
             {{- end }}
@@ -1179,6 +1195,22 @@ object-templates-raw: |
                   namespace: external-secrets-operator
                   key: tls.key
     {{- end }}
+    {{- end }}
+    ##### A store whose additionalReadStores entry was removed: delete it, so the removed entry stops #####
+    ##### reading the parent. Runs only without precondition errors, like the stores above. #####
+    {{- $arsKeep := dict }}
+    {{- range $es := ($additionalReadStores | default list) }}
+      {{- $_ := set $arsKeep (index ($es | default dict) "name" | default "") true }}
+    {{- end }}
+    {{- range $css := (lookup "external-secrets.io/v1" "ClusterSecretStore" "" "" "autoshift.io/eso-additional-read-store").items }}
+      {{- if not (hasKey $arsKeep $css.metadata.name) }}
+  - complianceType: mustnothave
+    objectDefinition:
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: {{ $css.metadata.name }}
+      {{- end }}
     {{- end }}
     ##### Consumers create their own ExternalSecrets referencing this store ($storeName, #####
     ##### kind ClusterSecretStore) — this policy provisions ONLY the store + its auth. #####

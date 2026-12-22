@@ -169,21 +169,38 @@ object-templates-raw: |
                   ##### Scope = the hub Secrets this cluster's own stores name (its rendered-config, its namespace). #####
                   {{- $scopeCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" $tenancyNs (printf "%s.rendered-config" $mcName)) | default dict) | fromYaml | default dict) }}
                   {{- $scopeNames := list }}
+                  ##### Only a store whose remoteNamespace is this policy namespace reads it, so only entries on such #####
+                  ##### a store get a named grant here. hub-bootstrap and the auth ExternalSecrets read eso-shared. #####
+                  {{- $policyNsStores := dict }}
                   {{- range $si := (dig "eso" "secretStores" (list) $scopeCfg) }}
                     {{- $si = ($si | default dict) }}
-                    {{- $st := dict }}
-                    {{- if hasKey $si "clusterSecretStore" }}{{- $st = (index $si "clusterSecretStore" | default dict) }}{{- else if hasKey $si "secretStore" }}{{- $st = (index $si "secretStore" | default dict) }}{{- end }}
-                    {{- range $c, $src := (dig "authSecretConfig" "sources" (dict) $st) }}
-                      {{- $hsn := (index ($src | default dict) "hubSecretName" | default "") }}
-                      {{- if and (ne $hsn "") (not (has $hsn $scopeNames)) }}{{- $scopeNames = append $scopeNames $hsn }}{{- end }}
+                    {{- $st := (index $si "clusterSecretStore" | default (index $si "secretStore") | default dict) }}
+                    {{- if eq (dig "spec" "provider" "kubernetes" "remoteNamespace" "" $st) $tenancyNs }}
+                      {{- $_ := set $policyNsStores (index $st "name" | default "") true }}
                     {{- end }}
                   {{- end }}
+                  {{- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $scopeCfg) }}
+                    {{- if eq (index ($es | default dict) "remoteNamespace" | default "") $tenancyNs }}
+                      {{- $_ := set $policyNsStores (index $es "name" | default "") true }}
+                    {{- end }}
+                  {{- end }}
+                  {{- $_ := unset $policyNsStores "" }}
+                  {{- $scopedSecrets := list }}
                   {{- range $se := (dig "eso" "secrets" (list) $scopeCfg) }}
+                    {{- if hasKey $policyNsStores (dig "storeRef" "name" "" ($se | default dict)) }}
+                      {{- $scopedSecrets = append $scopedSecrets $se }}
+                    {{- end }}
+                  {{- end }}
+                  {{- $scopedExternal := list }}
+                  {{- range $se := (dig "eso" "externalSecrets" (list) $scopeCfg) }}
+                    {{- if hasKey $policyNsStores (dig "storeRef" "name" "" ($se | default dict)) }}
+                      {{- $scopedExternal = append $scopedExternal $se }}
+                    {{- end }}
+                  {{- end }}
+                  {{- range $se := $scopedSecrets }}
                     {{- $se = ($se | default dict) }}
-                    ##### data[].remoteRef.key and dataFrom[].extract.key are the Secret NAMES this #####
-                    ##### cluster asks for. Collected regardless of which store the entry targets: the #####
-                    ##### grant only ever means "may read a Secret of this name in the policy namespace", #####
-                    ##### which is the declared intent either way. #####
+                    ##### data[].remoteRef.key and dataFrom[].extract.key are the Secret NAMES this cluster asks #####
+                    ##### for, from entries on a store that reads the policy namespace. #####
                     {{- range $d := (index $se "data" | default list) }}
                       {{- $k := (dig "remoteRef" "key" "" ($d | default dict)) }}
                       {{- if and (ne $k "") (not (has $k $scopeNames)) }}{{- $scopeNames = append $scopeNames $k }}{{- end }}
@@ -197,7 +214,7 @@ object-templates-raw: |
                       {{- if and (ne $nm "") (not (has $nm $scopeNames)) }}{{- $scopeNames = append $scopeNames $nm }}{{- end }}
                     {{- end }}
                   {{- end }}
-                  {{- range $se := (dig "eso" "externalSecrets" (list) $scopeCfg) }}
+                  {{- range $se := $scopedExternal }}
                     {{- $se = ($se | default dict) }}
                     {{- range $d := (index $se "data" | default list) }}
                       {{- $k := (dig "remoteRef" "key" "" ($d | default dict)) }}
@@ -227,10 +244,26 @@ object-templates-raw: |
                   {{- end }}
                   {{- $_ := set $pushScopes (printf "%s|%s|%s" $tenancyNs $identity ($identity | sha256sum | trunc 10)) $pushNames }}
                   {{- $_ := set $nsScopes (printf "%s|%s|%s|%s" $tenancyNs $identity ($identity | sha256sum | trunc 10) $clusterShared) $scopeNames }}
+                  ##### Grant additional read namespaces only when every entry passes the checks the spoke applies #####
+                  ##### before creating the stores; otherwise grant none, as the spoke then creates none. #####
+                  {{- $arsStore := (dig "eso" "hubBootstrap" "storeName" "hub-bootstrap" $scopeCfg) }}
+                  {{- if eq $arsStore "" }}
+                    {{- $arsStore = "hub-bootstrap" }}
+                  {{- end }}
+                  {{- $arsSeenHub := dict $arsStore true (printf "%s-writeback" $arsStore) true }}
+                  {{- $arsOk := true }}
+                  {{- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $scopeCfg) }}
+                    {{- $es = ($es | default dict) }}
+                    {{- $esName := (index $es "name" | default "") }}
+                    {{- if or (eq $esName "") (eq (index $es "remoteNamespace" | default "") "") (hasKey $arsSeenHub $esName) }}
+                      {{- $arsOk = false }}
+                    {{- end }}
+                    {{- $_ := set $arsSeenHub $esName true }}
+                  {{- end }}
+                  {{- if $arsOk }}
                   {{- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $scopeCfg) }}
                   {{- $es = ($es | default dict) }}
                   {{- $extraNs := (index $es "remoteNamespace" | default "") }}
-                  {{- if ne $extraNs "" }}
                   {{- $_ := set $farScopes (printf "%s|%s|%s" $tenancyNs $identity $extraNs) true }}
                   {{- end }}
                   {{- end }}
@@ -768,16 +801,35 @@ object-templates-raw: |
           {{- $_ := set $nsIdentities $tenancyNs $nsList }}
           {{- $scopeCfg := (dig "data" "config" "" ((lookup "v1" "ConfigMap" $tenancyNs (printf "%s.rendered-config" $mcName)) | default dict) | fromYaml | default dict) }}
           {{- $scopeNames := list }}
+          ##### Only a store whose remoteNamespace is this policy namespace reads it, so only entries on such #####
+          ##### a store get a named grant here. hub-bootstrap and the auth ExternalSecrets read eso-shared. #####
+          {{- $policyNsStores := dict }}
           {{- range $si := (dig "eso" "secretStores" (list) $scopeCfg) }}
             {{- $si = ($si | default dict) }}
-            {{- $st := dict }}
-            {{- if hasKey $si "clusterSecretStore" }}{{- $st = (index $si "clusterSecretStore" | default dict) }}{{- else if hasKey $si "secretStore" }}{{- $st = (index $si "secretStore" | default dict) }}{{- end }}
-            {{- range $c, $src := (dig "authSecretConfig" "sources" (dict) $st) }}
-              {{- $hsn := (index ($src | default dict) "hubSecretName" | default "") }}
-              {{- if and (ne $hsn "") (not (has $hsn $scopeNames)) }}{{- $scopeNames = append $scopeNames $hsn }}{{- end }}
+            {{- $st := (index $si "clusterSecretStore" | default (index $si "secretStore") | default dict) }}
+            {{- if eq (dig "spec" "provider" "kubernetes" "remoteNamespace" "" $st) $tenancyNs }}
+              {{- $_ := set $policyNsStores (index $st "name" | default "") true }}
             {{- end }}
           {{- end }}
+          {{- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $scopeCfg) }}
+            {{- if eq (index ($es | default dict) "remoteNamespace" | default "") $tenancyNs }}
+              {{- $_ := set $policyNsStores (index $es "name" | default "") true }}
+            {{- end }}
+          {{- end }}
+          {{- $_ := unset $policyNsStores "" }}
+          {{- $scopedSecrets := list }}
           {{- range $se := (dig "eso" "secrets" (list) $scopeCfg) }}
+            {{- if hasKey $policyNsStores (dig "storeRef" "name" "" ($se | default dict)) }}
+              {{- $scopedSecrets = append $scopedSecrets $se }}
+            {{- end }}
+          {{- end }}
+          {{- $scopedExternal := list }}
+          {{- range $se := (dig "eso" "externalSecrets" (list) $scopeCfg) }}
+            {{- if hasKey $policyNsStores (dig "storeRef" "name" "" ($se | default dict)) }}
+              {{- $scopedExternal = append $scopedExternal $se }}
+            {{- end }}
+          {{- end }}
+          {{- range $se := $scopedSecrets }}
             {{- $se = ($se | default dict) }}
             {{- range $d := (index $se "data" | default list) }}
               {{- $k := (dig "remoteRef" "key" "" ($d | default dict)) }}
@@ -792,7 +844,7 @@ object-templates-raw: |
               {{- if and (ne $nm "") (not (has $nm $scopeNames)) }}{{- $scopeNames = append $scopeNames $nm }}{{- end }}
             {{- end }}
           {{- end }}
-          {{- range $se := (dig "eso" "externalSecrets" (list) $scopeCfg) }}
+          {{- range $se := $scopedExternal }}
             {{- $se = ($se | default dict) }}
             {{- range $d := (index $se "data" | default list) }}
               {{- $k := (dig "remoteRef" "key" "" ($d | default dict)) }}
@@ -822,10 +874,26 @@ object-templates-raw: |
                   {{- end }}
                   {{- $_ := set $pushScopes (printf "%s|%s|%s" $tenancyNs $identity ($identity | sha256sum | trunc 10)) $pushNames }}
                   {{- $_ := set $nsScopes (printf "%s|%s|%s|%s" $tenancyNs $identity ($identity | sha256sum | trunc 10) $clusterShared) $scopeNames }}
+                  ##### Grant additional read namespaces only when every entry passes the checks the spoke applies #####
+                  ##### before creating the stores; otherwise grant none, as the spoke then creates none. #####
+                  {{- $arsStore := (dig "eso" "hubBootstrap" "storeName" "hub-bootstrap" $scopeCfg) }}
+                  {{- if eq $arsStore "" }}
+                    {{- $arsStore = "hub-bootstrap" }}
+                  {{- end }}
+                  {{- $arsSeenHub := dict $arsStore true (printf "%s-writeback" $arsStore) true }}
+                  {{- $arsOk := true }}
+                  {{- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $scopeCfg) }}
+                    {{- $es = ($es | default dict) }}
+                    {{- $esName := (index $es "name" | default "") }}
+                    {{- if or (eq $esName "") (eq (index $es "remoteNamespace" | default "") "") (hasKey $arsSeenHub $esName) }}
+                      {{- $arsOk = false }}
+                    {{- end }}
+                    {{- $_ := set $arsSeenHub $esName true }}
+                  {{- end }}
+                  {{- if $arsOk }}
                   {{- range $es := (dig "eso" "hubBootstrap" "additionalReadStores" (list) $scopeCfg) }}
                   {{- $es = ($es | default dict) }}
                   {{- $extraNs := (index $es "remoteNamespace" | default "") }}
-                  {{- if ne $extraNs "" }}
                   {{- $_ := set $farScopes (printf "%s|%s|%s" $tenancyNs $identity $extraNs) true }}
                   {{- end }}
                   {{- end }}

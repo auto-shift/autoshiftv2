@@ -20,10 +20,11 @@ in this order:
 1. **Most secure: each cluster pulls from the store with its own identity.** Declare the store in
    `config.eso.secretStores` on every cluster. Have it authenticate with that cluster's own
    identity: cloud workload identity, or Vault JWT, Kubernetes or certificate authentication. No
-   hub holds a copy, so a compromised hub does not expose the fleet.
+   hub holds a copy, so a compromised hub cannot read the secrets from its own storage. It can
+   still deploy policies to the clusters, so protect hub administrator access either way.
 2. **Secure: Red Hat Advanced Cluster Management copies the secret inside the cluster's policy**
-   with `fromSecret` or `copySecretData`. Use it for the first credential a cluster needs to reach the store, and for
-   small values meant for specific clusters. It adds no trust on the hub and reaches only the
+   with `fromSecret` or `copySecretData`. Use it for the first credential a cluster needs to reach
+   the store, and for small values meant for specific clusters. It adds no trust on the hub and reaches only the
    clusters the policy is placed on.
 3. **Least secure, last resort: the hub relay** (`config.eso.hubBootstrap`). Use it only when you
    need what the other methods cannot do. That means secrets that cross several hub tiers, an
@@ -35,7 +36,7 @@ in this order:
 | Copies of the secret on hubs | None | Encrypted, in each placed cluster's namespace | Plain Secrets in each hub's `eso-shared` |
 | Trust added to the hub API server | None | None | `APIServer.spec.clientCA` trusts the bootstrap CA |
 | Damage if a signing key leaks | Limited to what the store grants that identity | Not applicable | The CA key can sign in to the hub as any user, including a cluster administrator |
-| Revoking one cluster's access | In the store, immediately | Remove the placement or detach the cluster | Not possible per certificate: remove its RBAC, or rotate the CA |
+| Revoking one cluster's access | In the store, immediately | Remove the placement, then delete the copied Secret on the cluster: ACM leaves it in place | Not possible per certificate: remove its RBAC, or rotate the CA |
 | Who can read a delivered secret | The identity the store authorizes | Only clusters the policy is placed on | Every child of the hub, for anything in `eso-shared` |
 | Credential lifetime | Short-lived where the store supports it | Until the hub Secret changes | Client certificate lifetime |
 
@@ -1457,6 +1458,11 @@ To read a parent namespace other than `eso-shared`, add an `additionalReadStores
 `remoteNamespace`, not a name-scoped list of Secrets. Do not set that `remoteNamespace` to the
 policy namespace: the client certificates and their keys live there, and this grant would let the
 child list them. See [What a child may read](#what-a-child-may-read-sharednamespace).
+
+Removing an `additionalReadStores` entry deletes its store on the child, and the parent drops the
+child's access to that namespace. If any entry is invalid (no `name` or `remoteNamespace`, or a
+name already used by `hub-bootstrap`, its write-back store or another entry), the child creates
+none of the additional stores and the parent grants none of their namespaces.
 
 ## Create a source Secret and push it (`config.eso.pushSecrets`)
 
