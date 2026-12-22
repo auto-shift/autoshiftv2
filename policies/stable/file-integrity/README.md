@@ -67,6 +67,24 @@ The ApplicationSet auto-discovers new directories under `policies/stable/*` (and
 oc get packagemanifests file-integrity-operator -o jsonpath='{.status.channels[*].currentCSV}'
 ```
 
+## Memory and CPU for AIDE
+File Integrity Operator 1.6 and later accept `resources` on each instance, which sets the requests and
+limits of the AIDE container on every selected node. Raise the memory limit when AIDE is killed for
+running out of memory, which large or busy nodes can cause:
+
+```yaml
+config:
+  fileIntegrity:
+    instances:
+      - name: 'autoshift'
+        resources:
+          limits:
+            memory: '1Gi'
+```
+The Operator fills any field you omit: requests of `40m` CPU and `40Mi` memory, limits of `300m`
+CPU and `600Mi` memory. When a request exceeds its limit, the Operator emits an `InvalidResources`
+Warning event and leaves the DaemonSet unchanged. Operator 1.5 and earlier do not have this field.
+
 ## Adding Configuration (operator CRs)
 After the operator installs, add its Custom Resources as **bare manifests** — do NOT hand-write a
 ConfigurationPolicy wrapper; PolicyGenerator generates it.

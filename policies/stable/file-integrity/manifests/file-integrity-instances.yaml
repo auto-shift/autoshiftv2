@@ -37,4 +37,8 @@ object-templates-raw: |
         tolerations:
           {{hub (dig "tolerations" (list) $inst) | toYaml | autoindent hub}}
         {{hub- end hub}}
+        {{hub- if (dig "resources" dict $inst) hub}}
+        resources:
+          {{hub (dig "resources" dict $inst) | toYaml | autoindent hub}}
+        {{hub- end hub}}
   {{hub- end hub}}
