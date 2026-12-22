@@ -2,8 +2,8 @@
 # object, and its MCOA capabilities. Capabilities come from
 # config.acm.observability.capabilities. Each capability is switched on by its own
 # `enabled: true`: an empty block is present but off. Platform and user workload metrics
-# and right-sizing default to on. Log collection, traces, the metrics UI and incident
-# detection default to off, because each starts a pipeline with prerequisites of its own.
+# and right-sizing default to on. Log collection, traces, the metrics UI, incident detection
+# and alert forwarding default to off, because each starts a pipeline with prerequisites of its own.
 # A toggle set to "false" omits that capability. musthave does not remove a capability
 # that was previously applied, so clearing one that is already on the object has to be
 # done on the object itself.
@@ -13,12 +13,21 @@ object-templates-raw: |
   {{hub- $capabilities := index $obs "capabilities" | default dict hub}}
   {{hub- $platformAnalytics := index $capabilities "platformAnalytics" | default "true" | toString hub}}
   {{hub- $incidentDetection := index $capabilities "incidentDetection" | default "false" | toString hub}}
+  {{hub- $platformAlerts := index $capabilities "platformAlerts" | default "false" | toString hub}}
   {{hub- $platformLogs := index $capabilities "platformLogs" | default "false" | toString hub}}
   {{hub- $platformMetrics := index $capabilities "platformMetrics" | default "true" | toString hub}}
   {{hub- $platformMetricsUI := index $capabilities "platformMetricsUI" | default "false" | toString hub}}
+  {{hub- $userWorkloadAlerts := index $capabilities "userWorkloadAlerts" | default "false" | toString hub}}
   {{hub- $userWorkloadLogs := index $capabilities "userWorkloadLogs" | default "false" | toString hub}}
   {{hub- $userWorkloadMetrics := index $capabilities "userWorkloadMetrics" | default "true" | toString hub}}
   {{hub- $userWorkloadTraces := index $capabilities "userWorkloadTraces" | default "false" | toString hub}}
+  {{hub- $advanced := index $obs "advanced" | default dict hub}}
+  {{hub- if and (eq $platformAlerts "true") (ne $platformMetrics "true") hub}}
+  {{hub- fail "config.acm.observability.capabilities.platformAlerts needs platformMetrics" hub}}
+  {{hub- end hub}}
+  {{hub- if and (eq $userWorkloadAlerts "true") (ne $userWorkloadMetrics "true") hub}}
+  {{hub- fail "config.acm.observability.capabilities.userWorkloadAlerts needs userWorkloadMetrics" hub}}
+  {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -42,6 +51,15 @@ object-templates-raw: |
           metricObjectStorage:
             name: thanos-object-storage
             key: thanos.yaml
+        {{hub- if or (index $advanced "queryTimeout") (index $advanced "writeTimeout") hub}}
+        advanced:
+          {{hub- if index $advanced "queryTimeout" hub}}
+          queryTimeout: '{{hub index $advanced "queryTimeout" hub}}'
+          {{hub- end hub}}
+          {{hub- if index $advanced "writeTimeout" hub}}
+          writeTimeout: '{{hub index $advanced "writeTimeout" hub}}'
+          {{hub- end hub}}
+        {{hub- end hub}}
         {{hub- if or (eq $platformAnalytics "true") (eq $platformLogs "true") (eq $platformMetrics "true") (eq $userWorkloadLogs "true") (eq $userWorkloadMetrics "true") (eq $userWorkloadTraces "true") hub}}
         capabilities:
           {{hub- if or (eq $platformAnalytics "true") (eq $platformLogs "true") (eq $platformMetrics "true") hub}}
@@ -66,6 +84,10 @@ object-templates-raw: |
                 enabled: true
               ui:
                 enabled: {{hub eq $platformMetricsUI "true" hub}}
+              {{hub- if hasKey $capabilities "platformAlerts" hub}}
+              alerts:
+                enabled: {{hub eq $platformAlerts "true" hub}}
+              {{hub- end hub}}
             {{hub- end hub}}
           {{hub- end hub}}
           {{hub- if or (eq $userWorkloadLogs "true") (eq $userWorkloadMetrics "true") (eq $userWorkloadTraces "true") hub}}
@@ -80,6 +102,10 @@ object-templates-raw: |
             metrics:
               default:
                 enabled: true
+              {{hub- if hasKey $capabilities "userWorkloadAlerts" hub}}
+              alerts:
+                enabled: {{hub eq $userWorkloadAlerts "true" hub}}
+              {{hub- end hub}}
             {{hub- end hub}}
             {{hub- if eq $userWorkloadTraces "true" hub}}
             traces:
