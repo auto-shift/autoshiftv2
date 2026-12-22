@@ -305,3 +305,11 @@ Every label carries the `autoshift.io/` prefix in the values file. The annotatio
 `ManagedClusterAddOn` is `policy-evaluation-concurrency`, and it is set by the
 `advanced-cluster-management` policy. Declared values are in
 `autoshift/values/clustersets/_example.yaml`.
+
+A hub applies these settings to the agents it deploys, using its own labels. The resource values
+become the default for every agent on its managed clusters. The annotations go onto the
+`ManagedClusterAddOn` of each managed cluster that sets `autoshift.io/acm-addon-tuning: 'true'`,
+including the hub's own `local-cluster`. In a hub-of-hubs topology, the global hub therefore tunes
+the agents running on each managed hub, and each managed hub tunes the agents on its own spokes.
+A managed hub has no `ManagedClusterAddOn` for itself, so its own values never reach its own
+agents.
