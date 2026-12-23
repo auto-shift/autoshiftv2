@@ -1791,6 +1791,19 @@ hubClusterSets:
       #   versions:
       #     - 'odf-operator.vX.Y.Z'
       #   startingCSV: 'odf-operator.vX.Y.Z'
+        # Read only with odf-restrict-buckets: 'true'. All keys are optional. openshift-storage is never limited.
+        bucketAccess:
+          bucketClassNamespaces:               # may create a BucketClass
+            - 'storage-team'
+          privilegedNamespaces:                # may set nsfsAccountConfig, path or replicationPolicy on a claim
+            - 'storage-team'
+          # Who may use a StorageClass or BucketClass. One that is not listed is open to every namespace,
+          # and an empty list closes it to every namespace.
+          storageClasses:
+            shared-bucket:
+              - 'team-a'
+          bucketClasses:
+            cloud-bucket-class: []
         # Ceph on Multus networks (bare metal). Data only: the odf-multus label switches it on, and
         # without the label it is ignored. With the label, policy-odf-multus-networks creates one
         # NetworkAttachmentDefinition per entry in openshift-storage, and the StorageCluster waits for
@@ -3304,6 +3317,7 @@ hubClusterSets:
       odf-default-storageclass: 'ocs-storagecluster-ceph-rbd'  # Sets as default StorageClass
       odf-csi-all-nodes: 'false'            # 'true' to run CSI plugins on all nodes (masters, infra, storage)
       odf-multus: 'false'                   # 'true' to run Ceph on the Multus networks in config.odf.networks (bare metal)
+      odf-restrict-buckets: 'false'         # 'true' to limit BucketClasses and bucket claims (RHSB-2026-022), see config.odf.bucketAccess
       odf-channel: stable-4.22
       odf-source: redhat-operators
       odf-source-namespace: openshift-marketplace
@@ -3566,6 +3580,7 @@ hubClusterSets:
       # =======================================================================
       mtv: 'false'
       mtv-subscription-name: mtv-operator
+      mtv-restrict-plans: 'false'           # 'true' to limit who can create or change migration plans (RHSB-2026-022)
       mtv-channel: release-v5.0
       mtv-source: redhat-operators
       mtv-source-namespace: openshift-marketplace

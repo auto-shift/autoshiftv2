@@ -183,3 +183,49 @@ Apply the shim before ODF: the policies do not wait for nmstate.
   and before the `StorageCluster` does. The policies create the `StorageCluster` as soon as the
   NADs are in place, so run the tool before enabling ODF on the cluster, against NADs created by
   hand from the same configuration.
+
+## Limiting bucket access
+
+With the Multicloud Object Gateway, a namespace `edit` user can reach buckets that belong to others, through a
+`BucketClass` of their own or through settings on an `ObjectBucketClaim`
+([RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022),
+[KCS 7151405](https://access.redhat.com/kb/7151405)). Set `odf-restrict-buckets: 'true'` to apply Red Hat's
+mitigation. Outside `openshift-storage`:
+
+| Request | Allowed |
+|---|---|
+| Create a `BucketClass`, or change its spec or `noobaa-operator` label | In `bucketClassNamespaces` |
+| Set `nsfsAccountConfig`, `path` or `replicationPolicy` on an `ObjectBucketClaim` | In `privilegedNamespaces` |
+| Use a StorageClass or BucketClass listed in `storageClasses` or `bucketClasses` | In the namespaces listed for it |
+| Use a StorageClass or BucketClass that is not listed | Everywhere |
+| Point `objectBucketName` at the bucket of another claim | Never |
+
+```yaml
+config:
+  odf:
+    bucketAccess:
+      bucketClassNamespaces:
+        - 'storage-team'
+      privilegedNamespaces:
+        - 'storage-team'
+      storageClasses:
+        shared-bucket:
+          - 'team-a'
+      bucketClasses:
+        cloud-bucket-class: []
+```
+
+List every StorageClass that sets `parameters.bucketName`, and every BucketClass with a `namespacePolicy`,
+`vectorPolicy` or `archivePolicy`, together with the StorageClasses that use it. An empty list closes one to every
+namespace. Existing claims and BucketClasses keep working.
+
+`policy-odf-bucket-access` writes the lists to the ConfigMap `autoshift-odf-bucket-access`. **Do not delete that
+ConfigMap while the rules are in place:** without it, every bucket claim outside `openshift-storage` is refused,
+and deleted claims do not finish. Setting the label back to `'false'` leaves the rules on the cluster. To remove them,
+or before you uninstall ODF, set the label to `'false'` and then run:
+
+```bash
+oc delete validatingadmissionpolicybinding,validatingadmissionpolicy \
+  autoshift-odf-bucketclasses autoshift-odf-objectbucketclaims
+oc delete configmap autoshift-odf-bucket-access -n openshift-storage
+```

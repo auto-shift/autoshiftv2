@@ -19,9 +19,10 @@ spec:
           - fenceagentsremediationtemplates
   validations:
     - expression: >-
-        request.namespace == 'openshift-workload-availability'
+        request.namespace == 'openshift-workload-availability' ||
+        authorizer.group('fence-agents-remediation.medik8s.io').resource(request.resource.resource).check('create').allowed()
       reason: Forbidden
-      message: Fence Agents Remediation resources can only be created in openshift-workload-availability.
+      message: Outside openshift-workload-availability, this requires cluster-wide permission to create the resource.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

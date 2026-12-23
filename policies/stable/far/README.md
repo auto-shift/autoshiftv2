@@ -346,9 +346,10 @@ is remediating a node. It does not block template policies.
 
 `policy-far-admission` applies Red Hat's mitigation for [RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022), described in
 [KCS 7151091](https://access.redhat.com/kb/7151091). The Operator fences the node that a
-`FenceAgentsRemediation` names, whichever namespace the resource is in. The policy refuses new
-`FenceAgentsRemediation` and `FenceAgentsRemediationTemplate` resources outside
-`openshift-workload-availability`, for cluster administrators too.
+`FenceAgentsRemediation` names, whichever namespace the resource is in. Outside `openshift-workload-availability`,
+the policy refuses new `FenceAgentsRemediation` and `FenceAgentsRemediationTemplate` resources from callers that can
+create them only in their own namespace. Cluster administrators, Node Health Check and other controllers with cluster-wide
+permission are not affected, so a template in another namespace still fences nodes.
 
 Resources that already exist in other namespaces are not affected. Find them with:
 

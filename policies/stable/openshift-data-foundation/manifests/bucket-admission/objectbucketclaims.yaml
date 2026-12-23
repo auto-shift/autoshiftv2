@@ -1,0 +1,98 @@
+# Red Hat's mitigation for RHSB-2026-022, https://access.redhat.com/kb/7151405.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: autoshift-odf-objectbucketclaims
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - objectbucket.io
+        apiVersions:
+          - '*'
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - objectbucketclaims
+  variables:
+    - name: allow
+      expression: >-
+        params.?data.orValue({})
+    - name: privileged
+      expression: >-
+        params.?data[?'privilegedObcNamespaces'].orValue('').split(',').exists(n, n == request.namespace)
+    - name: config
+      expression: >-
+        object.?spec.?additionalConfig.orValue({})
+    - name: oldConfig
+      expression: >-
+        oldObject == null ? {} : oldObject.?spec.?additionalConfig.orValue({})
+    - name: storageClass
+      expression: >-
+        object.?spec.?storageClassName.orValue('')
+    - name: oldStorageClass
+      expression: >-
+        oldObject == null ? '' : oldObject.?spec.?storageClassName.orValue('')
+    - name: bucketClass
+      expression: >-
+        variables.config[?'bucketclass'].orValue('')
+    - name: oldBucketClass
+      expression: >-
+        variables.oldConfig[?'bucketclass'].orValue('')
+    - name: bucket
+      expression: >-
+        object.?spec.?objectBucketName.orValue('')
+    - name: oldBucket
+      expression: >-
+        oldObject == null ? '' : oldObject.?spec.?objectBucketName.orValue('')
+  validations:
+    - expression: >-
+        variables.privileged ||
+        ['nsfsAccountConfig', 'path', 'replicationPolicy'].all(k,
+          variables.config[?k].orValue('') == '' ||
+          variables.config[?k].orValue('') == variables.oldConfig[?k].orValue(''))
+      reason: Forbidden
+      message: additionalConfig nsfsAccountConfig, path and replicationPolicy need a namespace listed in config.odf.bucketAccess.privilegedNamespaces.
+    - expression: >-
+        !(('storageclass.' + variables.storageClass) in variables.allow) ||
+        variables.allow['storageclass.' + variables.storageClass].split(',').exists(n, n == request.namespace) ||
+        (request.operation == 'UPDATE' && variables.storageClass == variables.oldStorageClass)
+      reason: Forbidden
+      message: This StorageClass is not approved for an ObjectBucketClaim in this namespace.
+    - expression: >-
+        !(('bucketclass.' + variables.bucketClass) in variables.allow) ||
+        variables.allow['bucketclass.' + variables.bucketClass].split(',').exists(n, n == request.namespace) ||
+        (request.operation == 'UPDATE' && variables.bucketClass == variables.oldBucketClass)
+      reason: Forbidden
+      message: This BucketClass is not approved for an ObjectBucketClaim in this namespace.
+    - expression: >-
+        variables.bucket == '' || variables.bucket == variables.oldBucket ||
+        variables.bucket == 'obc-' + request.namespace + '-' + object.metadata.name
+      reason: Forbidden
+      message: spec.objectBucketName cannot name the bucket of another ObjectBucketClaim.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: autoshift-odf-objectbucketclaims
+spec:
+  policyName: autoshift-odf-objectbucketclaims
+  validationActions:
+    - Deny
+    - Audit
+  paramRef:
+    name: autoshift-odf-bucket-access
+    namespace: openshift-storage
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - openshift-storage
