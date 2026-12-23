@@ -1088,6 +1088,33 @@ hubClusterSets:
             state: absent
 
       # =======================================================================
+      # Loki - policy: loki
+      # =======================================================================
+      loki:
+        # Pin the operator CSV. Same shape as the other operator version blocks.
+        # versions:
+        #   - 'loki-operator.vX.Y.Z'
+        # startingCSV: 'loki-operator.vX.Y.Z'
+        # How long Loki keeps logs. A new LokiStack without retention never deletes them. Removing it later
+        # does not turn retention off: see policies/stable/loki/README.md.
+        retention:
+          days: 30                           # every log stream
+          streams:                           # shorter or longer for selected streams
+            - selector: '{log_type="infrastructure"}'
+              days: 7
+              priority: 1                    # default; the highest wins when several selectors match
+        networkPolicies: 'RestrictIngressEgress' # or None; omit to leave the operator default
+        # LokiStack spec.limits, passed through and layered over the AutoShift defaults.
+        limits:
+          global:
+            ingestion:
+              ingestionRate: 8               # MB per second
+              ingestionBurstSize: 16         # MB
+              perStreamRateLimit: 5          # MB per second
+            queries:
+              queryTimeout: '3m'
+
+      # =======================================================================
       # Logging - policy: logging
       # =======================================================================
       # One ClusterLogForwarder per entry, created in namespace (default openshift-logging).
@@ -1730,10 +1757,6 @@ hubClusterSets:
       #   versions:
       #     - 'local-storage-operator.vX.Y.Z'
       #   startingCSV: 'local-storage-operator.vX.Y.Z'
-      # loki:
-      #   versions:
-      #     - 'loki-operator.vX.Y.Z'
-      #   startingCSV: 'loki-operator.vX.Y.Z'
       lvm:
         # versions:
         #   - 'lvms-operator.vX.Y.Z'

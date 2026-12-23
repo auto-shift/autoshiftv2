@@ -1,0 +1,21 @@
+# A live LokiStack whose retention stream differs from _example.yaml, so policy-loki-stack-install
+# renders the branch that replaces the streams.
+apiVersion: loki.grafana.com/v1
+kind: LokiStack
+metadata:
+  name: logging-lokistack
+  namespace: openshift-logging
+spec:
+  size: 1x.extra-small
+  limits:
+    global:
+      retention:
+        days: 30
+        streams:
+          - selector: '{log_type="audit"}'
+            days: 1
+            priority: 1
+  storage:
+    schemas:
+      - effectiveDate: '2024-09-22'
+        version: v13
