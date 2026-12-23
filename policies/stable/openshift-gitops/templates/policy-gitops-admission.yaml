@@ -41,7 +41,10 @@ spec:
             {{ "{{-" }} $scoped := list {{ "}}" }}
             {{ "{{-" }} range $env := (dig "spec" "config" "env" list $sub) {{ "}}" }}
             {{ "{{-" }} if eq $env.name "ARGOCD_CLUSTER_CONFIG_NAMESPACES" {{ "}}" }}
-            {{ "{{-" }} $scoped = splitList "," ($env.value | default "" | replace " " "") {{ "}}" }}
+            {{ "{{-" }} $value := ($env.value | default "" | replace " " "") {{ "}}" }}
+            {{ "{{-" }} if $value {{ "}}" }}
+            {{ "{{-" }} $scoped = splitList "," $value {{ "}}" }}
+            {{ "{{-" }} end {{ "}}" }}
             {{ "{{-" }} end {{ "}}" }}
             {{ "{{-" }} end {{ "}}" }}
             {{ "{{-" }} if not $scoped {{ "}}" }}
