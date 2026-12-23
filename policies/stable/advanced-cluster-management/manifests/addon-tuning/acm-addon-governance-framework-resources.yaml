@@ -1,14 +1,35 @@
-apiVersion: addon.open-cluster-management.io/v1alpha1
-kind: AddOnDeploymentConfig
-metadata:
-  name: governance-policy-framework-tuning
-  namespace: open-cluster-management
-spec:
-  resourceRequirements:
-  - containerID: deployments:governance-policy-framework:governance-policy-framework-addon
-    resources:
-      requests:
-        memory: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-mem-request" | default "256Mi" hub}}'
-        cpu: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-cpu-request" | default "100m" hub}}'
-      limits:
-        memory: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-mem-limit" | default "1Gi" hub}}'
+object-templates-raw: |
+  ##### Limits for every governance-policy-framework agent this hub deploys: the ref policy makes this the addon's default. #####
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: addon.open-cluster-management.io/v1alpha1
+      kind: AddOnDeploymentConfig
+      metadata:
+        name: governance-policy-framework-tuning
+        namespace: open-cluster-management
+      spec:
+        resourceRequirements:
+          - containerID: deployments:governance-policy-framework:governance-policy-framework-addon
+            resources:
+              requests:
+                memory: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-mem-request" | default "256Mi" hub}}'
+                cpu: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-cpu-request" | default "100m" hub}}'
+              limits:
+                memory: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-mem-limit" | default "1Gi" hub}}'
+  ##### Evaluation settings go on each agent's ManagedClusterAddOn, which lives on the hub that deploys #####
+  ##### the agent: this hub sets them for every cluster it manages that enables tuning, local-cluster #####
+  ##### and managed hubs included, with this hub's values. A hub that does not manage itself sets none #####
+  ##### for itself; its parent does. #####
+  {{- range $mc := (lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "" "autoshift.io/acm-addon-tuning=true").items }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: addon.open-cluster-management.io/v1alpha1
+      kind: ManagedClusterAddOn
+      metadata:
+        name: governance-policy-framework
+        namespace: {{ $mc.metadata.name }}
+        annotations:
+          policy-evaluation-concurrency: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-eval-concurrency" | default "5" hub}}'
+          client-qps: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-client-qps" | default "75" hub}}'
+          client-burst: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-gpf-client-burst" | default "100" hub}}'
+  {{- end }}

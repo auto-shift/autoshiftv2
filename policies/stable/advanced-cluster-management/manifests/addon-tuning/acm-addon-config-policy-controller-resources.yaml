@@ -1,14 +1,35 @@
-apiVersion: addon.open-cluster-management.io/v1alpha1
-kind: AddOnDeploymentConfig
-metadata:
-  name: config-policy-controller-tuning
-  namespace: open-cluster-management
-spec:
-  resourceRequirements:
-  - containerID: deployments:config-policy-controller:config-policy-controller
-    resources:
-      requests:
-        memory: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-mem-request" | default "256Mi" hub}}'
-        cpu: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-cpu-request" | default "150m" hub}}'
-      limits:
-        memory: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-mem-limit" | default "1Gi" hub}}'
+object-templates-raw: |
+  ##### Limits for every config-policy-controller agent this hub deploys: the ref policy makes this the addon's default. #####
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: addon.open-cluster-management.io/v1alpha1
+      kind: AddOnDeploymentConfig
+      metadata:
+        name: config-policy-controller-tuning
+        namespace: open-cluster-management
+      spec:
+        resourceRequirements:
+          - containerID: deployments:config-policy-controller:config-policy-controller
+            resources:
+              requests:
+                memory: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-mem-request" | default "256Mi" hub}}'
+                cpu: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-cpu-request" | default "150m" hub}}'
+              limits:
+                memory: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-mem-limit" | default "1Gi" hub}}'
+  ##### Evaluation settings go on each agent's ManagedClusterAddOn, which lives on the hub that deploys #####
+  ##### the agent: this hub sets them for every cluster it manages that enables tuning, local-cluster #####
+  ##### and managed hubs included, with this hub's values. A hub that does not manage itself sets none #####
+  ##### for itself; its parent does. #####
+  {{- range $mc := (lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "" "autoshift.io/acm-addon-tuning=true").items }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: addon.open-cluster-management.io/v1alpha1
+      kind: ManagedClusterAddOn
+      metadata:
+        name: config-policy-controller
+        namespace: {{ $mc.metadata.name }}
+        annotations:
+          policy-evaluation-concurrency: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-eval-concurrency" | default "5" hub}}'
+          client-qps: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-client-qps" | default "75" hub}}'
+          client-burst: '{{hub index .ManagedClusterLabels "autoshift.io/acm-addon-cpc-client-burst" | default "100" hub}}'
+  {{- end }}
