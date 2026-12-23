@@ -28,6 +28,15 @@ policies:
     manifests:
       - path: manifests/namespace.yaml
       - path: manifests/tls/vault-certificate.yaml
+  # 2a) Preflight (inform): the seal settings and the issued vault-tls Secret policy-vault needs.
+  - name: policy-vault-config
+    remediationAction: inform
+    hubTemplateOptions:
+      serviceAccountName: autoshift-policy-service-account
+    dependencies:
+      - name: policy-vault-tls
+    manifests:
+      - path: test/vault-config.yaml
   # 2) HA Vault (raft, 3 nodes) + injector, mounting the vault-tls secret from (1). Seal backend is
   #    per-cluster (autoshift.io/vault-seal-type): shamir (manual) | transit (two-tier) | cloud KMS.
   - name: policy-vault
@@ -37,6 +46,7 @@ policies:
       serviceAccountName: autoshift-policy-service-account
     dependencies:
       - name: policy-vault-tls
+      - name: policy-vault-config
     manifests:
       - path: manifests/vault
   # 3) Transit unseal provider — configures the hub Vault's transit engine + recovery KV (Component B).
@@ -46,6 +56,10 @@ policies:
       placementPath: placement-transit-provider.yaml
     dependencies:
       - name: policy-vault
+    # The key and mount checks call fail on the managed cluster; strip the template dump so the
+    # message survives the 4096-byte limit.
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
     manifests:
       - path: manifests/transit-provider/provider-resources.yaml
   # 4) Transit token sync — copies the provider's unseal token onto transit spokes (Component C).

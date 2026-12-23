@@ -1,9 +1,10 @@
 # Component C: give transit spokes what they need to auto-unseal against the hub Vault:
 #   1. vault-transit-token — the hub's transit unseal token (mounted as VAULT_TOKEN).
-#   2. vault-transit-ca    — the hub's autoshift-ca PUBLIC cert, so the spoke's transit seal can validate
-#      the hub Vault's Route cert. Each cluster has its OWN autoshift-ca (per-cluster, no key sharing —
-#      see policy-cert-manager-ca), so the spoke canNOT use its own vault-tls ca.crt to trust the hub;
-#      it needs the hub CA's public cert (key never leaves the hub).
+#   2. vault-transit-ca    — the PUBLIC cert of the CA that issued the hub Vault's certificate, read
+#      from the hub's vault-tls Secret, so it matches config.vault.tlsIssuer when that is set. The
+#      spoke's transit seal validates the hub Vault's Route cert against it. Each cluster has its own
+#      CA (no key sharing; see policy-cert-manager-ca), so the spoke cannot use its own vault-tls
+#      ca.crt to trust the hub. Only the public cert leaves the hub.
 # Both read from the hub via fromSecret (needs hubTemplateOptions.serviceAccountName).
 apiVersion: v1
 kind: Secret
@@ -21,4 +22,4 @@ metadata:
   namespace: vault
 type: Opaque
 data:
-  ca.crt: '{{hub fromSecret "cert-manager" "autoshift-ca" "ca.crt" hub}}'
+  ca.crt: '{{hub fromSecret "vault" "vault-tls" "ca.crt" hub}}'

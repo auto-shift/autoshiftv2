@@ -1,6 +1,6 @@
 # TLS serving cert for Vault (raft peers + client), issued by cert-manager. The secret name
 # (vault-tls) matches server.extraVolumes in the vault chart. Requires cert-manager + a ClusterIssuer
-# (default autoshift-ca; override with the autoshift.io/vault-tls-issuer label).
+# (default autoshift-ca; override with config.vault.tlsIssuer).
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -27,10 +27,10 @@ spec:
     - '*.vault-internal'
     # External Route hostname (transit provider): lets cross-cluster spokes validate TLS when they
     # reach the hub Vault over its Route. Defaults to the internal name (harmless) when not a provider.
-    - '{{hub index .ManagedClusterLabels "autoshift.io/vault-external-hostname" | default "vault" hub}}'
+    - '{{hub dig "vault" "externalHostname" "" (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml) | default (index .ManagedClusterLabels "autoshift.io/vault-external-hostname") | default "vault" hub}}'
   ipAddresses:
     - 127.0.0.1
   issuerRef:
-    name: '{{hub index .ManagedClusterLabels "autoshift.io/vault-tls-issuer" | default "autoshift-ca" hub}}'
+    name: '{{hub dig "vault" "tlsIssuer" "" (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml) | default (index .ManagedClusterLabels "autoshift.io/vault-tls-issuer") | default "autoshift-ca" hub}}'
     kind: ClusterIssuer
     group: cert-manager.io
