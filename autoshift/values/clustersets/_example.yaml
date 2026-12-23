@@ -800,6 +800,12 @@ hubClusterSets:
               gracePeriod: 20
               maxBackups: 5
             debug: false
+            # Requests and limits of the AIDE container (Operator 1.6 and later). Raise limits.memory
+            # when AIDE is killed for running out of memory on a large node. Omitted fields keep the
+            # Operator defaults: requests 40m and 40Mi, limits 300m and 600Mi.
+            resources:
+              limits:
+                memory: '1Gi'
 
       # =======================================================================
       # Node Feature Discovery
