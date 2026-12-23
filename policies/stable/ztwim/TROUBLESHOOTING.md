@@ -17,6 +17,7 @@ These checks assert the effects instead, and each violation message says what fa
 | `policy-ztwim-datastore-effective` | `CloudNativePG Cluster spire-db does not exist` | The CloudNativePG cluster was never created |
 | `policy-ztwim-datastore-effective` | `Set config.ztwim.datastore.databaseType to postgres` | `external` or `tlsSecretName` is set while `databaseType` is still `sqlite3` |
 | `policy-ztwim-datastore-creds` | `Create Secret <namespace>/<name> with key <key>` | PostgreSQL was asked for and its password Secret is missing, so SPIRE is held back |
+| `policy-ztwim-datastore-creds` | `Set config.ztwim.datastore.connectionString` | A database type other than PostgreSQL or SQLite was chosen without a connection string, so SPIRE is held back |
 | `policy-ztwim-federation-mesh-effective` | peer domains | The federation mesh did not produce a `ClusterFederatedTrustDomain` for a peer domain, a peer has not reported its trust domain, or `server.conf` has no federation block |
 | `policy-ztwim-nested-hub-effective` | hub objects | Hub side produced nothing |
 | `policy-ztwim-nested-spoke-effective` | spoke objects | Spoke side produced nothing |

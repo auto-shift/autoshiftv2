@@ -534,7 +534,7 @@ oc get mch -A -w
 > from the `acm-cli-downloads` deployment, so the image is empty when that deployment does not exist.
 > OCI mode deploys prerendered Helm charts and never calls the plugin, so you can remove the
 > dependency by adding `--set gitops.policyGenerator.enabled=false` to the following command. Also set
-> `policyGenerator: false` in the values of the AutoShift Application in Step 4, or the GitOps policy
+> `policyGenerator: false` in the values of the AutoShift Application in Step 5, or the GitOps policy
 > installs the plugin again.
 
 Unless you turn off the plugin, confirm that the deployment is available:
@@ -615,6 +615,8 @@ spec:
       values: |
         # Where the policy charts are published. Change this if you release your own charts.
         autoshiftOciRepo: oci://${OCI_REGISTRY}/policies
+        # Uncomment if you bootstrapped GitOps with gitops.policyGenerator.enabled=false in Step 3.
+        # policyGenerator: false
       # Injected from this Application's own targetRevision, so the release is pinned once.
       # The backslash keeps the shell from expanding it; in a plain manifest file, drop it.
       parameters:

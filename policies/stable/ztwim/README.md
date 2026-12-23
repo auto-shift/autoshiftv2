@@ -306,7 +306,8 @@ appropriate for most clusters but is not highly available. The CRD also accepts 
 `mysql`. Note that `connectionString` is a literal string with no secret reference, so a connection
 string carrying a password must not be committed to a values file. For PostgreSQL, keep the
 password in a Secret and let the policy assemble the string. The policy does not assemble one for
-`mysql`: without an explicit `connectionString`, the server runs on SQLite.
+`mysql`: without an explicit `connectionString`, `policy-ztwim-datastore-creds` reports NonCompliant and
+SPIRE is not deployed.
 
 ## Scheduling and resources
 
