@@ -14,8 +14,8 @@ CHANGED=$(git diff --cached --name-only)
 # ── 1. Secret scan ────────────────────────────────────────────────────────────
 if command -v gitleaks &>/dev/null; then
   echo "pre-commit: scanning for secrets..."
-  gitleaks git --pre-commit --staged --redact --no-banner "$REPO_ROOT" || {
-    echo "pre-commit: gitleaks found potential secrets — commit blocked" >&2
+  "$REPO_ROOT/scripts/scan-secrets.sh" --pre-commit --staged || {
+    echo "pre-commit: secret scan did not pass — commit blocked" >&2
     exit 1
   }
 else
