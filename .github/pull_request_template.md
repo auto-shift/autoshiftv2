@@ -13,7 +13,7 @@
 ## Checklist
 
 - [ ] Policy generated using `generate-operator-policy.sh` or `generate-policy.sh` (if applicable)
-- [ ] `helm template policies/stable/<name>/` renders without errors
+- [ ] `scripts/pg-render.sh policies/<tier>/<name>/` renders without errors (`helm template` for one of the Helm holdouts)
 - [ ] `cd tools && go test -tags integration ./...` passes
 - [ ] New `autoshift.io/<key>` labels declared in `autoshift/values/clustersets/_example.yaml`
 - [ ] `subscription-name`, `channel`, `source`, and `source-namespace` labels defined for any new operator

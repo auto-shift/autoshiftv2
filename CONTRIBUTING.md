@@ -10,7 +10,7 @@ All contributions to the repository must be submitted under the terms of the [Ap
 
 By contributing to this project, you agree to the Developer Certificate of Origin (DCO). This is a simple statement that you have the legal right to make the contribution. See the [DCO](https://github.com/open-cluster-management-io/community/blob/main/DCO) file for details.
 
-You must sign off your commit to certify the DCO. Add a line like the following at the end of your commit message:
+You must sign off your commit to certify the DCO. Add a line such as the following at the end of your commit message:
 
 ```
 Signed-off-by: Your Name <your-email-address>
@@ -28,10 +28,10 @@ AutoShift is built on Open Cluster Management, a CNCF project. This project abid
 
 ## Ways to Contribute
 
-- **New policies** — add support for additional OpenShift operators or cluster configurations
-- **Bug fixes** — fix incorrect hub templates, label logic, or chart rendering issues
-- **Documentation** — improve guides, add examples, clarify behavior
-- **Testing** — expand the policy validation test suite in `tools/`
+- **New policies**: add support for additional OpenShift operators or cluster configurations
+- **Bug fixes**: fix incorrect hub templates, label logic, or chart rendering issues
+- **Documentation**: improve guides, add examples, clarify behavior
+- **Testing**: expand the policy validation test suite in `tools/`
 
 ## Getting Started
 
@@ -42,7 +42,7 @@ AutoShift is built on Open Cluster Management, a CNCF project. This project abid
    cd autoshiftv2
    git remote add upstream https://github.com/auto-shift/autoshiftv2.git
    ```
-3. **Install prerequisites**: `helm` (3.x), `oc`, `go` (see [Developer Guide](docs/developer-guide.md#developer-setup))
+3. **Install prerequisites**: `helm` (4.2), `oc`, `go` (see [Developer Guide](docs/developer-guide.md#developer-setup))
 
 ## Development Workflow
 
@@ -54,7 +54,7 @@ make install-policy-generator
 git checkout -b feature/add-my-operator-policy
 
 # Generate a new policy using the scaffolding scripts
-./scripts/generate-operator-policy.sh my-operator my-operator-pkg --channel stable --namespace my-operator
+./scripts/generate-operator-policy.sh my-operator my-operator-pkg --channel stable --namespace my-operator --add-to-autoshift
 
 # Render every policy, resolve hub and spoke templates, check the label contract
 make test
@@ -77,7 +77,7 @@ For detailed guidance on creating policies, hub template conventions, and label 
 - Include a README.md in new policy directories
 - Commits must include a DCO sign-off line
 
-Use the PR template — it has the full checklist.
+Use the PR template; it has the full checklist.
 
 ## Issue and Pull Request Management
 
@@ -86,8 +86,8 @@ Anyone can comment on issues and submit reviews for pull requests. To be assigne
 ## Reporting Issues
 
 Use [GitHub Issues](https://github.com/auto-shift/autoshiftv2/issues) with the appropriate template:
-- **Bug report** — unexpected policy behavior, template rendering errors
-- **Feature request** — new operator support, new configuration patterns
+- **Bug report**: unexpected policy behavior, template rendering errors
+- **Feature request**: new operator support, new configuration patterns
 
 ## Security Vulnerabilities
 

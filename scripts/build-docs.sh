@@ -81,6 +81,60 @@ PRUNE_TO_DOCS
 
 find "$SITE_DIR" -type d -empty -delete
 
+# Links from docs/ to files outside it are relative in the repository, so they work in a fork, but
+# the prune removed their targets. Point them at the same file in the source repository.
+if [ -n "${CI_PROJECT_URL:-}" ]; then
+  SOURCE_URL="${CI_PROJECT_URL}/-"
+elif [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  SOURCE_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}"
+else
+  SOURCE_URL=$(sed -n 's/^repo_url: *//p' mkdocs.yaml)
+fi
+python3 - "$SITE_DIR" "$SOURCE_URL" <<'LINK_TO_SOURCE'
+import os
+import pathlib
+import re
+import sys
+
+site, source = pathlib.Path(sys.argv[1]), sys.argv[2].rstrip("/")
+repo = pathlib.Path(".")
+rewritten = 0
+broken = set()
+
+
+def to_source(page, match):
+    global rewritten
+    href = match.group(2)
+    if re.match(r"[a-z][a-z0-9+.-]*:|/|#", href, re.I):
+        return match.group(0)
+    path, _, anchor = href.partition("#")
+    target = os.path.normpath(page.parent.relative_to(site) / path)
+    if target.startswith("..") or (site / target).exists():
+        return match.group(0)
+    # Zensical turns dir/README.md into dir/ and dir/page.md into dir/page/.
+    for candidate in (f"{target}/README.md", f"{target}.md", target):
+        if (repo / candidate).exists():
+            kind = "tree" if (repo / candidate).is_dir() else "blob"
+            rewritten += 1
+            return f'{match.group(1)}"{source}/{kind}/main/{candidate}{"#" + anchor if anchor else ""}"'
+    broken.add(f"{page.relative_to(site)}: {href}")
+    return match.group(0)
+
+
+for page in site.rglob("*.html"):
+    if page.name == "404.html":
+        continue
+    html = page.read_text()
+    new = re.sub(r'(<a\b[^>]*?\bhref=)"([^"]*)"', lambda m: to_source(page, m), html)
+    if new != html:
+        page.write_text(new)
+
+print(f"Pointed {rewritten} links at {source}")
+if broken:
+    print("::error::links to pages that are not published and not in the repository: " + "; ".join(sorted(broken)[:5]))
+    sys.exit(1)
+LINK_TO_SOURCE
+
 # Fails closed if Zensical starts emitting something new at the root.
 unexpected=$(cd "$SITE_DIR" && find . -type f | sed 's|^\./||' \
   | grep -vE '^(docs|assets)/' \

@@ -1,9 +1,10 @@
-# nhc AutoShift Policy
+# Node Health Check AutoShift Policy
 
 ## Overview
-Installs the node-healthcheck-operator operator by using AutoShift's ACM **PolicyGenerator** pattern. The
+Installs the Node Health Check Operator (`node-healthcheck-operator`) by using the
+Red Hat Advanced Cluster Management for Kubernetes **PolicyGenerator** pattern. The
 directory is a Kustomize source: `policy-generator-config.yaml` wraps the bare manifests under
-`manifests/` into an ACM `Policy`, and pairs it with the hand-authored `placement.yaml`.
+`manifests/` into a `Policy`, and pairs it with the hand-authored `placement.yaml`.
 
 ## Layout
 ```
@@ -16,9 +17,9 @@ nhc/
       kustomization.yaml        # renders the shared components/operator-install chart (Namespace +
                                 #   OperatorPolicy); per-operator ACM lookups are visible here
 ```
-The operator-install renders the shared `components/operator-install` chart — edit the visible ACM
-lookups in `manifests/operator-install/kustomization.yaml` to tune the subscription/version. Add
-further CRs as new `policies[]` entries in `policy-generator-config.yaml` pointing at their own dirs.
+The operator-install renders the shared `components/operator-install` chart. Edit the visible
+lookups in `manifests/operator-install/kustomization.yaml` to tune the subscription and the version. Add
+further CRs as new `policies[]` entries in `policy-generator-config.yaml` pointing at their own directories.
 
 ## Test Locally
 ```bash
@@ -35,7 +36,7 @@ The `${POLICY_NAMESPACE}`, `${REMEDIATION}`, `${EVAL_COMPLIANT}`, `${EVAL_NONCOM
 substituted per-deployment by the repo-server CMP before `kustomize build` runs; leave them as-is.
 
 ## Enable on Clusters
-Labels are defined in values files only — never directly on managed clusters. The cluster-labels
+Labels are defined in values files only, never directly on managed clusters. The cluster-labels
 policy propagates them, and this policy's `placement.yaml` selects clusters with
 `autoshift.io/nhc: 'true'`.
 
@@ -73,7 +74,7 @@ hubClusterSets:
 the label-contract CI requires for every consumed `autoshift.io/*` key).
 
 The ApplicationSet auto-discovers new directories under `policies/stable/*` (and `certified`/
-`community`) — no manual registration required.
+`community`). No manual registration is required.
 
 ## What the policies check
 Each `config.nhc.templates[]` entry becomes one cluster-scoped `NodeHealthCheck` named after the entry,
@@ -159,7 +160,7 @@ clusters:
 
 ## Version Control
 - **Automatic upgrades** within the channel by default.
-- **Pin a version** with the `nhc-version` label — a pinned version sets a manual
+- **Pin a version** with the `nhc-version` label. A pinned version sets a manual
   install plan (`startingCSV` + `versions`), so upgrades become explicit.
 ```bash
 # Find available CSV versions
@@ -167,8 +168,8 @@ oc get packagemanifests node-healthcheck-operator -o jsonpath='{.status.channels
 ```
 
 ## Adding Configuration (operator CRs)
-After the operator installs, add its Custom Resources as **bare manifests** — do NOT hand-write a
-ConfigurationPolicy wrapper; PolicyGenerator generates it.
+After the operator installs, add its Custom Resources as **bare manifests**. Do not hand-write a
+`ConfigurationPolicy` wrapper, because PolicyGenerator generates it.
 
 1. Explore the CRDs the operator installed:
    ```bash
@@ -212,11 +213,11 @@ or the label-contract CI (`go test -tags integration`) fails with `Missing`.
 
 ### Readiness / status checks
 A status assertion (e.g. CSV `phase: Succeeded`) can only be observed, so give it its own
-`policies[]` entry with `remediationAction: inform` — never fold an inform check into an enforce
-manifest (ACM's root action would clobber it).
+`policies[]` entry with `remediationAction: inform`. Never fold an inform check into an enforce
+manifest, because the root action of the policy overrides it.
 
 ## Reference Examples
-- **Simple operator**: `policies/stable/cert-manager/` — bare Namespace + OperatorPolicy (this shape)
+- **Simple operator**: `policies/stable/cert-manager/`, a bare Namespace + OperatorPolicy (this shape)
 - **Multiple related policies / placements**: `policies/stable/advanced-cluster-security/`
 - **Multiple config types**: `policies/stable/metallb/`
 - **Storage cluster config**: `policies/stable/openshift-data-foundation/`
@@ -226,10 +227,10 @@ manifest (ACM's root action would clobber it).
   (`oc get placement -n policies-autoshift`) and `oc describe policy policy-nhc-operator-install`.
 - **Operator install issues**: `oc get subscription,installplan -n openshift-workload-availability`;
   `oc get catalogsource -n openshift-marketplace`.
-- **Render issues**: run the `kustomize build` above; hub templates use bare `{{hub … hub}}`
+- **Render issues**: run the preceding render command; hub templates use bare `{{hub … hub}}`
   delimiters (no Helm `{{ "{{hub" }}` escaping in PolicyGenerator manifests).
 
 ## Resources
 - [Operator Documentation](https://operatorhub.io/operator/node-healthcheck-operator)
 - [AutoShift Developer Guide](../../../docs/developer-guide.md)
-- [ACM PolicyGenerator](https://github.com/open-cluster-management-io/policy-generator-plugin)
+- [Red Hat Advanced Cluster Management for Kubernetes PolicyGenerator](https://github.com/open-cluster-management-io/policy-generator-plugin)

@@ -35,7 +35,7 @@ Nothing below is vendored. A fresh clone can run none of the gates until these a
 
 | Tool | Needed for | Get it |
 |---|---|---|
-| `helm`, `git`, `yq` | rendering, release tooling | `make validate` checks these three |
+| `helm`, `git`, `yq` | rendering, release tools | `make validate` checks these three |
 | `go` | the validation suite | version from `tools/go.mod`; needs `GOTOOLCHAIN=auto` to fetch it |
 | kustomize + PolicyGenerator | rendering any PolicyGenerator policy | `make install-policy-generator`, stages both into `.tools/` |
 | `gitleaks` | the pre-commit secret scan | the hook warns and continues when absent |
@@ -47,7 +47,7 @@ The devcontainer carries all of it, kustomize and PolicyGenerator included, and 
 `make install-policy-generator` and set `core.hooksPath` yourself, or the pre-commit hook never
 fires and PolicyGenerator policies fail to render.
 
-Every pinned version lives in `versions.yaml`. When adding one, record it there and give it a
+Every version that must agree across files lives in `versions.yaml`. When adding one, record it there and give it a
 `# renovate:` annotation: a version inline in a `run:` step is frozen forever.
 
 ## Commands
@@ -66,7 +66,7 @@ report skipped outside the devcontainer.
 
 - `helm template` release names must be 11 characters or fewer. The default `release-name` produces
   a 21-character policy namespace and trips the naming validator.
-- The top-level chart is covered by `TestAutoShiftChart_ValuesProfiles`, the only thing that runs
+- The top-level chart is covered by `TestAutoShiftChart_ValuesProfiles`, the main coverage for
   `autoshift/templates/_validate-*.tpl`. Rendering it by hand inspects output, it is not coverage.
 
 ## Non-negotiables
@@ -89,7 +89,7 @@ report skipped outside the devcontainer.
   required lookup with `| default dict` or render nothing: an empty `ConfigurationPolicy` reports
   Compliant. Most existing policies still mask it. [Failing on missing input](docs/policy-behavior.md#failing-on-missing-input).
 - **Do not edit `tools/internal/resolver/e2e_test.go`** to make a policy pass. Fix the policy, or add
-  a testdata stub.
+  a `testdata` stub.
 - **Never run an SVG optimizer over `docs/diagrams/`.** It strips the editable source each
   `.drawio.svg` carries, and the loss is invisible until someone tries to edit.
 
@@ -98,7 +98,7 @@ report skipped outside the devcontainer.
 Scaffold first, then customize. Do not hand-write a policy directory.
 
 ```bash
-./scripts/generate-operator-policy.sh <name> <package> --channel stable --namespace <ns>
+./scripts/generate-operator-policy.sh <name> <package> --channel stable --namespace <ns> --add-to-autoshift
 ./scripts/generate-policy.sh <name>          # non-operator configuration
 ```
 
@@ -117,9 +117,9 @@ Conventions:
 - Standard operator labels: `<component>`, `<component>-subscription-name`, `<component>-channel`,
   `<component>-source`, `<component>-source-namespace`, `<component>-version`.
 - `${POLICY_NAMESPACE}`, `${REMEDIATION}`, `${EVAL_COMPLIANT}`, `${EVAL_NONCOMPLIANT}` and
-  `${CLUSTER_SET_SUFFIX}` are substituted by the repo-server sidecar before `kustomize build` runs.
-  They belong in `policy-generator-config.yaml` and `placement.yaml`, never in `manifests/`, whose
-  hub templates contain `$vars` that substitution would clobber.
+  `${CLUSTER_SET_SUFFIX}` are substituted by the repo-server sidecar before `kustomize build` runs,
+  in every YAML file of the policy, `manifests/` included. The substitution matches only these exact
+  `${NAME}` tokens, so the `$vars` in hub templates are left alone.
 - An existence check or readiness assertion belongs in `test/` as its own inform policy, never
   bundled into an enforcing one. A root `remediationAction` overrides its children.
 - New policy directories need a `README.md`.
@@ -148,7 +148,7 @@ Three rules cause most of the breakage:
    forces the whole block into a quoted scalar and breaks hub resolution, so use a `#` line there.
 
 Hub templates do not support Go comments; `{{hub /* ... */ hub}}` is a parse error. Use `{{/* */}}`
-only in `object-templates-raw`, written as exactly `{{- /*` with one space.
+or `{{- /* */}}`, with exactly one space, only in `object-templates-raw`. Never close with `-}}`.
 
 With Red Hat Advanced Cluster Management installed, `oc` can resolve `machines`, `machinesets` and
 `applications` to the wrong group and report nothing. Write the full names, such as

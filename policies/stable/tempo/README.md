@@ -30,7 +30,7 @@ hubClusterSets:
       tempo-channel: 'stable'
       tempo-source: 'redhat-operators'
       tempo-source-namespace: 'openshift-marketplace'
-      # tempo-version: 'tempo-product.v1.x.x'  # Optional: pin to specific CSV version
+      # tempo-version: 'tempo-operator.v0.x.x-x'  # Optional: pin to specific CSV version
 
 managedClusterSets:
   managed:
@@ -40,29 +40,32 @@ managedClusterSets:
       tempo-channel: 'stable'
       tempo-source: 'redhat-operators'
       tempo-source-namespace: 'openshift-marketplace'
-      # tempo-version: 'tempo-product.v1.x.x'  # Optional: pin to specific CSV version
+      # tempo-version: 'tempo-operator.v0.x.x-x'  # Optional: pin to specific CSV version
 
 # For specific clusters (optional override)
 clusters:
   my-cluster:
     labels:
       tempo: 'true'
-      tempo-channel: 'fast'  # Override channel for this cluster
+      tempo-version: 'tempo-operator.v0.x.x-x'  # Pin this cluster to a specific CSV version
 ```
 
-Labels are defined in values files only — never directly on managed clusters. The cluster-labels policy handles propagating these labels from the values files to managed clusters.
+A `config.tempo.versions` list takes precedence over the `tempo-version` label. On a cluster that inherits
+the list, override the list instead of the label.
+
+Labels are defined in values files only, never directly on managed clusters. The cluster-labels policy handles propagating these labels from the values files to managed clusters.
 
 ### AutoShift Policy Discovery
-New policies are automatically discovered by the ApplicationSet. In Git mode, the ApplicationSet uses a `policies/*` wildcard to pick up all subdirectories. No manual registration is required — simply adding your policy folder under `policies/` is sufficient.
+New policies are automatically discovered by the ApplicationSet. In Git mode, the ApplicationSet matches `policies/<tier>/*/kustomization.yaml` (and `Chart.yaml` for the Helm holdouts) to pick up every policy directory. No manual registration is required; simply adding your policy folder under one of the tier directories is sufficient.
 
 ## Configuration
 
 ### Namespace Scope
 This operator is configured as:
 - **Cluster-scoped**: Manages resources across all namespaces (default)
-- **Namespace-scoped**: Limited to specific target namespaces (if `targetNamespaces` enabled in values.yaml)
+- **Namespace-scoped**: Limited to specific target namespaces (if `targetNamespaces` is set)
 
-To change scope, edit `values.yaml` and uncomment/configure the `targetNamespaces` field.
+This is a PolicyGenerator directory with no `values.yaml`. To change scope, add a `targetNamespaces` list to `valuesInline` in `manifests/kustomization.yaml`.
 
 ### Version Control
 This policy supports AutoShift's operator version control system:
@@ -73,7 +76,7 @@ This policy supports AutoShift's operator version control system:
 
 To pin to a specific version, set the version label in your clusterset or per-cluster values file:
 ```yaml
-tempo-version: 'tempo-product.v1.x.x'
+tempo-version: 'tempo-operator.v0.x.x-x'
 ```
 
 Find available CSV versions:
@@ -98,163 +101,106 @@ oc explain <CustomResourceName>
 ```
 
 ### 2. Create Configuration Policies
-Add operator-specific configuration policies to `templates/` directory.
+Add operator custom resources as bare manifests under `manifests/`, and add a `policies[]` entry in
+`policy-generator-config.yaml` that points at them, with a dependency on
+`policy-tempo-operator-install`. PolicyGenerator wraps them into the `Policy`,
+`ConfigurationPolicy` and `PlacementBinding`; do not hand-write those, and do not add a `templates/`
+directory, which nothing renders. `scripts/generate-policy.sh` scaffolds the entry:
+
+```bash
+scripts/generate-policy.sh tempo-config --dir policies/stable/tempo --target both \
+  --label tempo --dependency policy-tempo-operator-install
+```
 
 #### Common Patterns:
-- `policy-tempo-config.yaml` - Main configuration
-- `policy-tempo-<feature>.yaml` - Feature-specific configs
+- `manifests/tempo-config.yaml` - Main configuration
+- `manifests/tempo-<feature>.yaml` - Feature-specific configs
 
 #### Template Structure:
 ```yaml
-{{- $policyName := "policy-tempo-config" }}
-{{- $placementName := "placement-policy-tempo-config" }}
+# manifests/tempo-config.yaml
+object-templates-raw: |
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: # Your operator's API version
+      kind: # Your operator's Custom Resource
+      metadata:
+        name: tempo-config
+        namespace: openshift-operators
+      spec:
+        # Your operator-specific configuration
+        # Use dynamic labels when needed:
+        # setting: '{{hub index .ManagedClusterLabels "autoshift.io/tempo-setting" | default "default-value" hub}}'
+```
 
-apiVersion: policy.open-cluster-management.io/v1
-kind: Policy
-metadata:
-  name: {{ $policyName }}
-  namespace: {{ .Values.policy_namespace }}
-  annotations:
-    policy.open-cluster-management.io/standards: NIST SP 800-53
-    policy.open-cluster-management.io/categories: CM Configuration Management
-    policy.open-cluster-management.io/controls: CM-2 Baseline Configuration
-spec:
-  disabled: false
-  dependencies:
-    - name: policy-tempo-operator-install
-      namespace: {{ .Values.policy_namespace }}
-      apiVersion: policy.open-cluster-management.io/v1
-      compliance: Compliant
-      kind: Policy
-  policy-templates:
-    - objectDefinition:
-        apiVersion: policy.open-cluster-management.io/v1
-        kind: ConfigurationPolicy
-        metadata:
-          name: tempo-config
-        spec:
-          remediationAction: enforce
-          severity: high
-          object-templates:
-            - complianceType: musthave
-              objectDefinition:
-                apiVersion: # Your operator's API version
-                kind: # Your operator's Custom Resource
-                metadata:
-                  name: tempo-config
-                  namespace: {{ .Values.tempo.namespace }}
-                spec:
-                  # Your operator-specific configuration
-                  # Use dynamic labels when needed:
-                  # setting: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/tempo-setting" | default "default-value" {{ "hub}}" }}'
-          pruneObjectBehavior: None
----
-# Use same placement as operator install or create specific targeting
-apiVersion: cluster.open-cluster-management.io/v1beta1
-kind: Placement
-metadata:
-  name: {{ $placementName }}
-  namespace: {{ .Values.policy_namespace }}
-spec:
-  clusterSets:
-  {{- range $clusterSet, $value := $.Values.hubClusterSets }}
-    - {{ $clusterSet }}
-  {{- end }}
-  {{- range $clusterSet, $value := $.Values.managedClusterSets }}
-    - {{ $clusterSet }}
-  {{- end }}
-  predicates:
-    - requiredClusterSelector:
-        labelSelector:
-          matchExpressions:
-            - key: 'autoshift.io/tempo'
-              operator: In
-              values:
-              - 'true'
-  tolerations:
-    - key: cluster.open-cluster-management.io/unreachable
-      operator: Exists
-    - key: cluster.open-cluster-management.io/unavailable
-      operator: Exists
----
-apiVersion: policy.open-cluster-management.io/v1
-kind: PlacementBinding
-metadata:
-  name: {{ $placementName }}
-  namespace: {{ .Values.policy_namespace }}
-placementRef:
-  name: {{ $placementName }}
-  apiGroup: cluster.open-cluster-management.io
-  kind: Placement
-subjects:
-  - name: {{ $policyName }}
-    apiGroup: policy.open-cluster-management.io
-    kind: Policy
+```yaml
+# policy-generator-config.yaml, under policies:
+  - name: policy-tempo-config
+    dependencies:
+      - name: policy-tempo-operator-install
+    manifests:
+      - path: manifests/tempo-config.yaml
 ```
 
 ### 3. Reference Examples
 **Study similar complexity policies:**
-- **Simple**: `policies/stable/openshift-gitops/` - Basic operator + ArgoCD config
+- **Simple**: `policies/stable/kiali/` - Basic operator install
 - **Medium**: `policies/stable/advanced-cluster-security/` - Multiple related policies
-- **Complex**: `policies/stable/metallb/` - Multiple configuration types (L2, BGP, etc.)
+- **Complex**: `policies/stable/metallb/` - Multiple configuration types (L2, BGP, and so on)
 - **Advanced**: `policies/stable/openshift-data-foundation/` - Storage cluster configuration
 
 ### 4. AutoShift Labels
-Add configuration labels to `values.yaml` and use in templates:
+Declare new configuration labels in `autoshift/values/clustersets/_example.yaml`, or the label contract check fails, and use them in manifests:
 
 ```yaml
-# Add to values.yaml AutoShift Labels Documentation:
-# tempo-setting<string>: Configuration option (default: 'value')
-# tempo-feature-enabled<bool>: Enable optional feature (default: 'false')
-# tempo-provider<string>: Provider-specific config (default: 'generic')
+# In autoshift/values/clustersets/_example.yaml:
+hubClusterSets:
+  hub:
+    labels:
+      tempo-setting: 'value'             # Configuration option (default: 'value')
+      tempo-feature-enabled: 'false'     # Enable optional feature (default: 'false')
+```
 
-# Use in templates:
-setting: '{{ "{{hub" }} index .ManagedClusterLabels "autoshift.io/tempo-setting" | default "default-value" {{ "hub}}" }}'
+```yaml
+# In a manifest:
+setting: '{{hub index .ManagedClusterLabels "autoshift.io/tempo-setting" | default "default-value" hub}}'
 ```
 
 ## Common Patterns
 
 ### CSV Status Checking (Optional)
-For operators that need installation verification:
+For operators that need installation verification, put the check in `test/` as its own
+`policies[]` entry with `remediationAction: inform`, never inside an enforcing policy:
 ```yaml
-- objectDefinition:
-    apiVersion: policy.open-cluster-management.io/v1
-    kind: ConfigurationPolicy
-    metadata:
-      name: tempo-csv-status
-    spec:
-      remediationAction: inform
-      severity: high
-      object-templates:
-        - complianceType: musthave
-          objectDefinition:
-            apiVersion: operators.coreos.com/v1alpha1
-            kind: ClusterServiceVersion
-            metadata:
-              namespace: {{ .Values.tempo.namespace }}
-            status:
-              phase: Succeeded
+# test/csv-status.yaml
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: tempo-operator.v0.x.x-x  # required: without a name, any succeeded CSV in the namespace matches
+  namespace: openshift-operators
+status:
+  phase: Succeeded
 ```
 
 ## Troubleshooting
 
 ### Policy Not Applied
 1. Check cluster labels: `oc get managedcluster <cluster> --show-labels`
-2. Verify placement: `oc get placement -n open-cluster-policies`
+2. Verify placement: `oc get placement -n policies-<release>`
 3. Check policy status: `oc describe policy policy-tempo-operator-install`
 
 ### Operator Installation Issues
-1. Check subscription: `oc get subscription -n openshift-operators`
+1. Check subscription: `oc get subscriptions.operators.coreos.com -n openshift-operators`
 2. Check install plan: `oc get installplan -n openshift-operators`
 3. Verify operator source exists: `oc get catalogsource -n openshift-marketplace`
 
 ### Template Rendering Issues
 1. Validate rendering: `cd tools && go test -tags integration ./internal/resolver/...`
-2. Check hub escaping: Look for `{{ "{{hub" }} ... {{ "hub}}" }}` patterns
+2. Check hub templates: PolicyGenerator manifests use bare `{{hub ... hub}}` delimiters, with no Helm escaping
 3. Read the failure: the suite names the chart and the stage that failed (render, hub resolution, spoke resolution, YAML validation, label contract)
 
 ## Resources
 - [Operator Documentation](https://operatorhub.io/operator/tempo-product) - Find your operator details
 - [AutoShift Developer Guide](../../../docs/developer-guide.md) - Comprehensive policy development guide
-- [ACM Policy Documentation](https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes) - Policy syntax reference in Governence Section
+- [Red Hat Advanced Cluster Management for Kubernetes Policy Documentation](https://access.redhat.com/documentation/en-us/red_hat_advanced_cluster_management_for_kubernetes) - Policy syntax reference in Governance Section
 - [Similar Policies](../../README.md) - Browse other policies for patterns and examples

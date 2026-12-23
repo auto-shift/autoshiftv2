@@ -22,7 +22,7 @@ Start here. The two shapes answer different questions, and only one of them is a
 | Adding a cluster | Requires hub coordination | Requires only that peers learn its bundle |
 | Blast radius of a compromised authority | The whole fleet | One cluster |
 | Requires `CREATE_ONLY_MODE` | Yes | No |
-| Can also federate | **No** | n/a |
+| Can also federate | **No** | Not applicable |
 
 ### Choose nesting when
 
@@ -38,7 +38,7 @@ Start here. The two shapes answer different questions, and only one of them is a
   would be a shared liability.
 - You want to add and remove clusters without touching a central signing authority.
 - Any member runs **disconnected**, or the fleet uses **its own certificate authority**. Federation
-  with the `https_spiffe` profile depends on no certificate authority at all, which nesting's
+  with the `https_spiffe` profile depends on no certificate authority at all, which the nesting
   machinery does not change but which matters for how bundles are exchanged.
 - You want chains to stay one certificate deep regardless of fleet size.
 
@@ -54,8 +54,9 @@ create only mode the Operator never rewrites it, so a nested cluster publishes a
 Route with nothing listening behind it and peers receive `503`. The cluster looks configured and is
 not.
 
-Set `autoshift.io/ztwim-nested-role` for nesting, or leave it unset for federation. A cluster with a
-nested role is not a federation member, whatever else is configured.
+Set `autoshift.io/ztwim-nested-role` for nesting, or leave it unset for federation. A nested cluster
+serves no federation endpoint until its operands are recreated; see the
+[policy README](../policies/stable/ztwim/README.md).
 
 ## Architecture decisions
 
@@ -67,6 +68,8 @@ constraint still holds.
 **Decision.** `config.ztwim.federation.bundleEndpoint.profile` defaults to `https_spiffe`, which is
 also the Operator's own default. `https_web` remains available and is the better choice for a fleet
 whose members already carry publicly issued ingress certificates, because it needs no seeded bundle.
+The federation mesh supports only `https_spiffe`, so for `https_web` define each peer in
+`config.ztwim.federatedTrustDomains` and set the `ztwim-federation` label to `'true'`.
 
 **Why.** The two profiles differ in how a peer authenticates a bundle endpoint.
 
@@ -122,8 +125,8 @@ Only the controller manager log shows `Ignoring invalid ClusterFederatedTrustDom
 ### The bundle is converted locally, not fetched
 
 **Decision.** A small CronJob on each member reads the Operator's `spire-bundle` ConfigMap, converts
-it from PEM to JWKS, and publishes `ztwim-bundle-jwks`. Two `openssl` calls per certificate, no
-network.
+it from PEM to JWKS, and publishes `ztwim-bundle-jwks`. Three `openssl` calls per certificate, and
+no network connection beyond the Kubernetes API.
 
 **Why not fetch it.** The federation endpoint already serves JWKS, so fetching it with a generic
 HTTPS client looks like the shorter path. It works only under `https_web`, where the endpoint
@@ -146,7 +149,7 @@ each run republishes whatever `spire-bundle` currently holds.
 has to read this to reach peers. The bundle is public key material with no private components and is
 already served unauthenticated to anyone who asks.
 
-**It is optional.** `config.ztwim.federation.publishBundleJwks: 'false'` skips the CronJob entirely;
+**It is optional.** `config.ztwim.federation.publishBundleJwks: 'false'`, in quotes, skips the CronJob entirely;
 the manifest carries the equivalent commands for maintaining the ConfigMap by hand, including the
 warning that it must be re-run after the authority rotates.
 
@@ -209,7 +212,7 @@ database with an empty one.
 An inform barrier therefore holds the operand policy until the password Secret exists, leaving it
 Pending until then. A new cluster waits instead of building an authority it is going to
 throw away, and a running server keeps its datastore. The barrier is Compliant on every cluster that
-did not ask for postgres, so it gates nothing else. The template carries the same protection
+did not ask for PostgreSQL, so it gates nothing else. The template carries the same protection
 independently: rather than write SQLite over a live database it omits the datastore key, and the
 policy engine never removes a field it is not given.
 
@@ -226,7 +229,7 @@ combination directly.
 own `infra-nodes` policy taints those nodes. An empty default would leave the server unschedulable
 on exactly the clusters this ships to.
 
-That matters more than it first appears. A SQLite datastore is a ReadWriteOnce volume pinned to one
+That matters more than it first seems. A SQLite datastore is a ReadWriteOnce volume pinned to one
 availability zone, so if no node in that zone will accept the pod, the authority cannot start
 anywhere, and the only way out is destroying the volume and the trust domain root with it. Storage
 taints are deliberately **not** tolerated; add them through `config.ztwim.tolerations` if that is
@@ -252,7 +255,7 @@ Scaling the generated StatefulSet by hand is not a workaround, and it behaves di
 topology:
 
 - Under nesting, `CREATE_ONLY_MODE` stops the Operator reverting the change, so a hand scaled
-  StatefulSet survives. Treat it as unsupported: nothing reconciles it, and an Operator upgrade may
+  StatefulSet survives. Treat it as unsupported: nothing reconciles it, and an Operator upgrade might
   reclaim it.
 - Under federation there is no create only mode, so the Operator reconciles the StatefulSet back.
   Measured: an edit to the generated StatefulSet was reverted within fifteen seconds.
@@ -309,7 +312,7 @@ immutable. An update touching one is rejected and the policy reports `cannot be 
 to immutable fields not matching`, which is a dead end that a person has to clear by hand.
 
 Recreating is safe for the identity that matters. The trust domain's certificate authority and all
-registration entries live in the datastore, not in the resource: a postgres datastore is an external
+registration entries live in the datastore, not in the resource: a PostgreSQL datastore is an external
 database and a sqlite one is a retained volume claim. Agents keep their SVIDs and do not
 re-attest.
 
@@ -342,8 +345,8 @@ to that namespace as equivalent to control of that cluster's workload identity, 
 accordingly.
 
 **What does not widen the surface.** The conversion reads a ConfigMap in its own namespace and
-writes another, with a Role restricted by `resourceNames` to exactly those two. It opens no network
-connection at all, so it adds no external dependency and nothing to intercept.
+writes another. Its Role is restricted by `resourceNames` to those two, except for `create`, which
+Kubernetes cannot restrict by name. It connects only to the Kubernetes API, so it adds no external dependency and nothing to intercept.
 `ManagedClusterView` is read only, and the hub could already read those ConfigMaps through its
 managed cluster connection.
 
@@ -351,7 +354,8 @@ managed cluster connection.
 SPIRE server terminates TLS itself rather than the router doing it. The server is directly reachable
 from wherever that ingress is reachable. The bundle it serves is public by design, but this is a
 larger surface than `reencrypt`, where the router absorbs the connection. Set
-`config.ztwim.federation.publishEndpointRoute` to `false` and
+`config.ztwim.federation.publishEndpointRoute` to `'false'`, in quotes because an unquoted `false` is
+ignored, and
 `config.ztwim.federation.bundleEndpointHost` to a private address where clusters share a network.
 
 **Net against `https_web`.** `https_spiffe` authenticates a peer by its SVID rather than by trusting
@@ -366,7 +370,7 @@ control on one namespace.
 - `config.ztwim.federation.bundleEndpoint` configured, which is what makes the Operator publish an
   endpoint for peers to fetch from
 - Under `https_spiffe`, the bundle published as JWKS on each member, by the CronJob or by hand
-  when `publishBundleJwks` is `false`
+  when `publishBundleJwks` is `'false'`
 
 Members federate only within their mesh group, so the number of relationships follows the group
 rather than the fleet. Federation is not transitive, which makes that the right shape: a mesh is
@@ -377,7 +381,7 @@ exactly the set of clusters that must authenticate one another.
 **No policy can tell you a bundle actually transferred.** `ClusterFederatedTrustDomain` carries no
 status, so a relationship SPIRE accepted but cannot fetch looks identical to a working one from
 Kubernetes. The inform policy checks that the resource exists, which is as far as it can see. The
-server log is the only place the truth appears.
+server log is the only place that shows the truth.
 
 ### What a working federation looks like
 

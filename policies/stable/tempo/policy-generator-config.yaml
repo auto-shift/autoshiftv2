@@ -10,6 +10,9 @@ metadata:
 # automatically — no edit to this file needed. Only edit this file to change the policy graph
 # itself (names, dependencies, per-policy remediation). Keep placement.yaml OUT of manifests/
 # (a Placement inside a wildcarded dir would be wrapped into the Policy as a managed object).
+# Inert with one policy. PolicyGenerator requires the name once a second policy uses the same placement.
+placementBindingDefaults:
+  name: binding-policy-tempo
 policyDefaults:
   namespace: ${POLICY_NAMESPACE}
   # ${REMEDIATION} = inform when autoshift.dryRun, else enforce.

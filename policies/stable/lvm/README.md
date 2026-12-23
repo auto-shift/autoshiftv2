@@ -34,7 +34,7 @@ labels:
 
 The `LVMCluster` spec, passed through verbatim. When it is set, it replaces `vg1`, and the four
 labels above are ignored. Use it when LVMS must not take every disk, for example on a cluster that
-also runs ODF on the same nodes, or to name the device class or limit it to some nodes.
+also runs Red Hat OpenShift Data Foundation on the same nodes, or to name the device class or limit it to some nodes.
 
 ```yaml
 labels:
@@ -59,7 +59,7 @@ config:
 Notes:
 
 - **Use stable device names.** Select disks by `/dev/disk/by-path` (the PCI slot, the same on
-  identical hardware) or `/dev/disk/by-id`. Kernel names such as `/dev/nvme0n1` can change between
+  identical hardware) or `/dev/disk/by-id`. Names that the kernel assigns, such as `/dev/nvme0n1`, can change between
   boots. Paths that exist only on some nodes go in `optionalPaths`.
 - **LVMS only claims empty disks.** A disk with partitions or a filesystem signature is skipped
   unless `forceWipeDevicesAndDestroyAllData: true` is set, which erases it.
@@ -74,10 +74,10 @@ Notes:
 - **A missing rendered config fails the policy.** The mode is chosen from the cluster's
   rendered-config ConfigMap. If it is absent, the policy reports the error rather than falling back
   to label mode, whose `vg1` would claim every free disk.
-- **Next to Local Storage Operator / ODF:** make sure the two never select the same disk. The LSO
+- **Next to Local Storage Operator or Red Hat OpenShift Data Foundation:** make sure the two never select the same disk. The LSO
   `LocalVolumeSet` filters by type, size, model and vendor only, so it can claim the disk you meant
   for LVMS if it gets there first. Give LSO explicit device paths, or exclude the LVMS disk another
-  way. Check with Red Hat that LVMS and ODF on the same cluster is supported for your use case.
+  way. Check with Red Hat that running LVMS and Red Hat OpenShift Data Foundation on the same cluster is supported for your use case.
 - `versions` and `startingCSV` under `config.lvm` pin the operator version, as for other operators.
 
 ## Moving a cluster from label mode to config mode

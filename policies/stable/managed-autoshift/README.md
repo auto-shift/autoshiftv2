@@ -3,8 +3,8 @@
 Deploys an AutoShift ArgoCD Application on managed hub clusters (spoke hubs), enabling them to run their own AutoShift instance managed from a hub-of-hubs. Handles namespace creation, optional git repo secret replication, and the ArgoCD Application itself.
 
 > **Scope: the managed hub runs its own instance.** The Application is created in the managed hub's
-> own Argo CD, pointing at that hub. The alternative "push" shape — an Application on the hub above,
-> targeting the managed hub remotely — is deliberately not supported here: it would mean relaxing the
+> own Argo CD, pointing at that hub. The alternative "push" shape (an Application on the hub above,
+> targeting the managed hub remotely) is deliberately not supported here: it would mean relaxing the
 > Placement so the policy also lands on the self-managed hub, moving the safety check out of a
 > declarative predicate and into a template guard. Use the manual second Application for that
 > topology (see [Hub of hubs](../../../docs/hub-of-hubs.md)), or run the managed hub's infra agent
@@ -59,7 +59,7 @@ All labels are prefixed with `autoshift.io/`.
 | Label | Type | Used In | Description |
 |-------|------|---------|-------------|
 | `autoshift-enable-install` | bool | Placement selector, hub template guard | Must be `'true'` for the managed AutoShift Application to be created |
-| `gitops` | bool | Placement selector | Must be `'true'` — ensures GitOps is available on the target cluster |
+| `gitops` | bool | Placement selector | Must be `'true'` to ensure GitOps is available on the target cluster |
 | `self-managed` | bool | Placement selector | Must be `'false'` on the managed hub. `'true'` marks the hub this AutoShift instance runs on, which is already deployed; the agent placement selects that hub |
 | `gitops-infra` | string | Application placement, hub template guard | `agent-managed`, or `agent` with `config.gitops.infra.agent.mode: managed`, moves the Application to the hub above |
 | `gitops-agent` | bool | Agent placement selector | Must be `'true'` on the self-managed hub for `policy-managed-autoshift-agent` to run there |
@@ -70,7 +70,7 @@ These values are read from the per-cluster `rendered-config` ConfigMap on the hu
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `appName` | string | the hub's cluster name | Name of the generated Argo CD Application, and the `Release.Name` of the nested AutoShift. **Max 11 characters**, because it becomes `policies-<appName>` and that namespace is capped at 20. The name `autoshift` is refused: it belongs to the top-level deployment, and this policy uses `mustonlyhave`, so it would overwrite it. An entry breaking either rule creates nothing |
+| `appName` | string | the hub's cluster name | Name of the generated Argo CD Application, and the `Release.Name` of the nested AutoShift. **Max 11 characters**, because it becomes `policies-<appName>` and that namespace is capped at 20. The name `autoshift` is refused: it belongs to the top-level deployment, and this policy uses `mustonlyhave`, so it would overwrite it. An entry breaking either rule creates no Application |
 | `repoUrl` | string | `""` | Git repository URL for the AutoShift source. Required in git mode, alongside `targetRevision` |
 | `gitopsNamespace` | string | the managed hub's `gitops-namespace` label, else `openshift-gitops` | Namespace where the ArgoCD Application and repo Secret are created. It must be the namespace the managed hub's infra Argo CD runs in, which is why it follows that label by default |
 | `valuesFiles` | list | `["values.<clusterName>.yaml"]` | List of Helm values files passed to the ArgoCD Application source |
@@ -83,10 +83,11 @@ These values are read from the per-cluster `rendered-config` ConfigMap on the hu
 | `repoSecretRef.name` | string | `autoshift-repo-secret` | Name of the source Secret on the hub to replicate |
 | `repoSecretRef.namespace` | string | the policy namespace | Namespace of the source Secret on the hub |
 | `valuesRepoUrl` | string | Undefined | URL for the values repo to pull the values from if different from the code repo |
-| `valuesRepoSecretRef` | object | undefined | Object containing name and namespace reference for a repositor secret allowing argo to sync with the `valuesRepoUrl` |
-| `valuesRepoSecretRef.name` | string | undefined | Name of the Argo CD repository Secret containing the values repo creds |
-| `valuesRepoSecretRef.namespace` | string | undefined | Name of the Argo CD repository Secret containing the values repo creds |
-| `versionedClusterSets` | bool | `false` | Suffix clusterset names with the version tag on the nested instance |
+| `valuesTargetRevision` | string | `main` | Branch or tag of the values repo |
+| `valuesRepoSecretRef` | object | | Object containing name and namespace reference for a repository secret allowing argo to sync with the `valuesRepoUrl`. Copied only when `useRepoSecret` is `true` |
+| `valuesRepoSecretRef.name` | string | `autoshift-values-repo-secret` | Name of the Argo CD repository Secret containing the values repo credentials |
+| `valuesRepoSecretRef.namespace` | string | the policy namespace | Namespace of the Argo CD repository Secret containing the values repo credentials |
+| `versionedClusterSets` | string | `'false'` | Suffix clusterset names with the version tag on the nested instance. Quote the value: an unquoted `true` fails the policy |
 | `helmValues` | map | | Arbitrary values merged into the generated Application's `helm.values`, for anything the fields above do not cover, such as `autoshift.dryRun` |
 
 
@@ -101,9 +102,9 @@ These values are read from the per-cluster `rendered-config` ConfigMap on the hu
 ## Prerequisites
 
 - OpenShift GitOps must be installed and an ArgoCD instance running on the target hub
-- ACM MultiClusterHub must be installed on the target hub
+- The Red Hat Advanced Cluster Management for Kubernetes MultiClusterHub must be installed on the target hub
 - The AutoShift git repository must be accessible from the target hub (or `useRepoSecret` must be configured for private repos)
-- A per-cluster rendered-config ConfigMap must exist in the policy namespace with the `autoshift` config block
+- A per-cluster rendered-config ConfigMap must exist in the policy namespace with the `managedAutoshift` config block
 
 ## Example
 
@@ -117,7 +118,7 @@ hubClusterSets:
       self-managed: 'false'
     config:
       managedAutoshift:
-        - appName: 'managed-autoshift'
+        - appName: 'regional'
           repoUrl: 'https://github.com/my-org/autoshiftv2.git'
           targetRevision: 'release-1.0'
           gitopsNamespace: 'openshift-gitops'
@@ -129,5 +130,5 @@ hubClusterSets:
           useRepoSecret: true
           repoSecretRef:
             name: 'autoshift-repo-secret'
-            namespace: 'open-cluster-policies'
+            namespace: 'policies-autoshift'   # the policy namespace, policies-<release>
 ```

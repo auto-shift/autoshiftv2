@@ -32,6 +32,8 @@ oc create secret generic gitlab-db-app \
   --from-literal=dbname="gitlabhq_production"
 ```
 
+Set the host via label: `gitlab-db-host: 'my-postgres.example.com'`. The policy reads `port`, `username` and `password` from the secret, and uses the database `gitlabhq_production`.
+
 **External Redis:**
 ```bash
 oc create secret generic gitlab-redis-password \
@@ -63,6 +65,11 @@ oc create configmap gitlab-objectstorage \
   --from-literal=BUCKET_NAME="my-gitlab-bucket"
 ```
 
+In external mode also create these two in `gitlab-system`. The policy creates them only in managed mode:
+
+- Secret `gitlab-registry-storage`, with a `config` key holding the `s3:` storage block of the registry
+- ConfigMap `gitlab-openshift-service-ca`, with the CA bundle for the endpoint
+
 ## Service Modes
 
 Each backend defaults to `managed`. Override per-cluster via labels.
@@ -75,22 +82,26 @@ Each backend defaults to `managed`. Override per-cluster via labels.
 
 | Mode | Behavior |
 |------|----------|
-| **managed** | AutoShift deploys CNPG/Redis Sentinel/NooBaa (requires their operators) |
+| **managed** | AutoShift deploys CNPG, Redis Sentinel, and NooBaa (requires their operators) |
 | **external** | User provides connection secrets (see above) |
 | **bundled** | GitLab's built-in components (not recommended for production) |
 
-If `managed` is set but the required operator is not enabled, GitLab falls back to bundled automatically.
+If `managed` is set but the required operator is not enabled, nothing creates the connection secret, so the `GitLab` instance is not deployed and `policy-gitlab-instance-prereqs` reports the missing Secret or ConfigMap.
 
 ## Policy Chain
 
 ```
-gitlab-operator-install + cert-manager-operator-install
-├── gitlab-redis (managed mode: Redis Sentinel HA, 3+3 pods)
-├── cnpg-gitlab (managed mode: HA PostgreSQL)
+gitlab-operator-install
+├── gitlab-instance-prereqs (inform - checks the connection Secrets and the bucket ConfigMap exist)
+├── gitlab-redis (managed mode: Redis Sentinel HA, 3+3 pods; also waits for gitops-operator-install)
+├── cnpg-gitlab (managed mode: HA PostgreSQL; also waits for cloudnative-pg-operator-install)
+│   ├── cnpg-gitlab-test (inform - checks DB health)
+│   ├── cnpg-gitlab-backup (scheduled backups to NooBaa, with gitlab-db-backups and odf)
 │   └── cnpg-gitlab-pooler (PgBouncer RW + RO)
-├── gitlab-object-storage (managed mode: NooBaa OBC)
+├── gitlab-object-storage (managed mode: NooBaa OBC; also waits for storage-cluster-test)
 └── gitlab-instance (configures GitLab CR based on mode labels)
-    └── gitlab-instance-ready (inform - checks GitLab phase: Running)
+    ├── gitlab-instance-test (inform - checks GitLab phase: Running)
+    └── gitlab-argocd-config (with gitlab-argocd-integration: Argo CD repo credentials)
 ```
 
 ## Labels
@@ -121,7 +132,7 @@ gitlab-source-namespace: openshift-marketplace
 # gitlab-praefect-replicas: '3'         # Praefect proxy replicas (default: 3)
 # gitlab-gitaly-replicas: '3'           # Gitaly replicas per virtual storage (default: 3)
 
-# Storage classes (optional — omit to use cluster default)
+# Storage classes (optional; omit to use cluster default)
 # gitlab-gitaly-storage-class: 'ocs-storagecluster-cephfs'  # StorageClass for Gitaly PVC; use RWX class to avoid Multi-Attach errors on multi-node clusters
 # gitlab-redis-storage-class: 'ocs-storagecluster-cephfs'   # StorageClass for bundled Redis PVC (only when gitlab-redis-mode: bundled)
 
@@ -170,7 +181,7 @@ hubClusterSets:
 ### Redis Sentinel HA
 - 3 Redis pods (1 master + 2 replicas) with AOF persistence
 - 3 Sentinel pods for automatic failover
-- Uses `rhel9/redis-7` image sourced dynamically from the OpenShift GitOps operator's `ARGOCD_REDIS_IMAGE` env var. The GitOps operator ships this as a `relatedImage` in its CSV, so oc-mirror captures it automatically — no separate image mirroring config needed for disconnected environments
+- Uses `rhel9/redis-7` image sourced dynamically from the OpenShift GitOps operator's `ARGOCD_REDIS_IMAGE` environment variable. The GitOps operator ships this as a `relatedImage` in its CSV, so oc-mirror captures it automatically. No separate image mirroring config is needed for disconnected environments
 
 ### CloudNativePG PostgreSQL
 - HA cluster with configurable instance count (`gitlab-db-instances` label, default: 2)
@@ -183,15 +194,15 @@ hubClusterSets:
 - Injects OpenShift service CA for TLS trust
 - Single bucket with per-feature prefixes
 
-### Gitaly HA (Praefect) — `gitlab-gitaly-ha: 'true'`
+### Gitaly HA (Praefect): `gitlab-gitaly-ha: 'true'`
 
-By default GitLab runs a single Gitaly pod for git repository storage — a single point of failure. Enabling Praefect replaces it with a replicated setup:
+By default GitLab runs a single Gitaly pod for git repository storage, which is a single point of failure. Enabling Praefect replaces it with a replicated setup:
 
-- **Praefect** (`gitlab-praefect-replicas`, default 3) — gRPC proxy layer that handles write fanout and read distribution across Gitaly nodes
-- **Gitaly StatefulSet** (`gitlab-gitaly-replicas`, default 3) — replicated git storage nodes, one per virtual storage replica
-- **Praefect database** — a `praefect_production` database is created in the existing CNPG cluster by using the `gitlab` user. No new CNPG cluster or secrets are required.
+- **Praefect** (`gitlab-praefect-replicas`, default 3): gRPC proxy layer that handles write fan-out and read distribution across Gitaly nodes
+- **Gitaly StatefulSet** (`gitlab-gitaly-replicas`, default 3): replicated git storage nodes, one per virtual storage replica
+- **Praefect database**: a `praefect_production` database is created in the existing CNPG cluster by using the `gitlab` user. No new CNPG cluster or secrets are required.
 
-When enabled, Praefect intercepts all git operations from GitLab Rails/Sidekiq. Writes are replicated to all healthy Gitaly nodes. If a Gitaly node fails, Praefect automatically routes to a replica. The Praefect DB tracks replication state and manages failover.
+When enabled, Praefect intercepts all git operations from GitLab Rails and Sidekiq. Writes are replicated to all healthy Gitaly nodes. If a Gitaly node fails, Praefect automatically routes to a replica. The Praefect DB tracks replication state and manages failover.
 
 ```bash
 # Verify Praefect can reach all Gitaly nodes
@@ -207,7 +218,7 @@ oc exec -n gitlab-system gitlab-praefect-0 -- \
 
 ### CNPG Backup / WAL Archiving
 
-The `policy-cnpg-gitlab-backup` policy creates a `gitlab-db-backup-ca` Secret containing the OpenShift service-serving-signer CA. CNPG's `endpointCA` field is a `SecretKeySelector` — it can only reference a Secret, not a ConfigMap. The `openshift-service-ca` ConfigMap (injected by the service CA annotation) is used as the source and the content is copied into the Secret so CNPG can pass `--ca-certificate` to barman for S3 SSL validation.
+The `policy-cnpg-gitlab-backup` policy creates a `gitlab-db-backup-ca` Secret containing the OpenShift service-serving-signer CA. The CNPG `endpointCA` field is a `SecretKeySelector`, so it can only reference a Secret, not a ConfigMap. The `openshift-service-ca` ConfigMap (injected by the service CA annotation) is used as the source and the content is copied into the Secret so CNPG can pass `--ca-certificate` to barman for S3 SSL validation.
 
 If WAL archiving fails with `[Errno 2] No such file or directory` or SSL errors, check:
 ```bash
@@ -232,6 +243,6 @@ oc get cluster.postgresql.cnpg.io -n gitlab-system
 oc exec -n gitlab-system gitlab-redis-sentinel-0 -- redis-cli -p 26379 sentinel masters
 
 # Force policy re-evaluation
-oc annotate policy <name> -n policies-autoshift \
+oc annotate policy <name> -n policies-<release> \
   policy.open-cluster-management.io/trigger-update="$(date +%s)" --overwrite
 ```

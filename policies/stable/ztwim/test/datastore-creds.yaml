@@ -12,7 +12,10 @@
 # SpireServer keeps its datastore and a new cluster waits rather than building an authority it is
 # going to throw away.
 #
-# Compliant on every cluster that did not ask for postgres, so it gates nothing else.
+# Any other database type needs an explicit connectionString, because spire-server.yaml builds one
+# only for postgres. Without it SPIRE would start on SQLite, so that is refused here too.
+#
+# Compliant on every cluster that uses the default SQLite, so it gates nothing else.
 #
 # Placed on placement.yaml, the SAME placement as policy-ztwim-config. An ACM dependency resolves
 # against the depending cluster's own copy of a policy, so a barrier placed anywhere else leaves the
@@ -40,6 +43,9 @@ object-templates-raw: |
   {{- $extNs := `{{hub $cfgExtNs hub}}` }}
   {{- $extName := `{{hub $cfgExtName hub}}` }}
   {{- $extPassKey := `{{hub $cfgExtPassKey hub}}` }}
+  {{- if and (not (has $want (list "postgres" "sqlite3"))) (not $conn) }}
+  {{- fail (printf "Set config.ztwim.datastore.connectionString: databaseType is %s, and a connection string is built only for postgres. SPIRE is held back until it is set, rather than started on SQLite." $want) }}
+  {{- end }}
   {{- if and (eq $want "postgres") (not $conn) }}
   {{- $secretNs := $ns }}
   {{- $secretName := "spire-db-app" }}

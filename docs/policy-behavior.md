@@ -10,7 +10,7 @@ policy that renders perfectly can still enforce the wrong thing.
 
 ## Compliance types
 
-Every object in a `ConfigurationPolicy` carries a `complianceType` that decides how the desired
+Every object in a `ConfigurationPolicy` carries a `complianceType` that decides how the required
 state is compared against the live object.
 
 | Type | Behavior |
@@ -23,13 +23,13 @@ Two consequences of `musthave` cause most of the surprises.
 
 **`musthave` merges into lists, it never replaces them.** Changing the value of an entry in an
 object list leaves both the old entry and the new one in place, and the policy still reports
-Compliant. This silently defeats configuration changes that look correct in git. When the desired
+Compliant. This silently defeats configuration changes that look correct in git. When the required
 state has to override an existing list entry, use `mustonlyhave`.
 
 **`mustonlyhave` does not reach metadata, so adopting an object inherits it.**
 "Must match exactly" applies to the fields the template gives. Where a policy
 names an object that already exists, it reconciles that object's spec and
-leaves metadata it was not told about alone — including `finalizers`.
+leaves metadata it was not told about alone, including `finalizers`.
 
 Measured on a live cluster: a hand-created ArgoCD `Application` carrying
 `resources-finalizer.argocd.argoproj.io` kept that finalizer after an
@@ -41,7 +41,7 @@ stakes are highest:
 
 > "The object the policy manages is safer than the hand-made one" holds only
 > where the policy **creates** it. On adoption you inherit the existing
-> object's metadata — and the cluster that adopted is the one with history,
+> object's metadata, and the cluster that adopted is the one with history,
 > which is the one with state worth protecting.
 
 A migration that brings existing resources under policy management therefore
@@ -57,7 +57,7 @@ generated list entirely rather than relying on an empty value.
 ## Remediation
 
 `remediationAction` is either `inform`, which reports compliance and changes nothing, or `enforce`,
-which reconciles the live cluster toward the desired state.
+which reconciles the live cluster toward the required state.
 
 Policies use the `${REMEDIATION}` substitution variable rather than a literal value. It resolves to
 `inform` when `autoshift.dryRun` is set, and to `enforce` otherwise, so an entire deployment can be
@@ -75,8 +75,8 @@ Cluster Management default and replaces polling with event-driven Kubernetes API
 
 `watch` tracks the dependencies of `lookup`, `fromConfigMap`, and `fromSecret` calls, so it is safe
 for the template-heavy policies in this repository and it lowers config-policy-controller load
-across a large fleet. To poll instead, override `autoshift.evaluationInterval` with a duration such
-as `10m`.
+across a large fleet. To poll instead, set `autoshift.evaluationInterval.compliant` and
+`autoshift.evaluationInterval.noncompliant` to a duration such as `10m`.
 
 > [!IMPORTANT]
 > The value must be a literal, either `watch` or a Go duration. The PolicyGenerator validates it at
@@ -116,7 +116,7 @@ The escaping rules, trim markers, and the `autoindent` requirement are covered i
 
 A `ConfigurationPolicy` whose `object-templates-raw` resolves to an empty list is **Compliant**.
 There is no object to compare, so there is no violation. A policy that renders nothing when its
-configuration is absent therefore reports the same green as a policy that did its job, and the rule
+configuration is absent therefore reports the same Compliant status as a policy that did its job, and the rule
 it was meant to satisfy keeps failing in the scan. A policy that is placed has been asked for, so
 missing input is an error rather than a reason to do nothing.
 
@@ -234,7 +234,7 @@ Three cautions:
   `<plural>.<group>`, such as `scansettings.compliance.openshift.io`; a kind name such as
   `ScanSetting` matches nothing and is ignored. An excluded kind is neither deleted nor waited for,
   so its instances, and the objects they own, can remain after the operator is removed. Set the
-  same `excludeKinds` in both the `remove-operands` and `operands-gone` kustomizations.
+  same `excludeKinds` in both the `remove-operands` and `operands-gone` `kustomization.yaml` files.
 - **Not every operator can take this.** OpenShift GitOps owns the Argo CD Applications that deploy
   AutoShift itself, and Red Hat Advanced Cluster Management and its global hub run the policies
   and the hub that the teardown depends on. Their policies carry no teardown, and the generator
@@ -289,19 +289,20 @@ on the `ManagedClusterAddOn`. Resource requests and limits are tuned through an
 
 **`governance-policy-framework`** syncs policy status back to the hub and is tuned the same way.
 
-AutoShift exposes both through labels, so the tuning flows through values files like everything
-else. Set `autoshift.io/acm-addon-tuning: 'true'` to enable the policy, then set any of:
+AutoShift exposes both through labels, so the tuning flows through values files, as everything
+else does. Set `autoshift.io/acm-addon-tuning: 'true'` to enable the policy, then set any of:
 
 | Label | Applied through | Effect |
 |---|---|---|
-| `acm-addon-cpc-eval-concurrency` | `ManagedClusterAddOn` annotation | Concurrent policy evaluations, default 2 |
-| `acm-addon-cpc-client-qps` | `ManagedClusterAddOn` annotation | Kubernetes API client queries per second, default 30 |
-| `acm-addon-cpc-client-burst` | `ManagedClusterAddOn` annotation | Kubernetes API client burst, default 45 |
+| `acm-addon-cpc-eval-concurrency` | `ManagedClusterAddOn` annotation | Concurrent policy evaluations, 5 when unset (product default 2) |
+| `acm-addon-cpc-client-qps` | `ManagedClusterAddOn` annotation | Kubernetes API client queries per second, 75 when unset (product default 30) |
+| `acm-addon-cpc-client-burst` | `ManagedClusterAddOn` annotation | Kubernetes API client burst, 100 when unset (product default 45) |
 | `acm-addon-cpc-mem-request`, `-cpu-request`, `-mem-limit` | `AddOnDeploymentConfig` | config-policy-controller resources |
 | `acm-addon-gpf-eval-concurrency`, `-client-qps`, `-client-burst` | `ManagedClusterAddOn` annotation | The same three settings for governance-policy-framework |
 | `acm-addon-gpf-mem-request`, `-cpu-request`, `-mem-limit` | `AddOnDeploymentConfig` | governance-policy-framework resources |
 
-Every label carries the `autoshift.io/` prefix in the values file. The annotation written onto the
+Every label carries the `autoshift.io/` prefix on the `ManagedCluster`; the values file declares it
+without the prefix, as in the table. The annotation written onto the
 `ManagedClusterAddOn` is `policy-evaluation-concurrency`, and it is set by the
 `advanced-cluster-management` policy. Declared values are in
 `autoshift/values/clustersets/_example.yaml`.

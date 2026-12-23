@@ -83,12 +83,12 @@ config:
     model: 'granite-3-8b-instruct'
 ```
 
-Lightspeed requires the trailing `/v1` on the provider URL. Serve the model with tool calling
+The assistant requires the trailing `/v1` on the provider URL. Serve the model with tool calling
 enabled, so the assistant can use its cluster tools.
 
 ## MCP servers
 
-Lightspeed always has its built-in `openshift` MCP server. `mcpServers` adds more, which the
+The assistant always has its built-in `openshift` MCP server. `mcpServers` adds more, which the
 `OLSConfig` CRD supports as a Technology Preview behind the `MCPServer` feature gate; the policy
 sets the gate whenever the list is not empty.
 
@@ -130,9 +130,9 @@ oc patch olsconfigs.ols.openshift.io cluster --type=json \
 
 ## Tool-result inspection
 
-Lightspeed inspects each tool result before the model uses it, and stops the answer when a result
+The assistant inspects each tool result before the model uses it, and stops the answer when a result
 fails. `toolResultInspection: false` sets `spec.ols.guardrails.toolResultInspection.enabled: false`,
-the documented workaround for the OpenShift Lightspeed 1.1.5 known issue "Tool-result inspection
+the documented workaround for the Red Hat OpenShift Lightspeed 1.1.5 known issue "Tool-result inspection
 might fail at the tool call step for certain models". Unset, the policy writes nothing and the
 operator default applies, which is enabled.
 

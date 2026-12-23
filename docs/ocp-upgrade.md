@@ -26,8 +26,8 @@ flowchart LR
 
 | Step | Policy | Mode | What it does |
 |------|--------|------|--------------|
-| 1 | `policy-openshift-upgrade-channel` | enforce | Sets `ClusterVersion.spec.channel` and `spec.upstream` (see [Disconnected clusters](#disconnected-clusters) for how the graph is chosen), so `status.availableUpdates` recomputes for the desired channel and graph. A disconnected cluster needs the upstream set here: step 2 cannot pass until the CVO reads the local graph. Without this, a y-stream target can deadlock the next check. |
-| 2 | `policy-openshift-upgrade-allowed` | inform | Confirms the target is safe to apply. Compliant when the target is already running, appears in `status.availableUpdates` with a release image, or is already accepted (`status.desired.version` or a `Partial` history entry). NonCompliant on a plain miss (wrong or unpublished version). A `Recommended: False` entry under `status.conditionalUpdates` is handled by a sibling check; see [Conditional updates](#conditional-updates-recommended-false). On a disconnected cluster, a third check fails when the target release has no signature; see [Disconnected clusters](#disconnected-clusters). **Step 3 depends on this policy.** |
+| 1 | `policy-openshift-upgrade-channel` | enforce | Sets `ClusterVersion.spec.channel` and `spec.upstream` (see [Disconnected clusters](#disconnected-clusters) for how the graph is chosen), so `status.availableUpdates` recomputes for the configured channel and graph. A disconnected cluster needs the upstream set here: step 2 cannot pass until the CVO reads the local graph. Without this, a y-stream target can deadlock the next check. |
+| 2 | `policy-openshift-upgrade-allowed` | inform | Confirms the target is safe to apply. Compliant when the target is already running, is listed in `status.availableUpdates` with a release image, or is already accepted (`status.desired.version` or a `Partial` history entry). NonCompliant on a plain miss (wrong or unpublished version). A `Recommended: False` entry under `status.conditionalUpdates` is handled by a sibling check; see [Conditional updates](#conditional-updates-recommended-false). On a disconnected cluster, a third check fails when the target release has no signature; see [Disconnected clusters](#disconnected-clusters). **Step 3 depends on this policy.** |
 | 3 | `policy-openshift-upgrade` | enforce | Writes `spec.upstream` again and, when not already `Progressing`, `spec.desiredUpdate.version` plus `spec.desiredUpdate.image`. The image is copied from `status.availableUpdates` (or from `status.conditionalUpdates` when conditional upgrades are allowed). The CVO then upgrades the cluster. |
 | 4 | `policy-openshift-upgrade-status` | inform | Compliant only after the latest `Completed` history entry is at or above the target. **This is the wave-done gate.** Do not use step 3 for that: it goes Compliant as soon as `desiredUpdate` is written, long before the CVO finishes. |
 
@@ -53,14 +53,14 @@ the `cluster-labels` policy stamps `autoshift.io/` at runtime.
 | Label | Purpose | Example |
 |-------|---------|---------|
 | `openshift-upgrade` | Opt the cluster in to Day 2 upgrades | `'true'` |
-| `openshift-version` | Target OpenShift version. Shared with operator-catalog tooling. Upgrade runs only when this is greater than the running version. | `'4.22.18'` |
+| `openshift-version` | Target OpenShift version. Shared with operator-catalog tools. Upgrade runs only when this is greater than the running version. | `'4.22.18'` |
 | `openshift-upgrade-channel` | `ClusterVersion` channel | `'stable-4.22'` |
 | `openshift-upgrade-allow-conditional` | Allow a `Recommended: False` target from `status.conditionalUpdates` | `'false'` |
 
 Example clusterset fragment:
 
 ```yaml
-hubClusterSets:
+managedClusterSets:
   managed-upgrade:
     labels:
       openshift-upgrade: 'true'
@@ -83,7 +83,7 @@ hub.
 | `config.openshift-upgrade.graphSource` | Which OpenShift Update Service to use: `local` (on the cluster itself), `hub` (on the hub that manages the cluster) or `auto`. See [Disconnected clusters](#disconnected-clusters). | `auto`: a disconnected cluster uses the service on itself, then on its hub; any other cluster uses `https://api.openshift.com/api/upgrades_info/v1/graph` |
 
 ```yaml
-hubClusterSets:
+managedClusterSets:
   managed-upgrade:
     config:
       openshift-upgrade:
@@ -192,7 +192,7 @@ release together with a new OpenShift version).
 
 ### Simple path: bump the target on the owning clusterset
 
-1. Confirm the cluster is healthy and that the target appears (or will appear after the channel
+1. Confirm the cluster is healthy and that the target is listed (or will be listed after the channel
    change) in the update graph for that channel.
 2. In the clusterset values file that already owns the cluster, set:
 
@@ -277,17 +277,18 @@ populated clusterset before a canary has completed the same target.
 
 ## Watch progress
 
-Prefer the **status** policy, not the enforce policy:
+In these commands, replace `<release>` with the name of the AutoShift Application, for example
+`policies-autoshift`. Prefer the **status** policy, not the enforce policy:
 
 ```bash
-oc get policy -n policies-autoshift policy-openshift-upgrade-status \
+oc get policy -n policies-<release> policy-openshift-upgrade-status \
   -o jsonpath='{range .status.status[*]}{.clustername}{"\t"}{.compliant}{"\n"}{end}'
 ```
 
 See every stage for the upgrade set:
 
 ```bash
-oc get policy -n policies-autoshift \
+oc get policy -n policies-<release> \
   -o custom-columns=NAME:.metadata.name,COMPLIANT:.status.compliant \
   | grep openshift-upgrade
 ```

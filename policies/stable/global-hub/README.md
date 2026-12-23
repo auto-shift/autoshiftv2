@@ -147,5 +147,5 @@ limit to at least 512M.
 ## Resources
 
 - [Hub of hubs](../../../docs/hub-of-hubs.md)
-- [Red Hat: multicluster global hub](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html/multicluster_global_hub/index)
+- [Red Hat: multicluster global hub](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/administer-global_hub_architecture)
 - [Developer guide](../../../docs/developer-guide.md)

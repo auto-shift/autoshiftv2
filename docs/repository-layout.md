@@ -27,7 +27,7 @@ to build a policy once you know where it goes, read the [Developer guide](develo
 
 ## The parts worth knowing
 
-**`autoshift/`** is the top-level Helm chart, and the only chart a user installs directly. Its
+**`autoshift/`** is the top-level Helm chart, and the chart a user installs after the two bootstrap charts. Its
 `templates/autoshift-app-set.yaml` is the ApplicationSet that discovers and deploys every policy.
 Nothing registers a policy by hand: a directory containing `kustomization.yaml` is rendered by the
 PolicyGenerator plugin, and one containing `Chart.yaml` is rendered as Helm.
@@ -42,7 +42,8 @@ them or the build fails.
 policy installs from. See `policies/README.md`. Most are PolicyGenerator
 directories; four are still Helm charts.
 
-**`components/`** holds charts shared by many policies, currently the operator install interface.
+**`components/`** holds charts shared by many policies, currently the operator install and
+uninstall interfaces.
 It is a pass-through: the Red Hat Advanced Cluster Management specifics, such as hub templates and
 version resolution, belong in the calling policy rather than here.
 
@@ -66,7 +67,7 @@ not commit them:
 the policy or add a stub to `tools/testdata/`. Changing the test to accept broken output removes the
 only check that a policy renders and resolves.
 
-Substitution variables such as `${REMEDIATION}` and `${CLUSTER_SET_SUFFIX}` belong in a policy's
-`policy-generator-config.yaml` and `placement.yaml`, never in its `manifests/`. The sidecar
-substitutes them before `kustomize build` runs, and manifests contain hub template variables that
-substitution would overwrite.
+Substitution variables such as `${REMEDIATION}` and `${CLUSTER_SET_SUFFIX}` are replaced by the
+sidecar in every YAML file of the policy directory, `manifests/` included, before `kustomize build`
+runs. The substitution matches only those exact tokens, so hub template variables such as `$cm` in
+a manifest are left alone.

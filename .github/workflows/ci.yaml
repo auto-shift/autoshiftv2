@@ -348,7 +348,7 @@ jobs:
             echo "Not enforced. See \`.vale.ini\` for which rules gate CI."
             echo ""
             echo '```'
-            vale --output=line README.md docs/ 2>/dev/null \
+            vale --output=line --glob='!**/charts/**' README.md AGENTS.md CLAUDE.md CONTRIBUTING.md docs/ policies/ 2>/dev/null \
               | grep -oE 'RedHat\.[A-Za-z]+' | sort | uniq -c | sort -rn || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

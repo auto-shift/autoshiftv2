@@ -205,7 +205,8 @@ templates:
 
 On managed clusters, AutoShift reads BareMetalHosts from the hub in that cluster's namespace
 first, then falls back to `openshift-machine-api` on the managed cluster. On the self-managed
-hub, set `nodeparameters.--ip` explicitly.
+hub, AutoShift reads only `openshift-machine-api`, so set `nodeparameters.--ip` explicitly when those
+BareMetalHosts are absent or incomplete.
 
 Before enabling auto mode on a hub-provisioned bare-metal cluster, confirm the BareMetalHost
 exists on the hub:
@@ -229,7 +230,7 @@ automatically.
 
 The `nhc` policy creates that trigger: set `nhc: 'true'` and add a `NodeHealthCheck` entry under
 `config.nhc.templates` whose `remediationTemplate` names a template from `config.far.templates[].name`.
-See [policies/stable/nhc/README.md](../nhc/README.md). Any other Medik8s-compatible trigger, managed
+See [the Node Health Check policy](../nhc/README.md). Any other Medik8s-compatible trigger, managed
 out of band, works the same way.
 
 ```yaml
@@ -263,7 +264,7 @@ has to fence control-plane nodes. Nothing in the policy changes for that: give e
 BMC address in `nodeparameters.--ip`, keyed by its Kubernetes `Node` name exactly as `oc get nodes`
 prints it (often the FQDN). The `nhc` policy checks that every node its NodeHealthCheck selects has
 an entry in each `nodeparameters` map before it creates the NodeHealthCheck. See
-[nhc: Compact clusters](../nhc/README.md#compact-clusters-three-control-plane-nodes) for the
+[Node Health Check: Compact clusters](../nhc/README.md#compact-clusters-three-control-plane-nodes) for the
 NodeHealthCheck side, including `maxUnhealthy: 1` for etcd quorum.
 
 Dell iDRAC over Redfish:

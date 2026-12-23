@@ -40,11 +40,11 @@ clusters:
           - backendName:        # Name for the Trident backend
             secretName:         # Name of the secret containing SVM credentials
             secretNamespace:    # Namespace where the secret lives
-            svmLif:             # SVM NVMe/TCP data LIF IP address
+            svmLif:             # SVM management LIF IP address
             storageClassName:   # Name of the StorageClass to create
             defaultStorageClass: # Set to "true" to make this the default StorageClass
-            useREST:            # Must be "true" — ONTAP REST API is required
-            authMethod:         # Authentication method (e.g. vsaadmin, cert)
+            useREST:            # Must be "true": ONTAP REST API is required
+            authMethod:         # Authentication method: password (default), cert or certs
 ```
 
 Multiple storage backends can be defined by adding additional list entries under `storage`.
@@ -80,22 +80,20 @@ stringData:
 
 ### `cert` / `certs`
 
-When using certificate-based authentication, the policy pulls the private key directly from the `api-tls` secret in the `openshift-config` namespace on the managed cluster. **This means a valid `api-tls` secret must already exist in `openshift-config`** — this is typically the cluster's API TLS certificate and is present on any standard OpenShift cluster.
-
+When using certificate-based authentication, the policy pulls the private key directly from the `api-tls` secret in the `openshift-config` namespace on the managed cluster. **This means a valid `api-tls` secret must already exist in `openshift-config`**. OpenShift does not create this secret. Create it with the client certificate and key (`tls.crt` and `tls.key`) that the storage virtual machine (SVM) trusts before you enable certificate authentication.
 
 ```yaml
 - backendName: <backend-name>
-  secretName: <name-of-secret-on-hub>
+  secretName: <name-of-secret-the-policy-creates-in-trident>
   authMethod: certs
-  secretNamespace: <namespace-where-secret-lives-on-hub>
 ```
 
 ### CA Bundle
 
-Regardless of auth method, the storage config policy always pulls the trusted CA bundle from the `user-ca-bundle` ConfigMap in the `openshift-config` namespace on the managed cluster:
+With `cert` or `certs` authentication, the storage config policy also pulls the trusted CA bundle from the `user-ca-bundle` ConfigMap in the `openshift-config` namespace on the managed cluster:
 
 ```
 openshift-config/user-ca-bundle → ca-bundle.crt
 ```
 
-**This ConfigMap must exist.** On OpenShift, it is managed by the cluster and populated when a custom PKI is configured. If your ONTAP SVM uses a certificate signed by a custom or internal CA, ensure that CA is included in the cluster's trusted bundle so Trident can verify the SVM's identity.
+**With certificate authentication, this ConfigMap must exist.** On OpenShift, it is managed by the cluster and populated when a custom PKI is configured. If your ONTAP SVM uses a certificate signed by a custom or internal CA, ensure that CA is included in the cluster's trusted bundle so Trident can verify the identity of the SVM.

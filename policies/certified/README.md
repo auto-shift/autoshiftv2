@@ -10,14 +10,15 @@ These operators are developed and maintained by Red Hat technology partners. The
 ./scripts/generate-operator-policy.sh my-operator my-operator-sub \
   --channel stable \
   --namespace my-operator-system \
-  --source certified-operators
+  --source certified-operators \
+  --add-to-autoshift
 ```
 
 The generator automatically places the policy in `policies/certified/` based on `--source`.
 
 ## Excluding Certified Policies
 
-To exclude individual certified operator policies from a cluster, add to your values:
+To exclude individual certified policies from the whole deployment, add to your values. To skip one cluster, leave the label of the policy unset there:
 
 ```yaml
 excludePolicies:

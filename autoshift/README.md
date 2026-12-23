@@ -25,13 +25,19 @@ values/
     hub-minimal.yaml                 # Hub — minimal (GitOps + ACM only)
     hub-baremetal-sno.yaml           # Hub — baremetal single-node OpenShift
     hub-baremetal-compact.yaml       # Hub — baremetal compact (3-node)
+    hub-ambient.yaml                 # Hub — minimal plus Ambient Service Mesh and its dependencies
+    hub-disconnected.yaml            # Hub — disconnected, mirror and update service at the hub site
+    hub-hardened.yaml                # Layer on top of hub.yaml — compliance remediations applied
     hubofhubs.yaml                   # Hub-of-hubs
     hub1.yaml                        # Spoke hub managed by hub-of-hubs
     hub2.yaml                        # Spoke hub managed by hub-of-hubs
     managed.yaml                     # Managed spoke — full enterprise
+    managed-disconnected.yaml        # Managed spoke — disconnected, own site mirror
+    non-ha-acps-odf-custom-example.yaml # Managed spoke — ODF and local-storage config example
     sbx.yaml                         # Managed spoke — sandbox
   clusters/
     _example.yaml                    # Reference: ALL per-cluster override options
+    _example-cluster-install-*.yaml  # Reference: cluster provisioning (AWS, baremetal, vSphere)
 ```
 
 ### File Types
@@ -56,7 +62,7 @@ Helm merges multiple value files in order. Each file adds to or overrides the me
 
 **Key behaviors:**
 - **Maps deep-merge**: `hubClusterSets.hub` from one file and `hubClusterSets.hub1` from another combine into a single `hubClusterSets` map
-- **Scalars use last-file-wins**: `versionedClusterSets: true` in a later file overrides `versionedClusterSets: false` from `global.yaml`
+- **Scalars use last-file-wins**: `versionedClusterSets: true` in a later file overrides `versionedClusterSets: false` from an earlier file (`global.yaml` leaves it unset)
 - **Lists are replaced, not appended**: `excludePolicies` in a later file replaces the entire list
 
 ## Available Profiles
@@ -110,6 +116,10 @@ valueFiles:
 
 ### Sandbox Spoke Only
 
+Several AutoShift deployments can run on one hub. The `cluster-labels` and `cluster-config-maps` policies
+read the ConfigMaps of every deployment, so a deployment that holds only spokes needs no hub clusterset
+when another AutoShift deployment places those policies on the same hub.
+
 ```yaml
 valueFiles:
   - values/global.yaml
@@ -145,6 +155,9 @@ Defined in `values/global.yaml` and always loaded first:
 | `autoshift.dryRun` | `false` | Deploy policies in inform-only mode (no enforcement) |
 | `autoshiftGitRepo` | `https://github.com/auto-shift/autoshiftv2.git` | Git repository URL for policy sources |
 | `autoshiftGitBranchTag` | `main` | Git branch or tag to track |
+| `autoshiftOciRepo` / `autoshiftOciVersion` | unset | OCI registry path and pinned release; setting `autoshiftOciRepo` selects OCI mode |
+| `gitopsNamespace` | `openshift-gitops` | Argo CD namespace for the AutoShift Applications |
+| `policyGenerator` | `true` | Install the PolicyGenerator plugin sidecar; required in Git mode |
 | `versionedClusterSets` | `false` | Append version/branch suffix to clusterset names for gradual rollout |
 | `excludePolicies` | `[]` | List of policy folder names to exclude from all clusters |
 
@@ -154,7 +167,7 @@ Labels are applied in this order (highest priority first):
 
 1. **Per-cluster labels** (`clusters.<name>.labels`) — override everything for a specific cluster
 2. **ClusterSet labels** (`hubClusterSets.<name>.labels` or `managedClusterSets.<name>.labels`) — apply to all clusters in the set
-3. **Helm defaults** (`values.yaml`) — chart-level defaults
+3. **Policy defaults** — the fallback each policy template uses when no values file sets the label (the `autoshift` chart has no `values.yaml`)
 
 ## Operator Label Pattern
 
@@ -164,7 +177,7 @@ Each operator follows a consistent label pattern:
 # Enable the operator
 <operator>: 'true'
 
-# Subscription configuration (required when enabled)
+# Subscription configuration (optional: each has a default)
 <operator>-subscription-name: '<package-name>'
 <operator>-channel: '<channel>'
 <operator>-source: 'redhat-operators'
@@ -199,12 +212,12 @@ When a version is specified, the operator subscription is set to manual install 
 
 ## Validation
 
-Verify your values render correctly with `helm template`:
+Verify your values render correctly with `helm template`, run from this `autoshift/` directory:
 
 ```bash
 # Full hub + managed
-helm template autoshift -f values/global.yaml -f values/clustersets/hub.yaml -f values/clustersets/managed.yaml
+helm template autoshift . -f values/global.yaml -f values/clustersets/hub.yaml -f values/clustersets/managed.yaml
 
 # Lint check
-helm lint autoshift -f values/global.yaml -f values/clustersets/hub.yaml -f values/clustersets/managed.yaml
+helm lint . -f values/global.yaml -f values/clustersets/hub.yaml -f values/clustersets/managed.yaml
 ```

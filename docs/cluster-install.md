@@ -12,7 +12,7 @@ AutoShift provisions clusters through Red Hat Advanced Cluster Management polici
 
 **Shared policies (all platforms):**
 1. **policy-cluster-install-prereqs** - Creates the cluster namespace, `ClusterImageSet`, and `KlusterletAddonConfig`
-2. **policy-cluster-install-secrets** - Copies pull secrets (and BMC credentials for baremetal) into the cluster namespace
+2. **policy-cluster-install-secrets** - On baremetal, copies the pull secret and BMC credentials into the cluster namespace. On AWS and vSphere the platform policy copies its own secrets
 
 **Baremetal (`platform: baremetal`, default):**
 3. **policy-cluster-install-siteconfig** - Creates SiteConfig resources (ConfigMaps + `ClusterInstance`) that drive the Assisted Installer
@@ -57,7 +57,7 @@ raw ConfigMaps ----merge----> rendered-config ConfigMaps
                                 mirror-registry-config
 ```
 
-Cluster configuration is defined in values files and stored as ConfigMaps on the hub. Red Hat Advanced Cluster Management policies read these ConfigMaps at runtime through hub templates, merge clusterset defaults with per-cluster overrides, and generate all provisioning resources. This means adding a new cluster only requires adding a values file - no Helm re-rendering or ArgoCD sync needed.
+Cluster configuration is defined in values files and stored as ConfigMaps on the hub. Red Hat Advanced Cluster Management policies read these ConfigMaps at runtime through hub templates, merge clusterset defaults with per-cluster overrides, and generate all provisioning resources. This means adding a new cluster only requires adding a values file - the policies themselves do not change.
 
 ## Prerequisites
 
@@ -97,7 +97,7 @@ networking:
     cidr: '10.0.0.0/25'
   serviceNetwork:
     - 172.30.0.0/16
-  # NMState interface topology — used by both siteconfig (NMStateConfig) and nmstate (NNCP)
+  # NMState interface topology: used by both siteconfig (NMStateConfig) and nmstate (NNCP)
   interfaces:
     eno1:
       type: ethernet
@@ -167,19 +167,19 @@ hosts:
 
 **role**: Required for the SiteConfig `ClusterInstance`. Defaults to `master`. Set to `worker` for dedicated worker nodes. The number of hosts with `role: master` must match `controlPlaneAgents`.
 
-**`rootDeviceHints`**: Optional hints for the Metal3 `BareMetalHost` to select the installation disk. Supported hints: `deviceName`, `serialNumber`, `model`, `vendor`, `wwn`, `hctl`, `rotational`, `minSizeGigabytes`.
+**`rootDeviceHints`**: Optional hints for the Metal3 `BareMetalHost` to select the installation disk. Supported hints: `deviceName`, `serialNumber`, `model`, `vendor`, `wwn`, `wwnWithExtension`, `wwnVendorExtension`, `hctl`, `rotational`, `minSizeGigabytes`.
 
 
 ### disconnected
 
-Disconnected mirror registry configuration. This single block drives both install-time config, including `ImageContentSourcePolicy` (ICSP), (`mirrorRegistryRef` on `AgentClusterInstall`, CA in `InfraEnv`, `ClusterImageSet` `releaseImage`) and postinstall config (`ImageDigestMirrorSet` (IDMS)/ICSP, `CatalogSources` through the disconnected-mirror policy).
+Disconnected mirror registry configuration. This single block drives both install-time config (`mirrorRegistryRef` on `AgentClusterInstall`, CA in `InfraEnv`, `ClusterImageSet` `releaseImage`) and postinstall config (`ImageDigestMirrorSet` (IDMS) and `ImageTagMirrorSet` (ITMS), `CatalogSources` through the disconnected-mirror policy).
 
 ```yaml
 disconnected:
   mirrorRegistry:
     host: 'mirror.example.com:5000'        # registry host:port
     path: 'ocp'                             # optional, image path prefix
-    releaseImage: 'openshift/ocp-release'   # optional, defaults to openshift-release-dev/ocp-release
+    releaseImage: 'openshift/release-images' # optional, defaults to openshift-release-dev/ocp-release
                                             # path depends on how oc-mirror stored the content
     caRef:                                  # reference a hub ConfigMap for CA bundle
       name: 'cluster-ca-bundle'
@@ -188,7 +188,7 @@ disconnected:
     # ca: |                                 # OR inline CA bundle
     #   -----BEGIN CERTIFICATE-----
     #   ...
-    mirrors:                                # IDMS — digest-based (Red Hat signed content)
+    mirrors:                                # IDMS: digest-based (Red Hat signed content)
       - source: quay.io/openshift-release-dev/ocp-release
         mirror: openshift/release-images  # path in mirror registry (host/mirror)
       - source: quay.io/openshift-release-dev/ocp-v4.0-art-dev
@@ -196,7 +196,7 @@ disconnected:
       - source: registry.redhat.io          # no mirror = host/path
       - source: quay.io
       - source: registry.access.redhat.com
-    tagMirrors:                             # ITMS — tag-based (certified/unsigned ISV operators)
+    tagMirrors:                             # ITMS: tag-based (certified/unsigned ISV operators)
       - source: registry.connect.redhat.com # certified operator images (not signed, tag-referenced)
       - source: registry.gitlab.com         # GitLab operator images
       - source: docker.io                   # community operators
@@ -221,15 +221,15 @@ When `disconnected.mirrorRegistry` is configured:
 - **`ClusterInstance`** gets `extraManifestsRefs` with an IDMS ConfigMap injected as an extra manifest
 - **`InfraEnv`** gets `mirrorRegistryRef`, `additionalTrustBundle`, `imageType: full-iso`, and `ignitionConfigOverride` (permissive `policy.json` for unsigned mirrored images)
 - **disconnected-mirror policy** reads the same config for:
-  - `ImageDigestMirrorSet` and `ImageContentSourcePolicy` (ICSP) — redirects image pulls from source registries to mirror
-  - `CatalogSources` — mirrored operator catalogs
-  - OperatorHub disable — disables default catalog sources
+  - `ImageDigestMirrorSet`, and `ImageTagMirrorSet` for `tagMirrors`: redirect image pulls from source registries to mirror
+  - `CatalogSources`: mirrored operator catalogs
+  - OperatorHub disable: disables default catalog sources
   - **Registry CA trust**: creates a ConfigMap in `openshift-config` with the CA and patches `image.config.openshift.io/cluster` so the managed cluster trusts the mirror registry postinstall
 - **Red Hat Advanced Cluster Management provisioning policy** reads the hub's disconnected config for:
-  - `mirrorRegistryRef` on `AgentServiceConfig` — so the Assisted Installer trusts the mirror
-  - `osImages` — read from `config.acm.provisioning.osImages`, or from this block when that is absent
+  - `mirrorRegistryRef` on `AgentServiceConfig`, so the Assisted Installer trusts the mirror
+  - `osImages`: read from `config.acm.provisioning.osImages`, or from this block when that is absent
 
-**`osImages`** — For disconnected environments, the Assisted Installer cannot download Red Hat Enterprise Linux CoreOS (RHCOS) images from `mirror.openshift.com`. Download them, host them where the hub can reach them, and list them under
+**`osImages`**: For disconnected environments, the Assisted Installer cannot download Red Hat Enterprise Linux CoreOS (RHCOS) images from `mirror.openshift.com`. Download them, host them where the hub can reach them, and list them under
 `config.acm.provisioning.osImages` on the hub clusterset:
 
 ```yaml
@@ -284,12 +284,12 @@ clusterInstall:
   apiVip: '10.0.0.1'                # required for multi-node
   ingressVip: '10.0.0.2'            # required for multi-node
   mastersSchedulable: false          # default: false, bare metal multi-node only
-  cpuPartitioning: 'None'            # 'None' (default) or 'AllNodes' — install-time only, see docs/workload-partitioning.md
+  cpuPartitioning: 'None'            # 'None' (default) or 'AllNodes': install-time only, see docs/workload-partitioning.md
   pullSecretRef: 'default-pull-secret'
   bmcCredentialRef: 'default-bmc-cred'
   bmcEndpoint: '/redfish/v1/Systems/1'
   secretSourceNamespace: 'cluster-install-secrets'
-  # SSH Public Key — provide inline OR reference a ConfigMap (not both)
+  # SSH Public Key: provide inline OR reference a ConfigMap (not both)
   sshPublicKey: 'ssh-rsa ...'              # option 1: inline value
   # sshPublicKeyRef:                       # option 2: reference a hub ConfigMap
   #   name: 'cluster-ssh-keys'
@@ -343,7 +343,7 @@ oc create secret generic default-bmc-cred \
   --from-literal=username=<bmc-username> \
   --from-literal=password=<bmc-password>
 
-# Per-host overrides (optional — referenced by hosts.<name>.bmcCredentialRef.name)
+# Per-host overrides (optional: referenced by hosts.<name>.bmcCredentialRef.name)
 oc create secret generic custom-bmc-cred \
   -n cluster-install-secrets \
   --from-literal=username=<other-username> \
@@ -355,7 +355,7 @@ oc create secret generic custom-bmc-cred \
 The pull secret for pulling OpenShift images. For disconnected environments, this must include auth for the mirror registry.
 
 ```bash
-# From a file (recommended — download from console.redhat.com)
+# From a file (recommended: download from console.redhat.com)
 oc create secret generic default-pull-secret \
   -n cluster-install-secrets \
   --from-file=.dockerconfigjson=<path-to-pull-secret.json> \
@@ -455,7 +455,7 @@ Copy the appropriate example file and rename it after your cluster:
 - **AWS**: `cp autoshift/values/clusters/_example-cluster-install-aws.yaml autoshift/values/clusters/my-aws-cluster.yaml`
 - **vSphere**: `cp autoshift/values/clusters/_example-cluster-install-vmware.yaml autoshift/values/clusters/my-vsphere-cluster.yaml`
 
-The example files are fully commented with all available options. Edit the copy to match your environment — at minimum you need:
+The example files are fully commented with all available options. Edit the copy to match your environment. At minimum, you need:
 
 ```yaml
 # autoshift/values/clusters/my-cluster.yaml
@@ -485,7 +485,7 @@ See the [Configuration Structure](#configuration-structure) preceding sections f
 
 #### vSphere specifics
 
-vSphere uses the Hive installer-provisioned infrastructure flow, the same as AWS. All vCenter connection details live under a `vsphere:` config block, and credentials are supplied through a single source secret. The policy renders the vCenter username/password from that secret into the install-config Secret (required by `openshift-install`; Hive does not inject vSphere credentials at provision time) and also copies the secret into the cluster namespace as `credentialsSecretRef`, which Hive uses for deprovision and Day 2 operations.
+vSphere uses the Hive installer-provisioned infrastructure flow, the same as AWS. All vCenter connection details live under a `vsphere:` config block, and credentials are supplied through a single source secret. The policy renders the vCenter username and password from that secret into the install-config Secret (required by `openshift-install`; Hive does not inject vSphere credentials at provision time) and also copies the secret into the cluster namespace as `credentialsSecretRef`, which Hive uses for deprovision and Day 2 operations.
 
 Create the single source secret (matches the Red Hat Advanced Cluster Management console pattern):
 
@@ -542,13 +542,13 @@ clusters:
         workers:      { replicas: 3, cpus: 8, coresPerSocket: 2, memoryMB: 24576, osDisk: { diskSizeGB: 120 } }
 ```
 
-**Networking — DHCP (default) or static IP:**
+**Networking with DHCP (default) or static IP:**
 
 By default, nodes get their addresses through **DHCP**: omit the `vsphere.hosts` block entirely and **no bootstrap host is needed**. This is the recommended path (the minimum config shown earlier is DHCP).
 
 To assign **static IPs** instead, add a `vsphere.hosts` list; each entry has a `role` (`bootstrap`, `control-plane`, or `compute`) and a `networkDevice` (`gateway`, `ipAddrs`, `nameservers`). Rules:
 
-- **A `bootstrap` host is required.** The bootstrap VM is temporary (destroyed once install finishes, its IP released), but with no DHCP it still needs a static IP *during* installation.
+- **A `bootstrap` host is required.** The bootstrap VM is temporary (deleted once install finishes, its IP released), but with no DHCP it still needs a static IP *during* installation.
 - The list must contain **exactly** `1` bootstrap + `controlPlane.replicas` control-plane + `workers.replicas` compute entries (e.g. `1 + 3 + 3 = 7`).
 - Every `ipAddrs` value must fall within `networking.machineNetwork`.
 - Omitting the bootstrap host or mismatching the counts makes `openshift-install` fail validation.
@@ -560,7 +560,7 @@ See `_example-cluster-install-vmware.yaml` for a complete (commented) static-IP 
 | Field | Required | Notes |
 |---|---|---|
 | `credentialRef` | yes | Source secret with `username` + `password` (vCenter) |
-| `certificatesRef` | yes | `{name, key[, namespace]}` — vCenter CA bundle → `certificatesSecretRef` |
+| `certificatesRef` | yes | `{name, key[, namespace]}`: vCenter CA bundle → `certificatesSecretRef` |
 | `sshKeyRef` **or** `sshPublicKey` | yes (one) | SSH public key rendered into the install-config |
 | `apiVIPs` / `ingressVIPs` | yes | API and Ingress virtual IPs (within `machineNetwork`) |
 | `vcenter` | yes | `server`, `port` (default 443), `datacenters` |
@@ -590,7 +590,7 @@ After ArgoCD syncs, the cluster-config-maps policy will create raw and rendered-
 Check the policy chain:
 
 ```bash
-# All three should be Compliant for provisioning to proceed
+# All should be Compliant for provisioning to proceed
 oc get policies -A | grep cluster-install
 ```
 
@@ -599,7 +599,7 @@ Check the created resources:
 ```bash
 # Namespace and prereqs
 oc get ns my-cluster
-oc get clusterimageset | grep my-cluster
+oc get clusterimageset | grep 4.22.8
 
 # Secrets (BMC creds + pull secret)
 oc get secrets -n my-cluster
@@ -634,12 +634,12 @@ hubClusterSets:
     config:
       clusterInstall:
         secretSourceNamespace: 'cluster-install-secrets'
-        bmcCredentialRef: 'default-bmc-cred'
         bmcEndpoint: '/redfish/v1/Systems/1'
-        pullSecretRef: 'default-pull-secret'
 ```
 
-Per-cluster values only need to specify what differs:
+Per-cluster values specify what differs. The render-time validator reads only the cluster's own file,
+so `pullSecretRef`, `openshiftVersion` (or `clusterImageSet`) and, on baremetal, `bmcCredentialRef` and
+`sshPublicKey` or `sshPublicKeyRef` must be set for every cluster even when a clusterset sets them:
 
 ```yaml
 clusters:
@@ -649,7 +649,10 @@ clusters:
         createCluster: 'true'
         baseDomain: example.com
         openshiftVersion: '4.22.8'
-        # inherits secretSourceNamespace, bmcCredentialRef, etc. from clusterset
+        pullSecretRef: 'default-pull-secret'
+        bmcCredentialRef: 'default-bmc-cred'
+        sshPublicKey: 'ssh-rsa ...'
+        # inherits secretSourceNamespace and bmcEndpoint from the clusterset
 ```
 
 ## SSH key and CA bundle from ConfigMaps
@@ -682,23 +685,13 @@ disconnected:
     caRef:
       name: 'cluster-ca-bundle'
       key: 'ca-bundle.crt'
-      namespace: 'cluster-install-secrets' # optional, defaults to policy namespace
+      namespace: 'cluster-install-secrets' # optional: defaults to the policy namespace on baremetal,
+                                           # to secretSourceNamespace on AWS and vSphere
 ```
 
-The refs are resolved at runtime by Red Hat Advanced Cluster Management policies through hub template `lookup`. If the referenced ConfigMap does not exist, the policy will error. Ensure the ConfigMap is created before provisioning.
+Red Hat Advanced Cluster Management policies resolve the refs at runtime. Create both ConfigMaps before provisioning: a missing `caRef` ConfigMap makes the policy fail, but a missing `sshPublicKeyRef` ConfigMap does not, and the cluster installs with an empty SSH key.
 
-This is a good candidate for clusterset defaults — define the refs once and all clusters inherit them:
-
-```yaml
-hubClusterSets:
-  hub:
-    config:
-      clusterInstall:
-        sshPublicKeyRef:
-          name: 'cluster-ssh-keys'
-          key: 'ssh-public-key'
-          namespace: 'cluster-install-secrets'
-```
+`sshPublicKeyRef` must be set in each cluster's own file; see [Clusterset defaults](#clusterset-defaults).
 
 ## Hub-of-hubs
 
@@ -713,10 +706,11 @@ To enable on a spoke hub clusterset:
 
 ```yaml
 # In the hub-of-hubs values
-hub1:
-  labels:
-    cluster-install: 'true'
-    acm-enable-provisioning: 'true'
+hubClusterSets:
+  hub1:
+    labels:
+      cluster-install: 'true'
+      acm-enable-provisioning: 'true'
 ```
 
 ## Single Node OpenShift (SNO)
@@ -729,10 +723,10 @@ The setting differs by platform. Baremetal installs go through SiteConfig and us
 Set `controlPlane.replicas: 1` and `workers.replicas: 0` under the platform block:
 
 ```yaml
-      aws:                       # or vmware:
+      aws:                       # or vsphere:
         controlPlane:
           replicas: 1
-          instanceType: m5.2xlarge
+          instanceType: m5.2xlarge   # AWS only; on vSphere set cpus and memoryMB instead
         workers:
           replicas: 0
 ```
@@ -790,6 +784,8 @@ clusters:
         baseDomain: example.com
         openshiftVersion: '4.22.8'
         controlPlaneAgents: 1
+        pullSecretRef: 'default-pull-secret'
+        bmcCredentialRef: 'default-bmc-cred'
         sshPublicKey: 'ssh-rsa ...'
 ```
 
@@ -801,21 +797,22 @@ The policy dependency chain prevents partial deployments:
 
 ```
                                                  /--> siteconfig (baremetal)
-prereqs (Compliant) --> secrets (Compliant) --<
-                                                 \--> cluster-install-aws (aws)
+prereqs (Compliant) --> secrets (Compliant) --+--> cluster-install-aws (aws)
+                                                 \--> cluster-install-vmware (vmware)
 ```
 
-- If source secrets do not exist, the secrets policy stays **`NonCompliant`** and siteconfig never runs
-- If the rendered-config ConfigMap does not exist yet (new cluster, no `ManagedCluster` object), the cluster-config-maps policy handles this through its second loop that checks for `createCluster: 'true'`
+- On baremetal, if source secrets do not exist, the secrets policy stays **`NonCompliant`** and siteconfig never runs. On AWS and vSphere the platform policy checks its own secrets and is the one that reports the failure
+- If the rendered-config ConfigMap does not exist yet (new cluster, no `ManagedCluster` object), the cluster-config-maps policy still renders it from the per-cluster values ConfigMap
 - Setting `createCluster` to anything other than `'true'` (or removing it) stops provisioning for that cluster
 
 ## Validation
 
 AutoShift validates cluster-install configuration at Helm render time through `_validate-cluster-install.tpl`. This catches config errors before they reach Red Hat Advanced Cluster Management. Validated fields include:
 
-- **Required fields**: `baseDomain`, `openshiftVersion` (or `clusterImageSet`), `pullSecretRef`, `bmcCredentialRef` (baremetal), `sshPublicKey` or ref (baremetal only)
+- **Required fields**: `openshiftVersion` (or `clusterImageSet`), `pullSecretRef`, `bmcCredentialRef` (baremetal), `sshPublicKey` or ref (baremetal only)
+- **Not validated**: `baseDomain`. It is optional on baremetal and AWS, which fall back to the base domain of the hub. Always set it on vSphere, which has no fallback
 - **Multi-node**: `apiVip` and `ingressVip` required when `controlPlaneAgents > 1`
-- **Host counts**: Number of hosts must match `controlPlaneAgents` + `workerAgents`
+- **Host counts**: Number of hosts must be at least `controlPlaneAgents` + `workerAgents`
 - **Role counts**: Number of hosts with `role: master` must match `controlPlaneAgents`
 - **SNO**: Exactly 1 host when `controlPlaneAgents: 1`
 - **Disconnected**: `host` required when `mirrors` or `catalogs` are defined, `catalogs` required when `disconnected-mirror` is `'true'`, and `ca` or `caRef` optional, needed only for a mirror whose certificate is not publicly trusted
@@ -827,7 +824,9 @@ AutoShift validates cluster-install configuration at Helm render time through `_
 Test your config locally before deploying:
 
 ```bash
-helm template autoshift/ -f autoshift/values/clusters/my-cluster.yaml
+helm template autoshift/ -f autoshift/values/global.yaml \
+  -f autoshift/values/clustersets/hub.yaml \
+  -f autoshift/values/clusters/my-cluster.yaml
 ```
 
 ## Troubleshooting
@@ -842,7 +841,7 @@ oc describe configurationpolicy policy-cluster-install-secrets -n local-cluster
 
 ### Secrets policy `NonCompliant`
 
-The source secrets do not exist. Check they are in the right namespace:
+The source secrets do not exist. On AWS and vSphere, check the platform policy instead. Check they are in the right namespace:
 
 ```bash
 oc get secrets -n cluster-install-secrets
@@ -920,15 +919,15 @@ pullSecretRef:
 
 #### AWS credentials
 
-The AWS account needs sufficient IAM permissions to create virtual private clouds, EC2 instances, Elastic Load Balancers, Route53 records, S3 buckets, and IAM roles. See the [OpenShift AWS IAM requirements](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/installing_on_aws/installing-aws-account) for the full list of required permissions.
+The AWS account needs sufficient IAM permissions to create virtual private clouds, EC2 instances, Elastic Load Balancers, Route53 records, S3 buckets, and IAM roles. See the [OpenShift AWS IAM requirements](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/install-installation_aws_permissions_configure_an_aws_account_for_installation) for the full list of required permissions.
 
 You can use either:
 - **Long-lived credentials**: IAM user with access key and secret key
-- **STS (temporary credentials)**: See [Installing with STS](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/installing_on_aws/installer-provisioned-infrastructure#installing-aws-with-short-term-creds_installing-aws-customizations)
+- **STS (temporary credentials)**: See [Installing with STS](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/install-installing_aws_with_short_term_creds_install_on_aws_with_customizations_ipi)
 
 #### Generate SSH keys
 
-The installation program needs an SSH key pair — the private key goes into the `ClusterDeployment` for Hive, and the public key goes into the install-config for node access.
+The installation program needs an SSH key pair: the private key goes into the `ClusterDeployment` for Hive, and the public key goes into the install-config for node access.
 
 ```bash
 # ECDSA (required if FIPS is enabled)
@@ -1002,7 +1001,7 @@ oc create secret generic default-pull-secret \
 
 ### AWS disconnected installation
 
-For disconnected AWS installs, add the `disconnected` config block. The disconnected config structure is the same as baremetal — see the [disconnected](#disconnected) preceding section for all fields. Both example files (`_example-cluster-install-baremetal.yaml`, `_example-cluster-install-aws.yaml`) include a commented-out disconnected block ready to uncomment.
+For disconnected AWS installs, add the `disconnected` config block. The disconnected config structure is the same as baremetal; see the [disconnected](#disconnected) preceding section for all fields. Both example files (`_example-cluster-install-baremetal.yaml`, `_example-cluster-install-aws.yaml`) include a commented-out disconnected block ready to uncomment.
 
 The install-config automatically includes `imageDigestSources` and `additionalTrustBundle` when mirrors are configured.
 

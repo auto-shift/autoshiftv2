@@ -1,6 +1,6 @@
 # Hub Backup and Restore Policy
 
-Red Hat Advanced Cluster Management hub disaster recovery, from the ACM 2.17 *Business continuity*
+Red Hat Advanced Cluster Management hub disaster recovery, from the version 2.17 *Business continuity*
 guide. The cluster backup and restore operator runs on the hub, backed by OpenShift APIs for Data
 Protection and Velero, and writes the hub's managed clusters, applications, policies and
 credentials to an object store on a cron schedule. A standby hub reads the same store continuously,
@@ -19,15 +19,15 @@ mode-specific blocks in `config.acm-failover`:
 |---|---|---|---|
 | `active` | Writes the backups | `BackupSchedule` | `config.acm-failover.active` |
 | `passive` | Standby, continuously syncing | `Restore` | `config.acm-failover.passive` |
-| `promote` | Standby taking over | activation `Restore`, then `BackupSchedule` | `config.acm-failover.passive.scope`, `config.acm-failover.active` |
-| `false` | No hub disaster recovery | nothing | — |
+| `promote` | Standby taking over | activation `Restore`, then `BackupSchedule` | `config.acm-failover.passive.scope`, `config.acm-failover.promote.backupTimestamp`, `config.acm-failover.active` |
+| `false` | No hub disaster recovery | nothing | none |
 
 Every mode gets the object store and the `DataProtectionApplication`, because the standby restores
 from the same bucket the active hub writes.
 
 Mode is enforced at the **placement**, never inside a template. A template conditional that renders
 nothing leaves an empty `ConfigurationPolicy`, and an empty `ConfigurationPolicy` reports
-Compliant — which for a backup policy means a hub that appears healthy while backing up nothing.
+Compliant, which for a backup policy means a hub that reports healthy while backing up nothing.
 
 The values are exact and lowercase. Any other value, such as `Active`, matches no placement and
 would leave hub disaster recovery silently off, so the AutoShift chart refuses to render it, and
@@ -37,11 +37,12 @@ refuses `active`, `passive` or `promote` on a managed clusterset.
 
 | Policy | Runs on | Description |
 |--------|---------|-------------|
-| `policy-acm-failover-credentials-copy` | Both modes | `sourceSecretRef` only: copies the named hub Secret to this hub as `acm-failover-s3-source`. Renders nothing in the other credential modes |
-| `policy-acm-failover-stage-test` | Both modes | Inform: the staged copy arrived. Gates the storage policy, which reads it |
-| `policy-acm-failover-storage` | Both modes | The `ObjectBucketClaim` (obc backend only) and the `DataProtectionApplication` that points Velero at the bucket |
-| `policy-acm-failover-credentials-test` | Both modes | Inform: the credentials Secret Velero opens exists. Existence only, never contents |
-| `policy-acm-failover-storage-test` | Both modes | Inform: the `DataProtectionApplication` is Reconciled and the `BackupStorageLocation` is Available |
+| `policy-acm-failover-credentials-copy` | All modes | `sourceSecretRef` only: copies the named hub Secret to this hub as `acm-failover-s3-source`. Renders nothing in the other credential modes |
+| `policy-acm-failover-stage-test` | All modes | Inform: the staged copy arrived. Gates the storage policy, which reads it |
+| `policy-acm-failover-storage` | All modes | The `ObjectBucketClaim` (`obc` backend only) and the `DataProtectionApplication` that points Velero at the bucket |
+| `policy-acm-failover-credentials-test` | All modes | Inform: the credentials Secret Velero opens exists. Existence only, never contents |
+| `policy-acm-failover-exclusions-test` | All modes | Inform: the root AutoShift Application carries `velero.io/exclude-from-backup: "true"`. Reported, not enforced |
+| `policy-acm-failover-storage-test` | All modes | Inform: the `DataProtectionApplication` is Reconciled and the `BackupStorageLocation` is Available |
 | `policy-acm-failover-schedule` | `active`, `promote` | The `BackupSchedule`. On `promote`, written once the activation `Restore` has finished |
 | `policy-acm-failover-schedule-test` | `active`, `promote` | Inform: the schedule phase is `Enabled` |
 | `policy-acm-failover-restore` | `passive` | The continuously syncing `Restore`, after deleting any `BackupSchedule` and activation `Restore` left from an earlier active role |
@@ -82,7 +83,7 @@ against a storage location that does not work.
 
 Amazon Simple Storage Service, or **any S3-compatible object store** reached through
 `storage.endpoint`: NetApp StorageGRID, Pure Storage FlashBlade, Dell ECS, MinIO, Ceph RADOS
-Gateway, Wasabi. Setting `endpoint` also turns on path-style addressing, which on-premises
+Gateway, Wasabi. Setting `endpoint` also turns on path-style addressing, which on-site
 appliances need because virtual-host style addressing requires wildcard DNS.
 
 A bucket outside the fleet is the only correct choice for real hub recovery: backup storage has to
@@ -108,7 +109,7 @@ such as MinIO or Ceph RADOS Gateway; leave it blank for AWS S3. The endpoint mus
 `storage.allowInsecureEndpoint` is `true`. A private endpoint's trust bundle comes from a ConfigMap
 named by `caRef`, read on each hub the policy configures, so create it on both hubs of the pair.
 
-If `bucket` is empty the policy fails with an explicit message rather than creating a
+If `bucket` is empty, and the `sourceSecretRef` Secret has no `bucketnames` key, the policy fails with an explicit message rather than creating a
 `DataProtectionApplication` with no bucket.
 
 ### `azure` and `gcp`
@@ -147,7 +148,7 @@ storage:
 
 ### `obc`
 
-An `ObjectBucketClaim` against the local ODF NooBaa, wired up automatically: the policy derives the
+An `ObjectBucketClaim` against the local NooBaa from Red Hat OpenShift Data Foundation, wired up automatically: the policy derives the
 Velero credentials Secret from the claim's generated Secret and trusts the in-cluster endpoint
 through the service CA.
 
@@ -174,7 +175,7 @@ they exist so the mirror contains OADP. Without them a disconnected hub cannot i
 
 **OADP allows one DataProtectionApplication per installation namespace.** A second one reports
 `only one DPA CR can exist per OADP installation namespace` and does nothing. This policy therefore owns
-the `DataProtectionApplication` in `open-cluster-management-backup`, and nothing else may create one
+the `DataProtectionApplication` in `open-cluster-management-backup`, and nothing else can create one
 there. The `vm-backup` policy uses `openshift-adp` on managed clusters for that reason.
 
 A hub can carry both installations. `oadp` and `vm-backup` install OpenShift APIs for Data
@@ -190,7 +191,7 @@ policy set is built to avoid.
 | Missing or wrong | What happens |
 |---|---|
 | `storage.type` not one of the four | Template fails, naming the value it got |
-| `storage.bucket` empty on any backend but `obc` | Template fails rather than configure Velero with no bucket |
+| `storage.bucket` empty on any backend but `obc`, with no `bucketnames` key in the `sourceSecretRef` Secret | Template fails rather than configure Velero with no bucket |
 | The S3 URL is not https | Template fails, wherever the URL came from, unless `storage.allowInsecureEndpoint` is `true` |
 | `storage.config.publicUrl` is not https | Template fails unless `storage.allowInsecureEndpoint` is `true`: signed download URLs carry backup contents |
 | `sourceSecretRef` with a provider other than `aws` | Template fails: the file it builds is an AWS credentials file. Use `configSecretRef` with a file in the provider's own format |

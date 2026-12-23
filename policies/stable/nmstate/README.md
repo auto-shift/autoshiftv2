@@ -25,7 +25,7 @@ These labels control the NMState operator installation:
 
 | Label | Description | Default |
 |-------|-------------|---------|
-| `nmstate` | Enable/disable the operator | `'false'` |
+| `nmstate` | Enable or disable the operator | `'false'` |
 | `nmstate-subscription-name` | Subscription name | `kubernetes-nmstate-operator` |
 | `nmstate-channel` | Operator channel | `stable` |
 | `nmstate-version` | Pin to specific CSV version | (latest) |
@@ -58,7 +58,7 @@ config:
         mode: 802.3ad                # bond mode (required for bonds)
         mtu: 9000                    # optional
         miimon: 100                  # MII monitoring interval (optional)
-        mac: 'aa:bb:cc:dd:ee:ff'     # optional — sets MAC and adds identifier: mac-address
+        mac: 'aa:bb:cc:dd:ee:ff'     # optional: sets MAC and adds identifier: mac-address
         ports:                       # bond member interfaces (required for bonds)
           - eno1
           - eno2
@@ -85,11 +85,11 @@ config:
 
 ### MAC-Based Interface Identification
 
-When `mac` is set on an interface, the generated NNCP includes `identifier: mac-address`. This tells nmstate to match the interface by MAC address instead of name — useful for heterogeneous hardware where NIC names vary across hosts but MACs are known.
+When `mac` is set on an interface, the generated NNCP includes `identifier: mac-address`. This tells nmstate to match the interface by MAC address instead of name, which is useful for heterogeneous hardware where NIC names vary across hosts but MACs are known.
 
 ```yaml
     interfaces:
-      # Define ethernet ports by MAC — nmstate matches by MAC, not name
+      # Define ethernet ports by MAC: nmstate matches by MAC, not name
       port1:
         type: ethernet
         name: port1                  # logical name (used in bond ports list)
@@ -107,7 +107,7 @@ When `mac` is set on an interface, the generated NNCP includes `identifier: mac-
         ipv4: dhcp
 ```
 
-The `name` field on MAC-identified interfaces is a logical name — nmstate uses it for internal reference (e.g., bond port lists, VLAN base interface) but matches the physical NIC by MAC.
+The `name` field on MAC-identified interfaces is a logical name: nmstate uses it for internal reference (e.g., bond port lists, VLAN base interface) but matches the physical NIC by MAC.
 
 ### Linux Bridges
 
@@ -144,7 +144,7 @@ to through a `cnv-bridge` NetworkAttachmentDefinition. The bridge itself usually
 - `ports` entries are either an interface name or an nmstate port map (`name`, `vlan`,
   `stp-priority`, ...). Per-host `ports` overrides work as they do for bonds.
 - Linux bridges are left out of the install-time network that the `cluster-install` policy renders.
-  They are created on day 2 by this policy.
+  They are created on Day 2 by this policy.
 
 ### ethtool settings
 
@@ -200,7 +200,7 @@ macvlan, the host cannot reach the Ceph pods through the parent interface, so ea
         internalInterface: true      # default: true
 ```
 
-Each OVS bridge gets its internal `ovs-interface` (same name as the bridge, no IPv4/IPv6) and that
+Each OVS bridge gets its internal `ovs-interface` (same name as the bridge, no IPv4 or IPv6) and that
 interface as a bridge port, as OpenShift documents for a dedicated OVS bridge carrying a localnet:
 the internal interface is required for correct OVS operation even without an IP. Set
 `internalInterface: false` to leave it out.
@@ -284,8 +284,8 @@ Each host can override interface properties from the topology. Per-host override
 
 Per-host NNCPs use `kubernetes.io/hostname` as the nodeSelector. The hostname is resolved in this order:
 
-1. **`hosts.*.hostname`** — if set, uses that value as-is (for non-standard node names)
-2. **Auto-constructed** — `{mapKey}.{clusterDomain}` where `clusterDomain` is looked up from `dns.config.openshift.io/cluster` on the managed cluster
+1. **`hosts.*.hostname`**: if set, uses that value as-is (for non-standard node names). Not accepted on a cluster with `clusterInstall.createCluster: 'true'`
+2. **Auto-constructed**: `{mapKey}.{clusterDomain}` where `clusterDomain` is looked up from `dns.config.openshift.io/cluster` on the managed cluster
 
 For cluster-install clusters, the FQDN is constructed in siteconfig as `{mapKey}.{clusterName}.{baseDomain}`.
 
@@ -295,13 +295,13 @@ Each interface gets its own NNCP for fault isolation:
 
 | Config Path | NNCP Name | Notes |
 |---|---|---|
-| `networking.interfaces.{id}` (bond) | `nmstate-bond-{id}` | One per bond |
-| `networking.interfaces.{id}` (vlan) | `nmstate-vlan-{id}` | One per VLAN |
-| `networking.interfaces.{id}` (ethernet) | `nmstate-ethernet-{id}` | One per ethernet |
-| `networking.interfaces.{id}` (linux-bridge) | `nmstate-linux-bridge-{id}` | One per Linux bridge |
-| `networking.interfaces.{id}` (mac-vlan) | `nmstate-mac-vlan-{id}` | One per MAC VLAN |
+| `networking.interfaces.{id}` (`bond`) | `nmstate-bond-{id}` | One per bond |
+| `networking.interfaces.{id}` (`vlan`) | `nmstate-vlan-{id}` | One per VLAN |
+| `networking.interfaces.{id}` (`ethernet`) | `nmstate-ethernet-{id}` | One per ethernet |
+| `networking.interfaces.{id}` (`linux-bridge`) | `nmstate-linux-bridge-{id}` | One per Linux bridge |
+| `networking.interfaces.{id}` (`mac-vlan`) | `nmstate-mac-vlan-{id}` | One per MAC VLAN |
 | `networking.ovsBridges.{id}` | `nmstate-ovs-bridge-{id}` | One per OVS bridge |
-| routes + dns + ovnMappings | `nmstate-network-config` | Combined into one |
+| `routes` + `dns` + `ovnMappings` | `nmstate-network-config` | Combined into one |
 | `hosts.{name}.networking` | `nmstate-host-{name}` | Per-host with hostname nodeSelector |
 
 **Per-host override rule**: If ANY host defines per-host overrides for an interface, that interface gets per-host NNCPs instead of a cluster-wide NNCP.
@@ -312,7 +312,7 @@ Each interface gets its own NNCP for fault isolation:
 |------|--------|
 | `disabled` | `enabled: false` |
 | `dhcp` | `enabled: true, dhcp: true` |
-| `static` | `enabled: true, dhcp: false` — per-host addresses required |
+| `static` | `enabled: true, dhcp: false`; per-host addresses required |
 
 ## IPv6 Modes
 
@@ -321,7 +321,7 @@ Each interface gets its own NNCP for fault isolation:
 | `disabled` | `enabled: false` |
 | `dhcp` | `enabled: true, dhcp: true` |
 | `autoconf` | `enabled: true, autoconf: true` (SLAAC) |
-| `static` | `enabled: true, dhcp: false, autoconf: false` — per-host addresses required |
+| `static` | `enabled: true, dhcp: false, autoconf: false`; per-host addresses required |
 
 ## Examples
 
@@ -396,10 +396,10 @@ clusters:
 ```
 
 Generates:
-- `nmstate-bond-mgmt` — cluster-wide bond (DHCP disabled, no per-host overrides)
-- `nmstate-host-master-0` — VLAN with static IP 10.0.0.10
-- `nmstate-host-master-1` — VLAN with static IP 10.0.0.11
-- `nmstate-network-config` — default route + DNS
+- `nmstate-bond-mgmt`: cluster-wide bond (DHCP disabled, no per-host overrides)
+- `nmstate-host-master-0`: VLAN with static IP 10.0.0.10
+- `nmstate-host-master-1`: VLAN with static IP 10.0.0.11
+- `nmstate-network-config`: default route + DNS
 
 ### Dual-Stack (IPv4 + IPv6)
 
@@ -483,9 +483,9 @@ config:
 ```
 
 Generates:
-- `nmstate-bond-udn` — bond1 with worker nodeSelector
-- `nmstate-ovs-bridge-br1` — OVS bridge with bond1 port
-- `nmstate-network-config` — OVN bridge mapping
+- `nmstate-bond-udn`: bond1 with worker nodeSelector
+- `nmstate-ovs-bridge-br1`: OVS bridge with bond1 port
+- `nmstate-network-config`: OVN bridge mapping
 
 ### Per-Host Bond Port Overrides
 
@@ -517,11 +517,12 @@ config:
 
 ## Validation
 
-The `_validate-cluster-install.tpl` validates at Helm render time:
+The `_validate-cluster-install.tpl` validates at Helm render time, only for a baremetal cluster under `clusters:` with `clusterInstall.createCluster: true`. Other clusters and clustersets are not checked, and the policy falls back to `type: ethernet` and bond `mode: 802.3ad` when those keys are missing:
 
 - Interface `type` and `name` required
 - Bond requires `mode` and `ports`
 - VLAN requires `id` and `base`
+- MAC VLAN requires `base`
 - `ipv4` must be `disabled`, `dhcp`, or `static`
 - `ipv6` must be `disabled`, `dhcp`, `autoconf`, or `static`
 - Static interfaces require at least one host with addresses
@@ -531,7 +532,7 @@ The `_validate-cluster-install.tpl` validates at Helm render time:
 
 ## Testing
 
-This is a PolicyGenerator directory, not a Helm chart — there is no `values.yaml` to pass. Config
+This is a PolicyGenerator directory, not a Helm chart; there is no `values.yaml` to pass. Config
 reaches the policy at enforcement time through the cluster's `rendered-config` ConfigMap, built from
 `autoshift/values/`, so the suite seeds that from the `_example*.yaml` files rather than taking a
 values file on the command line.
@@ -541,5 +542,5 @@ values file on the command line.
 cd tools && go test -tags integration ./internal/resolver/...
 ```
 
-Per-cluster nmstate config is exercised through `autoshift/values/clusters/_example-cluster-install-*.yaml`
-— one managed-cluster profile is generated per file, so adding one adds a profile automatically.
+Per-cluster nmstate config is exercised through `autoshift/values/clusters/_example-cluster-install-*.yaml`.
+One managed-cluster profile is generated per file, so adding one adds a profile automatically.

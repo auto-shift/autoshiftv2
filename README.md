@@ -15,7 +15,7 @@ framework for managing OpenShift at scale with
 It provides a modular, extensible model for the infrastructure components deployed on OpenShift,
 particularly those in
 [OpenShift Platform Plus](https://www.redhat.com/en/resources/openshift-platform-plus-datasheet).
-It emphasizes ease of adoption, configurable features (taggable on/off), and production-ready
+It emphasizes ease of adoption, configurable features (taggable on or off), and production-ready
 capabilities for installation, upgrades, and maintenance.
 
 What AutoShift does is use OpenShift GitOps to declaratively manage Red Hat Advanced Cluster Management,
@@ -44,10 +44,10 @@ inside the range Red Hat OpenShift GitOps 1.22 supports.
 
 Red Hat publishes both, and they are the source for the rows above:
 
-- [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/1.22/html/release_notes/gitops-release-notes)
+- [Red Hat OpenShift GitOps compatibility and support matrix](https://docs.redhat.com/en/documentation/red_hat_openshift_gitops/latest/whats_new-compatibility_and_support_matrix)
 - [Red Hat Advanced Cluster Management 5.0 support matrix](https://access.redhat.com/articles/7149098)
 
-AutoShift pins its own tooling to match what those products run, because the Red Hat OpenShift
+AutoShift pins its own tools to match what those products run, because the Red Hat OpenShift
 GitOps repository server renders the charts that reach a cluster and Red Hat Advanced Cluster
 Management resolves the policy templates. Rendering or resolving locally with a different version
 is how local output starts to diverge from the cluster.
@@ -99,9 +99,9 @@ management, and observability. OpenShift GitOps provides declarative GitOps for 
 continuous delivery. The **hub** is the cluster running both; everything else is a
 **managed cluster**.
 
-The hub is self-managed, so it receives the same Day 2 policies as any spoke. Roughly fifty
-capabilities ship as policies, from storage and security through to developer services, and each
-one is a label in a values file.
+The hub is self-managed, so it receives the same Day 2 policies as any spoke. Capabilities
+ship as policies, from storage and security through to developer services, and each one is a label in
+a values file.
 
 [![What AutoShift manages on the hub and on a managed cluster](docs/diagrams/autoshift-logical.drawio.svg)](docs/diagrams/autoshift-logical.drawio.svg)
 
@@ -112,8 +112,8 @@ only the clusters its own Red Hat Advanced Cluster Management instance can see. 
 
 [![Hub-of-hubs topology](docs/diagrams/autoshift-hub-of-hubs.drawio.svg)](docs/diagrams/autoshift-hub-of-hubs.drawio.svg)
 
-Two more diagrams cover the label flow and gradual rollout. See
-[Architecture diagrams](docs/architecture.md).
+Five more diagrams cover the label flow, GitOps for application teams, gradual rollout, and
+disconnected delivery. See [Architecture diagrams](docs/architecture.md).
 
 ## Key concepts
 
@@ -132,8 +132,8 @@ told and where each setting came from: `oc get managedcluster <name> --show-labe
 rendered-config ConfigMap in the policy namespace.
 
 **Clusters come from the same source as their config.** A cluster definition in a values file is
-picked up by the cluster-install policies and provisioned: baremetal through Advanced Cluster
-Management's Assisted Installer and the SiteConfig operator, AWS and vSphere through Hive. Because the
+picked up by the cluster-install policies and provisioned: baremetal through the Assisted Installer of Red Hat Advanced Cluster
+Management for Kubernetes and the SiteConfig operator, AWS and vSphere through Hive. Because the
 definition sits beside the labels, a cluster is configured as it comes up rather than afterwards.
 See [Provisioning Clusters](docs/cluster-install.md).
 
@@ -186,4 +186,4 @@ Issues and discussions are on [GitHub](https://github.com/auto-shift/autoshiftv2
 * [DO480: Multicluster Management with Red Hat OpenShift Platform Plus](https://www.redhat.com/en/services/training/do480-multicluster-management-red-hat-openshift-platform-plus)
 * [Infrastructure as Code, by Martin Fowler](https://martinfowler.com/bliki/InfrastructureAsCode.html)
 * [Installing Helm](https://helm.sh/docs/intro/install/)
-* [Installing the OpenShift CLI](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/html/cli_tools/openshift-cli-oc#installing-openshift-cli)
+* [Installing the OpenShift CLI](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/get_started-cli_installing_cli)

@@ -35,14 +35,15 @@ For the agent modes, and for the mode catalog as a whole, see
 |---|---|---|
 | `manifests/` | `policy-gitops-dev` | The team's Argo CD instance, RBAC, console link and cluster registration |
 
-The agent policies are in [gitops-agent](../gitops-agent/README.md), because they serve infra as
-well as teams.
+The agent policies are in [gitops-agent](../gitops-agent/README.md), because they serve infra and
+teams.
 
 ## Things that will bite you
 
 **The preamble is MIRRORED** between this chart and `gitops-agent`. It derives the team-to-mode map
-that both depend on, including the synthetic `infra` entry. Change it in one place and you must
-change it in the other, or the two charts disagree about which teams exist.
+that both depend on, including the synthetic `infra` entry. It is kept in three places:
+`gitops-dev.yaml` here, and `agent-hub/` and `agent-spoke/` there. Change it in one and you must change it
+in all three, or they disagree about which teams exist.
 
 ## Testing
 

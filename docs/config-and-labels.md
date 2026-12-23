@@ -56,7 +56,7 @@ and produces the resolved result, and other policies consume that result.
 1. Config is declared under `config:` at three levels: `.Values.config` for the whole deployment,
    `hubClusterSets.<name>.config` or `managedClusterSets.<name>.config` for a clusterset, and
    `clusters.<name>.config` for one cluster.
-2. The `cluster-config-maps` Application renders one ConfigMap per level: `{release}default-configs`,
+2. The `cluster-config-maps` Application renders one ConfigMap per level: `{release}-default-configs`,
    `cluster-set-config.{name}`, and `managed-cluster-config.{name}`.
 3. The `policy-cluster-configs` policy reads all three by label selector, deep merges them, and
    writes one `{cluster}.rendered-config` ConfigMap per cluster, carrying the label
@@ -93,7 +93,9 @@ predicates:
 ### Reading config
 
 Config requires looking up the cluster's rendered-config ConfigMap and parsing the YAML it holds.
-The following chain is the established form, and it is nil safe at every step:
+For an optional setting, the following chain is nil safe at every step. For required input, use
+`fromConfigMap` and `fail` instead; see
+[Failing on missing input](policy-behavior.md#failing-on-missing-input).
 
 ```yaml
 {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
@@ -108,7 +110,7 @@ panics, which fails the whole policy rather than the one field.
 
 ## Best practices
 
-**Give every read a default.** A policy is rendered against clusters that do not set the value. A
+**Give every optional read a default.** A policy is rendered against clusters that do not set the value. A
 missing default produces `<no value>` in the output, which the validation suite treats as a failure.
 
 **Do not use `default` for a numeric zero or a false boolean.** The Sprig `default` function treats
@@ -123,8 +125,9 @@ Shared facts that several policies need, such as `networking`, `hosts`, `disconn
 Secret that an administrator creates on the cluster instead.
 
 **Declare everything in the example values.** Every label and every config key a policy reads must
-appear in `autoshift/values/clustersets/_example.yaml`. That file is the catalog, and the validation
-suite fails on a key that a policy consumes but nothing declares. The curated profiles such as
+appear in `autoshift/values/clustersets/_example.yaml` or a `clusters/_example*.yaml`. Those files are the
+catalog. The validation suite fails on a label that a policy consumes but nothing declares. It does not
+detect an undeclared config key. The curated profiles such as
 `hub.yaml` are deliberate subsets and do not satisfy the contract.
 
 ## Naming
@@ -137,7 +140,7 @@ A component named `<component>` in `policies/` takes these names:
 | Operator labels | `autoshift.io/<component>-channel`, `-subscription-name`, `-source`, `-source-namespace`, `-version` |
 | Config key | `<component>` as written, or in lowerCamelCase, so `workload-partitioning` or `workloadPartitioning`. Use one, not both |
 
-A component may instead read a shared config key when the setting genuinely belongs to the fleet
+A component can instead read a shared config key when the setting genuinely belongs to the fleet
 rather than to that component. Those keys are listed in `.github/config-key-conventions.yaml`, and
 anything else that deviates has to be recorded there as well, which keeps each exception visible in
 review.

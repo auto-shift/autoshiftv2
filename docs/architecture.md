@@ -21,12 +21,12 @@ Two product architectures do the actual work.
 runs the central controllers. Every other cluster runs a klusterlet agent registered to exactly
 one hub, which is the constraint that shapes the hub-of-hubs topology described later on this
 page. See
-[Multicluster architecture](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html/about/welcome-to-red-hat-advanced-cluster-management-for-kubernetes#multicluster-architecture).
+[Multicluster architecture](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/plan-architecture).
 
 Its governance policy framework is what distributes AutoShift's policies. A policy propagator on
 the hub creates a replicated policy in each managed cluster namespace, and a configuration policy
 controller on the managed cluster enforces it and reports compliance back. Reading
-[Governance policy framework architecture](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/html/governance/governance#governance-architecture)
+[Governance policy framework architecture](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes/latest/configure-grc_arch_components)
 is worthwhile before treating any AutoShift policy behavior as unexpected, because most of what
 looks like AutoShift is this framework.
 
@@ -37,8 +37,8 @@ charts into one Application each.
 ## What runs where
 
 The source of truth sits in Git or an Open Container Initiative (OCI) registry. The hub cluster
-runs the AutoShift framework: the GitOps delivery chain, the Advanced Cluster Management fleet
-services, and AutoShift's own policies. Managed clusters run a policy agent and whatever Day 2
+runs the AutoShift framework: the GitOps delivery chain, the Red Hat Advanced Cluster Management for
+Kubernetes fleet services, and AutoShift's own policies. Managed clusters run a policy agent and whatever Day 2
 stack their labels select.
 
 The column that surprises most readers is the hub's own Day 2 stack. The hub is self-managed, so
@@ -48,12 +48,12 @@ it receives the same Day 2 policies as any spoke. It is not a bare control plane
 
 ## How configuration reaches a cluster
 
-Deployment happens in three phases. Advanced Cluster Management and OpenShift GitOps are
-installed with Helm, an Argo CD Application is created for the `autoshift` chart, and the
-ApplicationSet then discovers every directory under `policies/` and deploys each as its own
-Application. Ordering matters in the first phase: Advanced Cluster Management must be installed
-first, because the GitOps repository server resolves its policy generator sidecar image from an
-Advanced Cluster Management deployment.
+Deployment happens in three phases. Red Hat Advanced Cluster Management for Kubernetes and
+OpenShift GitOps are installed with Helm, an Argo CD Application is created for the `autoshift`
+chart, and the ApplicationSet then discovers every directory under `policies/` and deploys each as
+its own Application. Ordering matters in the first phase: Red Hat Advanced Cluster Management for
+Kubernetes must be installed first, because the GitOps repository server resolves its policy
+generator sidecar image from one of that product's deployments.
 
 After the fan-out, the framework manages itself. The `openshift-gitops` and
 `advanced-cluster-management` policies take over the two operators that were installed by hand,
@@ -117,8 +117,8 @@ from one deployment to the other. Covered in full in [Gradual rollout](gradual-r
 
 ### Hub-of-hubs
 
-Hubs stack. A global hub manages other hubs, each running its own AutoShift instance. The single
-Advanced Cluster Management constraint noted earlier shapes the whole topology: because a cluster
+Hubs stack. A global hub manages other hubs, each running its own AutoShift instance. The
+one-hub-per-cluster constraint noted earlier shapes the whole topology: because a cluster
 is managed by exactly one hub, a spoke hub cannot manage itself, so everything that must run on
 it is placed from the layer that follows. Covered in full in
 [Hub-of-hubs topology](hub-of-hubs.md).

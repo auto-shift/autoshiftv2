@@ -163,7 +163,7 @@ resolve_all_dependencies() {
     if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
         log_error "Windows/Git Bash detected — cannot resolve dependencies (requires oc image extract with symlinks)"
         log_error "Use --dependencies-file scripts/operator-dependencies.json instead"
-        log_error "Generate the file on Mac/Linux/WSL2: ./scripts/get-operator-dependencies.sh --json > scripts/operator-dependencies.json"
+        log_error "Generate the file on Mac/Linux/WSL2: ./scripts/get-operator-dependencies.sh --operators $operators_list --json > scripts/operator-dependencies.json"
         return 1
     fi
 

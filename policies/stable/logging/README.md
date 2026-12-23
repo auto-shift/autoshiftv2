@@ -20,4 +20,4 @@ so a cluster forwarding to an external collector does not have to run Loki.
 
 Together with the operator install, this satisfies the Security Technical Implementation Guide rules
 `cluster-logging-operator-exist`, `audit-log-forwarding-enabled` and `audit-log-forwarding-uses-tls`.
-See [docs/compliance.md](../../../docs/compliance.md).
+See [`docs/compliance.md`](../../../docs/compliance.md).

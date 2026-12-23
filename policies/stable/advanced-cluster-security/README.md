@@ -9,7 +9,7 @@ The ACS policy suite handles:
 1. **Operator installation** - Deploys the RHACS operator via OLM
 2. **Central server** - Creates the Central CR on the hub with Scanner V4, monitoring, and optional VM scanning
 3. **Secured clusters** - Deploys SecuredCluster on hub and managed clusters with admission control, monitoring, and network policy options
-4. **Init bundle** - Generates and distributes the sensor TLS bundle to managed clusters
+4. **Cluster registration** - Mints and distributes a cluster registration secret for each cluster (init bundles are legacy)
 5. **Declarative configuration** - Configures OpenShift SSO auth provider and RBAC via declarative ConfigMaps
 6. **Security policies** - Deploys baseline SecurityPolicy CRDs for runtime and deploy-time checks
 7. **Console link** - Adds an RHACS console link to the OpenShift dashboard
@@ -26,7 +26,7 @@ acs: 'true'
 
 | Label | Description | Default |
 |-------|-------------|---------|
-| `acs` | Enable/disable ACS | |
+| `acs` | Enable or disable ACS | |
 | `acs-subscription-name` | Subscription name | `rhacs-operator` |
 | `acs-channel` | Operator channel | `stable` |
 | `acs-version` | Pin to specific CSV version | (latest) |
@@ -97,8 +97,8 @@ Red Hat Advanced Cluster Security console:
 | No Root User Containers | DEPLOY | Detects containers running as UID 0 |
 | No Shell Spawning at Runtime | RUNTIME | Detects shell execution (`/bin/sh`, `/bin/bash`, `/bin/dash`) in running containers |
 
-All policies are **inform-only** by default, with no enforcement actions. Add enforcement or further
-`SecurityPolicy` resources through per-cluster overrides.
+All policies are **inform-only** by default, with no enforcement actions. No config key
+changes this: edit `manifests/security-policies.yaml`, or add a policy of your own.
 
 ## Example Configuration
 
@@ -133,12 +133,12 @@ labels:
 ```
 
 > [!WARNING]
-> `config.acs.defaultPolicies: true` depends on the Config-as-Code component. The
+> `acs-default-policies: 'true'` depends on the Config-as-Code component. The
 > `configAsCode` Central setting deploys a `config-controller` pod whose only role grants access to
 > `securitypolicies` in the `config.stackrox.io` API group, which is what reconciles `SecurityPolicy`
 > custom resources into Central. Setting `configAsCode: Disabled` leaves those resources applied to
-> the cluster and reporting compliant while Central never receives them. Leave `configAsCode` unset
-> unless you also set `defaultPolicies: false`.
+> the cluster and reporting compliant while Central never receives them. Leave `config.acs.configAsCode`
+> unset unless you also leave `acs-default-policies` off.
 
 ## Cluster registration
 
@@ -155,9 +155,14 @@ placed on a cluster rather than how one behaves. Clusters with no such label get
 
 | Label value | Behaviour | Policies placed |
 |-------------|-----------|-----------------|
-| unset or `crs` | The hub mints a CRS with a Job and syncs it to every secured cluster | mint Job, readiness test, CRS sync |
-| `manual` | No Job runs. You supply `cluster-registration-secret` yourself | readiness test, CRS sync |
+| unset or `crs` | The hub mints one CRS per secured cluster with a Job, stores each as `crs-<cluster>`, and syncs each cluster its own | mint Job, readiness test, CRS sync |
+| `manual` | No Job runs on a hub with this value. You supply each `crs-<cluster>` Secret on the hub yourself | readiness test, CRS sync |
 | `initBundle` | Legacy. Mints an init bundle and syncs the three certificate secrets | init bundle Job, bundle sync |
+
+The Job of a hub in `crs` mode covers every cluster the hub manages with `acs: 'true'`, including one
+labeled `manual`. It replaces the Secret of that cluster unless the Secret carries a
+`crs.platform.stackrox.io/expires-at` annotation with a date in the future. To supply the Secrets
+yourself, label the hub `manual` as well.
 
 ```yaml
 labels:
@@ -166,8 +171,8 @@ labels:
 config:
   acs:
     registration:
-      validFor: 8760h        # CRS lifetime; roxctl's own default is only 24h
-      maxClusters: 0         # 0 = no limit
+      validFor: 168h         # CRS lifetime; only has to cover mint to registration
+      maxClusters: 1         # registrations one CRS may perform
       roxctlImage: ''        # blank = the image Central itself is running
 ```
 
@@ -177,8 +182,8 @@ resolved that to a digest through `registryOverride` and the cluster mirrors, an
 ships `roxctl` alongside Central. That is what makes the Job work in a disconnected deployment,
 because Red Hat's offline image list has no standalone `roxctl` image for `oc-mirror` to copy. If
 Central is not visible to the policy, the Job falls back to
-`registry.redhat.io/advanced-cluster-security/rhacs-roxctl-rhel9`, tagged from the `acs-version`
-label or the installed Operator's current cluster service version. That fallback is a floating tag
+`registry.redhat.io/advanced-cluster-security/rhacs-roxctl-rhel9`, tagged from
+the installed Operator's current cluster service version. That fallback is a floating tag
 and needs an ImageTagMirrorSet to resolve in a mirrored registry, so set `roxctlImage` explicitly if
 you rely on it.
 
@@ -189,8 +194,9 @@ The other containers in the Job only run `oc`. They resolve their image from the
 ### Creating a CRS by hand
 
 Use `manual` mode when policy should not hold Central credentials, or when the CRS is issued by a
-Central this deployment does not manage. Either method produces the same
-`cluster-registration-secret`, which you apply to the `stackrox` namespace on the hub.
+Central this deployment does not manage. Either method produces a `cluster-registration-secret`
+manifest. Store it in the `stackrox` namespace on the hub as `crs-<cluster>`, one per secured
+cluster, and `policy-acs-sync-crs` copies each to its cluster as `cluster-registration-secret`.
 
 From the ACS Console: **Platform Configuration > Clusters**, then **Create cluster registration
 secret**, name it, and download the YAML.
@@ -201,32 +207,33 @@ With the CLI, from a machine that can reach Central:
 export ROX_API_TOKEN=<api token with the Admin role>
 roxctl -e "<central-host>:443" central crs generate autoshift \
   --valid-for 8760h --output crs.yaml
-oc apply -n stackrox -f crs.yaml
+sed 's|^  name: cluster-registration-secret$|  name: crs-<cluster>|' crs.yaml | oc apply -n stackrox -f -
 ```
 
 > [!IMPORTANT]
 > A CRS cannot be retrieved after it is generated, so store the file securely. The Job takes the
-> same care: it never re-mints while a live `cluster-registration-secret` exists. Rotating one is a
-> deliberate act, delete the secret and the `acs-crs-generate` Job.
+> same care: it never re-mints while a live `crs-<cluster>` Secret exists. Rotating one is a
+> deliberate act, delete that Secret and the `acs-crs-generate-<hash>` Job.
 
 ## Where Central runs
 
-`config.acs.central` decides whether this deployment runs its own Central or registers with
-someone else's. This matters at fleet scale, because one Central is sized by the total number of
+The `acs-central` label decides whether this deployment runs its own Central or registers with
+someone else's, and `config.acs.central.endpoint` names an external one. This matters at fleet scale, because one Central is sized by the total number of
 monitored deployments across every cluster connected to it.
 
 ```yaml
+labels:
+  acs-central: 'true'   # 'false' = no Central here, register with an external one
 config:
   acs:
     central:
-      deploy: true      # false = no Central here, register with an external one
       endpoint: ''      # blank = discover Central's route on this hub
 ```
 
-With `deploy: false` the Central custom resource, its declarative configuration, the security
+With `acs-central: 'false'` the Central custom resource, its declarative configuration, the security
 policies and the CRS Job are all skipped, and the cluster runs `SecuredCluster` only. That supports
 a single Central for the whole fleet, a Central on each spoke hub, or a Central on the hub-of-hubs
-only. When `deploy` is `false`, set `endpoint` and label the cluster
+only. When `acs-central` is `false`, set `endpoint` and label the cluster
 `acs-registration: manual`, because there is no local Central to mint from.
 
 `centralEndpoint` resolves in this order: an explicit `endpoint`, then the in-cluster service on a
@@ -241,7 +248,7 @@ hub that runs Central, then a lookup of Central's route on the owning hub.
 | `policy-acs-secured-cluster` | Managed | Deploys SecuredCluster on managed clusters |
 | `policy-acs-secured-cluster-hub` | Hub | Deploys SecuredCluster on the hub itself |
 | `policy-acs-crs` | Hub | Mints the cluster registration secret (`acs-registration: crs`) |
-| `policy-acs-sync-crs` | Managed | Syncs the CRS to managed clusters (`crs` and `manual`) |
+| `policy-acs-sync-crs` | Hub + Managed | Syncs each cluster its own CRS (`crs` and `manual`) |
 | `policy-acs-init-bundle` | Hub | Legacy. Generates the sensor init bundle (`acs-registration: initBundle`) |
 | `policy-acs-sync-bundle` | Managed | Legacy. Syncs the init bundle certificates to managed clusters |
 | `policy-acs-declarative-config` | Hub | Creates auth provider ConfigMap |

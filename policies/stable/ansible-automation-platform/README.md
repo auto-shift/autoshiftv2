@@ -1,11 +1,11 @@
-With these Autoshift policies, you can automate the deployment of the Ansible Automation Platform (AAP) operator and manage its objects directly from source control. The policies will deploy the operator along with its controller, and optionally include the Hub or Ansible Lightspeed components.
+With these Autoshift policies, you can automate the deployment of the Ansible Automation Platform (AAP) operator and manage its objects directly from source control. The policies will deploy the operator along with its controller, and optionally include the Hub or Red Hat Ansible Lightspeed components.
 
-The workflow is straightforward: first, it will deploy the operator, then deploy the AAP object once the operator is available. This AAP object manages the deployment of containers for the controller, Hub, and Lightspeed.
+The workflow is straightforward: first, it will deploy the operator, then deploy the AAP object once the operator is available. This AAP object manages the deployment of containers for the controller, Hub, and Red Hat Ansible Lightspeed.
 
 Labels in your clusterset values file (for example, `autoshift/values/clustersets/hub.yaml`) install the operator and select modes:
 
 * `aap: 'true'` → AutoShift deploys the policies and installs the operator and its controller.
-* `aap-noobaa-s3-storage: 'true'` → Creates an ODF NooBaa bucket in the AAP namespace and backs Hub content with it.
+* `aap-noobaa-s3-storage: 'true'` → Creates a Red Hat OpenShift Data Foundation NooBaa bucket in the AAP namespace and backs Hub content with it.
 * `aap-custom-cabundle: 'true'` → Injects the cluster CA bundle into AAP.
 
 ## Configuring the instance
@@ -26,7 +26,7 @@ config:
 
 The spec is built in layers, each merged over the one before:
 
-1. A base: controller and Hub on, EDA and Lightspeed off, `redis_mode: standalone`.
+1. A base: controller and Hub on, EDA and Red Hat Ansible Lightspeed off, `redis_mode: standalone`.
 2. Deprecated labels, only when set (see below).
 3. The fields the mode labels add, such as the NooBaa S3 Secret.
 4. `config.aap.instance`.
@@ -60,7 +60,7 @@ config:
         object_storage_s3_secret: aap-s3
 ```
 
-`policy-aap-hub-s3-test` is an inform policy that reports NonCompliant when Hub uses S3 and the Secret it names is missing or lacks a required key. It reads the live instance, so it covers NooBaa as well.
+`policy-aap-hub-s3-test` is an inform policy that reports NonCompliant when Hub uses S3 and the Secret it names is missing. It checks that the Secret exists, not its keys. It reads the live instance, so it covers NooBaa as well.
 
 ### Deprecated labels
 
@@ -76,7 +76,9 @@ These labels still work when set, and `config.aap.instance` wins over them. Move
 | `aap-file_storage_size` | `hub.file_storage_size` |
 | `aap-file_storage_storage_class` | `hub.file_storage_storage_class` |
 
-⚠️ **Important:** Hub requires a storage class with RWX access. Any other access mode will prevent Hub from storing content.
+The file storage labels apply only with `aap-file-storage: 'true'` and without `aap-noobaa-s3-storage: 'true'`.
+
+⚠️ **Important:** With file storage, Hub requires a storage class with RWX access. Any other access mode will prevent Hub from storing content.
 
 Once your configuration is ready, push your changes to your git repo.
 
@@ -85,4 +87,4 @@ Deployment typically takes around 30 minutes. After that:
 1. Go to the console links in the top right hand corner and choose `Ansible Automation Platform`.
 2. Retrieve your admin password: go to **Secrets → aap-admin-password**, scroll to **data**, and reveal the value.
 3. Log in to AAP with username `admin` and the password from the secret.
-4. Upload your manifest, and you’re ready to start using AAP!
+4. Upload your manifest, and you are ready to start using AAP!

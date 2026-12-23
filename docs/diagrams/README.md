@@ -1,7 +1,7 @@
 # Architecture diagrams
 
 The diagrams in this directory are drawn in the Red Hat Open Source Solution Portfolio Architecture
-house style. The reader-facing page that presents them is [docs/architecture.md](../architecture.md),
+house style. The reader-facing page that presents them is [`docs/architecture.md`](../architecture.md),
 and three of them, the schematic, the logical view, and the hub-of-hubs topology, are also embedded
 in the project `README.md`.
 
@@ -56,12 +56,12 @@ and for GitHub dark mode. Do not produce separate light and dark exports.
   line names the specific technology deployed, and an instance count is optional. The kit ships
   left, right, and bottom anchors only. The cards here carry an added top row so that vertical flows
   route cleanly.
-- **A line key** appears on every page that uses more than one line color. Every stroke color used
+- **A line key** is included on every page that uses more than one line color. Every stroke color used
   must appear in the key, and every key entry must correspond to a stroke actually used. Entries are
   labeled line segments with no arrowheads.
 - **Icons** are baked with the background color of their category, so an icon has to match the color
-  of the tile or header it sits on. A teal icon on a dark blue header renders as a visible teal
-  square. Swap one by editing its `image=data:image/svg+xml,…` payload. Reuse an icon already in
+  of the tile or header it sits on. An icon from one category placed on a header of another category
+  renders as a visible square in its own background color. Swap one by editing its `image=data:image/svg+xml,…` payload. Reuse an icon already in
   these files rather than sourcing a new one.
 - **Edge paths are pinned with waypoints.** The orthogonal auto-routing in draw.io takes the
   shortest path, which cuts straight across cards. Edges leaving a zone are routed through explicit
@@ -105,10 +105,10 @@ Each of the following was drawn incorrectly in an earlier revision.
   already rendered and involves no plugin.
 - **There are three tiers of Argo CD instance**, and they are drawn separately: the default instance
   belonging to the operator, which is normally disabled; the infrastructure instance that AutoShift
-  runs itself; and the per-team instances in `openshift-gitops-<team>` created by the `gitops-dev`
-  policy. The `gitops-dev-team-<team>` label takes the value `hub` or `standalone`, which decides
-  where that team's instance lands.
-- **Provisioning a cluster is a policy** like any other, so it flows through Red Hat Advanced
+  runs itself; and the per-team instances in `openshift-gitops-<team>`, created by the `gitops-dev`
+  policy, or by the `gitops-agent` policy for the agent modes. The `gitops-dev-team-<team>` label takes the value `hub`, `standalone` or an agent mode
+  (`agent`, `agent-managed`, `agent-autonomous`), which decides where that team's instance lands.
+- **Provisioning a cluster is a policy**, the same as any other, so it flows through Red Hat Advanced
   Cluster Management. Provisioning arrows originate from Red Hat Advanced Cluster Management rather
   than from the cluster-install card, and they reach every managed cluster.
 - **Customer applications are out of scope.** They run on the same clusters, and AutoShift does not
