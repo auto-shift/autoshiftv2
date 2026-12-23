@@ -1095,7 +1095,8 @@ hubClusterSets:
         # versions:
         #   - 'loki-operator.vX.Y.Z'
         # startingCSV: 'loki-operator.vX.Y.Z'
-        # How long Loki keeps logs. Omit retention and logs stay in the bucket forever.
+        # How long Loki keeps logs. A new LokiStack without retention never deletes them. Removing it later
+        # does not turn retention off: see policies/stable/loki/README.md.
         retention:
           days: 30                           # every log stream
           streams:                           # shorter or longer for selected streams

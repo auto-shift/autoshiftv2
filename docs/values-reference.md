@@ -1203,7 +1203,7 @@ Optional settings in `config.loki`. See the [Loki README](../policies/stable/lok
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `retention.days` | int | | Days that logs are kept. Without it, logs are never deleted |
+| `retention.days` | int | | Days that logs are kept. A new LokiStack without it never deletes logs. Removing it later does not turn retention off, see the README |
 | `retention.streams` | list | | `{selector, days, priority}` entries that keep selected streams for a different time |
 | `networkPolicies` | string | operator default | `RestrictIngressEgress` or `None` |
 | `limits` | map | | `LokiStack` `spec.limits`, layered over the AutoShift ingestion and query limits |

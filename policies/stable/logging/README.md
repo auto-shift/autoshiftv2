@@ -66,10 +66,19 @@ filters:
     drop:
       - test:
           - olderThan: '2026-01-01'
+pipelines:
+  - name: 'application'
+    inputRefs:
+      - 'application'
+    filterRefs:
+      - 'skip-old'                          # add it to every pipeline that should drop old records
+    outputRefs:
+      - 'elastic'
 ```
 
-- **Google Cloud Workload Identity Federation:** point `googleCloudLogging.authentication.credentials` at
-  the `external_account` file, and set `authentication.token`.
+- **Google Cloud Workload Identity Federation:** store the `external_account` file in a Secret in the
+  forwarder's namespace. Name it in `googleCloudLogging.authentication.credentials` with `secretName` and `key`,
+  and set `authentication.token.from: serviceAccount`.
 - **Splunk source type:** set `splunk.sourceType` together with `splunk.payloadKey`.
 - **Hardened clusters:** set `collector.networkPolicy.ruleSet: RestrictIngressEgress` to allow only the
   traffic that the collector needs.

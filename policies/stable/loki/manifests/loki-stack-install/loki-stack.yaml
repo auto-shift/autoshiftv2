@@ -1,5 +1,5 @@
-# Retention, network policies and limits come from config.loki. Without them the LokiStack keeps logs
-# until they are deleted from the bucket by hand.
+# Retention, network policies and limits come from config.loki. A new LokiStack without them never
+# deletes logs.
 object-templates-raw: |
   {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
   {{hub- $loki := (index $cfg "loki" | default dict) hub}}
@@ -45,7 +45,7 @@ object-templates-raw: |
       apiVersion: loki.grafana.com/v1
       kind: LokiStack
       metadata:
-        name: {{ $name }}
+        name: {{ $name | quote }}
         namespace: openshift-logging
       spec:
         {{ $spec | toYaml | autoindent }}
