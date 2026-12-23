@@ -5,7 +5,23 @@ object-templates-raw: |
   {{hub- $logLevel := index $obsConfig "logLevel" | default "warn" | default "warn" hub}}
   {{hub- $isSelfManaged := (index .ManagedClusterLabels "autoshift.io/self-managed" | default "false") hub}}
   {{hub- $additionalRW := index $obsConfig "additionalRemoteWrites" | default list hub}}
-  {{hub- range $idx, $name := (list "mcoa-default-platform-metrics-collector-global" "mcoa-default-user-workload-metrics-collector-global") hub}}
+  {{- /* The agent names differ between Red Hat Advanced Cluster Management releases, so they come from
+         the add-on's own list of configs for the global placement. */}}
+  {{- $names := list }}
+  {{- $addon := (lookup "addon.open-cluster-management.io/v1alpha1" "ClusterManagementAddOn" "" "multicluster-observability-addon") | default dict }}
+  {{- range $p := (dig "spec" "installStrategy" "placements" (list) $addon) }}
+  {{- if and (eq $p.name "global") (eq $p.namespace "open-cluster-management-global-set") }}
+  {{- range $c := (dig "configs" (list) $p) }}
+  {{- if and (eq $c.resource "prometheusagents") (eq $c.namespace "open-cluster-management-observability") }}
+  {{- $names = append $names $c.name }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if not $names }}
+  {{- fail "global-observability: ClusterManagementAddOn multicluster-observability-addon lists no PrometheusAgent for the global placement" }}
+  {{- end }}
+  {{- range $name := $names }}
   {{- /* Read-modify-write, the same shape policy-cluster-labels uses on ManagedCluster.
          MCOA owns this PrometheusAgent and sets ~19 spec fields; a partial musthave can add a
          remoteWrite but can never remove one, so a deleted additionalRemoteWrites entry would keep
@@ -13,9 +29,9 @@ object-templates-raw: |
          owns, and apply mustonlyhave so removals actually take effect. Everything MCOA set survives
          because it came from the live read. The lookup is spoke-side — the agent lives here, not on
          the hub above. */ -}}
-  {{- $live := (lookup "monitoring.rhobs/v1alpha1" "PrometheusAgent" "open-cluster-management-observability" "{{hub $name hub}}") | default dict }}
+  {{- $live := (lookup "monitoring.rhobs/v1alpha1" "PrometheusAgent" "open-cluster-management-observability" $name) | default dict }}
   {{- if not (dig "spec" "" $live) }}
-  {{- fail "global-observability: PrometheusAgent {{hub $name hub}} not found in open-cluster-management-observability. MCOA creates it; policy-global-observability-prom-test gates on that. Refusing to write a partial object." }}
+  {{- fail (printf "global-observability: PrometheusAgent %s not found in open-cluster-management-observability. MCOA creates it; policy-global-observability-prom-test gates on that. Refusing to write a partial object." $name) }}
   {{- end }}
   {{- $spec := $live.spec }}
   {{- $_ := set $spec "scrapeInterval" "{{hub $scrapeInterval hub}}" }}
@@ -84,4 +100,4 @@ object-templates-raw: |
   - complianceType: mustonlyhave
     recreateOption: IfRequired
     objectDefinition: {{ $obj | toRawJson }}
-  {{hub- end hub}}
+  {{- end }}
