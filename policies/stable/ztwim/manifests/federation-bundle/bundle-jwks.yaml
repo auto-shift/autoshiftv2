@@ -83,7 +83,10 @@ object-templates-raw: |
   {{hub- $cfgAll := (index (index $cm "data" | default dict) "config" | default "" | fromYaml | default dict) hub}}
   {{hub- $cfg := (index $cfgAll "ztwim" | default dict) hub}}
   {{hub- $fed := (index $cfg "federation" | default dict) hub}}
-  {{hub- $cfgPublish := (index $fed "publishBundleJwks" | default "true") hub}}
+  {{hub- $cfgPublish := true hub}}
+  {{hub- if hasKey $fed "publishBundleJwks" hub}}
+  {{hub- $cfgPublish = index $fed "publishBundleJwks" hub}}
+  {{hub- end hub}}
   {{hub- $cfgSchedule := (index $fed "bundleJwksSchedule" | default "*/10 * * * *") hub}}
   {{- $ns := "zero-trust-workload-identity-manager" }}
   {{- $publish := `{{hub $cfgPublish hub}}` }}

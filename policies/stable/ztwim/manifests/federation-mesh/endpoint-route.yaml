@@ -41,7 +41,10 @@ object-templates-raw: |
   {{hub- $cm := (lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict hub}}
   {{hub- $cfg := (index (index (index $cm "data" | default dict) "config" | default "" | fromYaml | default dict) "ztwim" | default dict) hub}}
   {{hub- $fed := (index $cfg "federation" | default dict) hub}}
-  {{hub- $cfgPublish := (index $fed "publishEndpointRoute" | default "true") hub}}
+  {{hub- $cfgPublish := true hub}}
+  {{hub- if hasKey $fed "publishEndpointRoute" hub}}
+  {{hub- $cfgPublish = index $fed "publishEndpointRoute" hub}}
+  {{hub- end hub}}
   {{hub- $cfgProfile := (index (index $fed "bundleEndpoint" | default dict) "profile" | default "https_spiffe") hub}}
   {{- $ns := "zero-trust-workload-identity-manager" }}
   {{- $publish := `{{hub $cfgPublish hub}}` }}
