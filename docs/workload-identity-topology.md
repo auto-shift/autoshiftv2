@@ -69,7 +69,7 @@ constraint still holds.
 also the Operator's own default. `https_web` remains available and is the better choice for a fleet
 whose members already carry publicly issued ingress certificates, because it needs no seeded bundle.
 The federation mesh supports only `https_spiffe`, so for `https_web` define each peer in
-`config.ztwim.federatedTrustDomains`.
+`config.ztwim.federatedTrustDomains` and set the `ztwim-federation` label to `'true'`.
 
 **Why.** The two profiles differ in how a peer authenticates a bundle endpoint.
 

@@ -18,7 +18,7 @@ The generator automatically places the policy in `policies/community/` based on 
 
 ## Excluding Community Policies
 
-To exclude individual community policies from the whole deployment, add to your values. To skip one cluster, leave the label of the policy unset there:
+To skip one cluster, set the label of the policy to `'false'` under that cluster in `clusters:`, because an unset label inherits the value of the clusterset. To exclude the policy everywhere:
 
 ```yaml
 excludePolicies:

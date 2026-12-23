@@ -8,7 +8,7 @@ In your MetalLB policy folder, you will see a directory called files.
 │   ├── l2advertisements
 │   └── peers
 
-These directories hold example manifests only. Nothing reads them: the manifests the policies apply are stored, base64 encoded under the `adv` key, in ConfigMaps declared in `manifests/ippools-configmaps.yaml`, `manifests/l2-configmaps.yaml`, `manifests/bgp-configmaps.yaml` and `manifests/peer-configmaps.yaml`, named `ippool-<name>`, `l2-<name>`, `bgp-<name>` and `peer-<name>`. To add a configuration, add a ConfigMap with that name and your encoded manifest to the matching file. The ConfigMaps are created in the policy namespace on the hub, and the manifest each one holds is applied to the managed cluster.
+These directories hold example manifests only. Nothing reads them: the manifests the policies apply are stored, base64 encoded under the `adv` key, in ConfigMaps declared in `manifests/ippools-configmaps.yaml`, `manifests/l2-configmaps.yaml`, `manifests/bgp-configmaps.yaml` and `manifests/peer-configmaps.yaml`, named `ippool-<name>`, `l2-<name>`, `bgp-<name>` and `peer-<name>`. To add a configuration, add a ConfigMap with that name and your encoded manifest to the matching file. The ConfigMaps are created in the policy namespace on the hub, and the manifest each one holds is applied to the managed cluster. The policy that creates them is placed only on a hub that has `metallb: 'true'` itself, so set that label on the hub as well when only its managed clusters use MetalLB.
 
 In your clusterset values file (e.g., `autoshift/values/clustersets/hub.yaml`), you will specify which of those ConfigMaps you want to process.
 

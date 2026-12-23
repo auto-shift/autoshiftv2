@@ -77,7 +77,7 @@ Notes:
 - **Next to Local Storage Operator or Red Hat OpenShift Data Foundation:** make sure the two never select the same disk. The LSO
   `LocalVolumeSet` filters by type, size, model and vendor only, so it can claim the disk you meant
   for LVMS if it gets there first. Give LSO explicit device paths, or exclude the LVMS disk another
-  way. Check with Red Hat that running LVMS and OpenShift Data Foundation on the same cluster is supported for your use case.
+  way. Check with Red Hat that running LVMS and Red Hat OpenShift Data Foundation on the same cluster is supported for your use case.
 - `versions` and `startingCSV` under `config.lvm` pin the operator version, as for other operators.
 
 ## Moving a cluster from label mode to config mode

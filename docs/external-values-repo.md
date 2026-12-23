@@ -144,7 +144,9 @@ valueFiles:
 ```
 
 File order decides only between files that set the same key. A `clusters:` entry wins over its
-clusterset in any order, because the policies merge them in that precedence.
+clusterset in any order, because the policies merge them in that precedence. The exception is an empty
+value under `config`, such as `[]` or `''`: it does not clear a value the cluster inherits from its
+clusterset.
 
 **2. Maps deep-merge; they are not replaced.** A file (or an inline `values:` block) that sets one
 label under `clusters.spoke1.labels` **adds** it; every other label from earlier files survives.

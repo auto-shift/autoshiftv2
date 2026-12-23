@@ -29,7 +29,7 @@ Defaults for both `localVolumeSets` and `localVolumes` entries:
 
 | Key | Default |
 |---|---|
-| `storageClassName` | `nvme-storageclass` (what the default OpenShift Data Foundation `StorageCluster` consumes) |
+| `storageClassName` | `nvme-storageclass` (what the default Red Hat OpenShift Data Foundation `StorageCluster` consumes) |
 | `volumeMode` | `Block` |
 | `nodeSelector` | `cluster.ocs.openshift.io/openshift-storage: Exists` |
 | `tolerations` | `node.ocs.openshift.io/storage`, `NoSchedule` |

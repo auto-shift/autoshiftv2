@@ -110,7 +110,8 @@ A `clusters` entry without `config.clusterSet` cannot be merged with a clusterse
 because its clusterset is only known at runtime. For it, required fields are not checked, and any
 empty value the cluster sets is refused, including empty `groups`, `users`, `serviceAccounts`,
 `clusterRole`, `role`, `displayName`, `description` and `state`. The merge could fill such a value from
-the unknown clusterset. An empty label value is accepted. Remove the key, or set `config.clusterSet`.
+the unknown clusterset. An empty label value passes this check, but not when
+a lower layer, such as `global.yaml`, sets the same label to a value. Remove the key, or set `config.clusterSet`.
 
 The check also fails a clusterset or cluster that sets `project-onboarding: 'true'` with no
 projects. At runtime, a placed policy whose rendered config has no projects reports NonCompliant

@@ -806,7 +806,7 @@ The catalog and imageset scripts (`generate-imageset-config.sh`, `get-operator-d
 3. `REGISTRY_AUTH_FILE` environment variable
 4. `~/.docker/config.json`, then the `podman login` file (`$XDG_RUNTIME_DIR/containers/auth.json` or `~/.config/containers/auth.json`)
 
-`update-operator-channels.sh` supports only the first two. `generate-imageset-config.sh` has no `--pull-secret` flag: it uses `REGISTRY_AUTH_FILE` when set, then the file in the repo root.
+`update-operator-channels.sh` supports only the first two. `generate-imageset-config.sh` has no `--pull-secret` flag. It extracts the catalog through `get-operator-dependencies.sh`, so the file in the repo root takes precedence over `REGISTRY_AUTH_FILE` there. To use another credential, move that file away, or run `get-operator-dependencies.sh --pull-secret` yourself and pass its output with `--dependencies-file`.
 
 Place your pull secret in the repo root as `pull-secret.json` and all three scripts will find it automatically. The file is gitignored.
 
@@ -817,7 +817,13 @@ Scripts that use `oc image extract` (catalog extraction) require symlink support
 - If **Developer Mode** is enabled (Settings > System > For developers), symlinks work and scripts run normally.
 - If symlinks are not available, the script exits with instructions to either enable Developer Mode or run on Mac/Linux/WSL2.
 
-For `generate-imageset-config.sh` on Windows without symlink support, use the `--dependencies-file` flag with a `scripts/operator-dependencies.json` generated on Mac, Linux or WSL2 by `./scripts/get-operator-dependencies.sh --all --json > scripts/operator-dependencies.json`:
+For `generate-imageset-config.sh` on Windows without symlink support, use the `--dependencies-file` flag with a `scripts/operator-dependencies.json` generated on Mac, Linux or WSL2. Name the operators that your values files enable. Do not use `--all`, because the imageset includes every operator the file lists, and the file then omits dependencies that have none of their own:
+
+```bash
+./scripts/get-operator-dependencies.sh --operators odf-operator,quay-operator --json > scripts/operator-dependencies.json
+```
+
+Then pass the file:
 
 ```bash
 ./scripts/generate-imageset-config.sh autoshift/values/clustersets/hub.yaml --dependencies-file scripts/operator-dependencies.json

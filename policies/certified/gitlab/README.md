@@ -86,7 +86,7 @@ Each backend defaults to `managed`. Override per-cluster via labels.
 | **external** | User provides connection secrets (see above) |
 | **bundled** | GitLab's built-in components (not recommended for production) |
 
-If `managed` is set but the required operator is not enabled, nothing creates the connection secret, so the `GitLab` instance is not deployed and `policy-gitlab-instance-prereqs` reports the missing Secret or ConfigMap. Set the mode to `bundled` to use GitLab's built-in component instead.
+If `managed` is set but the required operator is not enabled, nothing creates the connection secret, so the `GitLab` instance is not deployed and `policy-gitlab-instance-prereqs` reports the missing Secret or ConfigMap.
 
 ## Policy Chain
 

@@ -105,8 +105,8 @@ Each of the following was drawn incorrectly in an earlier revision.
   already rendered and involves no plugin.
 - **There are three tiers of Argo CD instance**, and they are drawn separately: the default instance
   belonging to the operator, which is normally disabled; the infrastructure instance that AutoShift
-  runs itself; and the per-team instances in `openshift-gitops-<team>` created by the `gitops-dev`
-  policy. The `gitops-dev-team-<team>` label takes the value `hub`, `standalone` or an agent mode
+  runs itself; and the per-team instances in `openshift-gitops-<team>`, created by the `gitops-dev`
+  policy, or by the `gitops-agent` policy for the agent modes. The `gitops-dev-team-<team>` label takes the value `hub`, `standalone` or an agent mode
   (`agent`, `agent-managed`, `agent-autonomous`), which decides where that team's instance lands.
 - **Provisioning a cluster is a policy**, the same as any other, so it flows through Red Hat Advanced
   Cluster Management. Provisioning arrows originate from Red Hat Advanced Cluster Management rather

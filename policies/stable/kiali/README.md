@@ -58,11 +58,9 @@ New policies are automatically discovered by the ApplicationSet. In Git mode, th
 ## Configuration
 
 ### Namespace Scope
-This operator is configured as:
-- **Cluster-scoped**: Manages resources across all namespaces (default)
-- **Namespace-scoped**: Limited to specific target namespaces (if `targetNamespaces` is set in `manifests/kustomization.yaml`)
-
-To change scope, add a `targetNamespaces` list to the `valuesInline` block of `manifests/kustomization.yaml`, which the shared `components/operator-install` chart reads.
+The operator is cluster-scoped, which is the only install mode it supports. Do not set `targetNamespaces`
+in `manifests/kustomization.yaml`: it would change the OperatorGroup that every operator in
+`openshift-operators` shares.
 
 ### Version Control
 This policy supports AutoShift's operator version control system:

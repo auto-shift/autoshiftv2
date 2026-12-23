@@ -40,6 +40,11 @@ and is read by nothing. AutoShift renders both from one configuration block, so 
 either way and the inactive one has no effect. If a metric does not arrive, confirm the collector
 before suspecting the configuration.
 
+Setting a capability back to `'false'` does not turn it off on a hub where it was already on. The
+policy stops setting the field, but leaves the one on the live `MultiClusterObservability` resource in
+place. Remove it from `spec.capabilities` yourself, then run the preceding commands to confirm which
+collector runs.
+
 ## Adding a metric
 
 Two edits per hub cluster set:

@@ -277,7 +277,8 @@ populated clusterset before a canary has completed the same target.
 
 ## Watch progress
 
-Prefer the **status** policy, not the enforce policy:
+In these commands, replace `<release>` with the name of the AutoShift Application, for example
+`policies-autoshift`. Prefer the **status** policy, not the enforce policy:
 
 ```bash
 oc get policy -n policies-<release> policy-openshift-upgrade-status \

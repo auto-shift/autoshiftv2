@@ -129,7 +129,7 @@ for the upstream behavior and verification procedure.
 | Kiali tracing patch | istio-system | Adds Tempo query URL to Kiali CR |
 | Namespace | tracing-system | Tracing infrastructure namespace |
 | OpenTelemetryCollector | istio-system | Receives spans from Istio, exports to Tempo |
-| ObjectBucketClaim | tracing-system | OpenShift Data Foundation S3 bucket for Tempo storage |
+| ObjectBucketClaim | tracing-system | Red Hat OpenShift Data Foundation S3 bucket for Tempo storage |
 | Secret | tracing-system | S3 credentials derived from the OBC |
 | ConfigMap | tracing-system | S3 CA bundle for Tempo |
 | TempoStack | tracing-system | Distributed tracing backend with Jaeger query |

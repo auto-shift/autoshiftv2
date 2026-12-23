@@ -143,7 +143,7 @@ graph LR
 
 Consequences:
 
-1. **Patch, never create.** The patching ConfigurationPolicy reads the live template, replaces only the `remoteWrite` and `secrets` lists it owns while keeping the entries that MCOA added, and applies the result with `complianceType: mustonlyhave` and `recreateOption: IfRequired`. It fails rather than create a template that does not exist.
+1. **Patch, never create.** The patching ConfigurationPolicy reads the live template, sets `scrapeInterval` and `logLevel` (`300s` and `warn` unless configured), replaces the entries it owns in the `remoteWrite` and `secrets` lists while keeping the ones that MCOA added, and applies the result with `complianceType: mustonlyhave` and `recreateOption: IfRequired`. It fails rather than create a template that does not exist.
 2. **Wait for MCOA to produce the templates first.** That is the entire purpose of `policy-global-observability-prom-test`: an inform-only ConfigurationPolicy asserting the named `PrometheusAgent` objects exist. The patching policy lists it as a `Compliant` dependency, so it does not fire until MCOA has created its templates.
 
 ```mermaid

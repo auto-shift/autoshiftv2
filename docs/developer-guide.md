@@ -532,7 +532,7 @@ flowchart LR
 ### Working with hub template functions
 
 AutoShiftv2 uses Red Hat Advanced Cluster Management hub templates to access cluster labels dynamically.
-Most examples on this page use the escaped form that a Helm chart needs, such as the four Helm holdouts.
+Most examples on this page use the escaped form that a Helm chart needs, such as the Helm holdouts.
 In a PolicyGenerator manifest, which Helm does not render, write `{{hub ... hub}}` and `{{ ... }}` directly:
 
 ```yaml

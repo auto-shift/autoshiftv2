@@ -116,8 +116,9 @@ Two causes, and the second is easy to miss. The server tolerates only the infras
 default, so a cluster whose nodes carry others needs `config.ztwim.tolerations`. More awkwardly, the
 datastore volume is ReadWriteOnce and pinned to one availability zone, so the pod cannot move
 outside that zone. If no node there will take it, the server cannot start anywhere. An external
-PostgreSQL datastore does not remove the pinning, because the server still mounts the volume, but it
-makes the volume safe to delete, because the volume then holds only key material.
+PostgreSQL datastore does not remove the pinning, because the server still mounts the volume, which
+then holds only the signing keys of the server. Deleting the volume discards those keys, and the server
+creates new ones when it starts.
 
 ### A policy reports a missing Route or other kind
 

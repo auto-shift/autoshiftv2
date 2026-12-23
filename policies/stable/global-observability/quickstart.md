@@ -100,7 +100,7 @@ Workload clusters need **no labels or config**: the patched `PrometheusAgent` an
 
 ## Step 4: Deploy and wait for convergence
 
-Commit and push; ArgoCD syncs the policies. Expected convergence order (on the global hub):
+Commit and push; ArgoCD syncs the policies. Expected convergence order (on the global hub). Replace `<release>` with the name of the AutoShift Application, for example `policies-autoshift`:
 
 ```bash
 oc get policies -n policies-<release> | grep -E 'acm-observability|coo|global-observability'

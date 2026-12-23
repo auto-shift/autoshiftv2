@@ -50,6 +50,9 @@ clusters:
       tempo-version: 'tempo-operator.v0.x.x-x'  # Pin this cluster to a specific CSV version
 ```
 
+A `config.tempo.versions` list takes precedence over the `tempo-version` label. On a cluster that inherits
+the list, override the list instead of the label.
+
 Labels are defined in values files only, never directly on managed clusters. The cluster-labels policy handles propagating these labels from the values files to managed clusters.
 
 ### AutoShift Policy Discovery
@@ -150,12 +153,16 @@ object-templates-raw: |
 Declare new configuration labels in `autoshift/values/clustersets/_example.yaml`, or the label contract check fails, and use them in manifests:
 
 ```yaml
-# Add to autoshift/values/clustersets/_example.yaml:
-# tempo-setting<string>: Configuration option (default: 'value')
-# tempo-feature-enabled<bool>: Enable optional feature (default: 'false')
-# tempo-provider<string>: Provider-specific config (default: 'generic')
+# In autoshift/values/clustersets/_example.yaml:
+hubClusterSets:
+  hub:
+    labels:
+      tempo-setting: 'value'             # Configuration option (default: 'value')
+      tempo-feature-enabled: 'false'     # Enable optional feature (default: 'false')
+```
 
-# Use in manifests:
+```yaml
+# In a manifest:
 setting: '{{hub index .ManagedClusterLabels "autoshift.io/tempo-setting" | default "default-value" hub}}'
 ```
 

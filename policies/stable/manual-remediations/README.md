@@ -14,10 +14,10 @@ only; there is no `enabled` flag, because the label is the switch.
 | `policy-image-registries` | `ocp-allowed-registries`, `ocp-allowed-registries-for-import` |
 | `policy-classification-banner` | `classification-banner` |
 | `policy-motd` | `openshift-motd-exists` |
-| `policy-oauth-customization` | `oauth-login-template-set`, `oauth-provider-selection-set`, `oauth-logout-url-set`, `oauth-or-oauthclient-token-maxage` |
-| `policy-route-rate-limits` | `routes-rate-limit`; `route-ip-whitelist` when `routeRateLimits.ipWhitelist` is set |
+| `policy-oauth-customization` | `oauth-login-template-set`, `oauth-provider-selection-set`; `oauth-logout-url-set` when `oauth.logoutRedirect` is set; `oauth-or-oauthclient-token-maxage` when `oauth.tokenMaxAgeSeconds` is set |
+| `policy-route-rate-limits` | `routes-rate-limit`; `route-ip-whitelist` when `routeRateLimits.ipWhitelist` is set. Both apply only to Routes in `routeRateLimits.namespaces`, or in every namespace with `allNamespaces: true` |
 | `policy-reject-unsigned-images` | `reject-unsigned-images-by-default` |
-| `policy-project-template` | `project-config-and-template-resource-quota`; `project-config-and-template-network-policy` when `projectTemplate.networkPolicies` is `true` |
+| `policy-project-template` | `project-config-and-template-resource-quota` when `projectTemplate.quota` is set; `project-config-and-template-network-policy` when `projectTemplate.networkPolicies` is `true` |
 | `policy-quota-guard` | none; inform only, reports quotas that will reject pods |
 | `policy-kubelet-eviction` | `kubelet-eviction-thresholds-set-hard-imagefs-available`, `-nodefs-available` |
 | `policy-auditd-config` | `auditd-data-disk-error-action`, `-disk-full-action`, `-retention-flush`, `-retention-space-left-action` |

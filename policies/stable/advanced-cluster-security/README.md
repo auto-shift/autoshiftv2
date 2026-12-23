@@ -156,8 +156,13 @@ placed on a cluster rather than how one behaves. Clusters with no such label get
 | Label value | Behaviour | Policies placed |
 |-------------|-----------|-----------------|
 | unset or `crs` | The hub mints one CRS per secured cluster with a Job, stores each as `crs-<cluster>`, and syncs each cluster its own | mint Job, readiness test, CRS sync |
-| `manual` | No Job runs. You supply each `crs-<cluster>` Secret on the hub yourself | readiness test, CRS sync |
+| `manual` | No Job runs on a hub with this value. You supply each `crs-<cluster>` Secret on the hub yourself | readiness test, CRS sync |
 | `initBundle` | Legacy. Mints an init bundle and syncs the three certificate secrets | init bundle Job, bundle sync |
+
+The Job of a hub in `crs` mode covers every cluster the hub manages with `acs: 'true'`, including one
+labeled `manual`. It replaces the Secret of that cluster unless the Secret carries a
+`crs.platform.stackrox.io/expires-at` annotation with a date in the future. To supply the Secrets
+yourself, label the hub `manual` as well.
 
 ```yaml
 labels:

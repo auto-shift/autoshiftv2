@@ -533,9 +533,11 @@ oc get mch -A -w
 > default the GitOps chart installs the PolicyGenerator plugin in the repo-server and takes its image
 > from the `acm-cli-downloads` deployment, so the image is empty when that deployment does not exist.
 > OCI mode deploys prerendered Helm charts and never calls the plugin, so you can remove the
-> dependency by adding `--set gitops.policyGenerator.enabled=false` to the following command.
+> dependency by adding `--set gitops.policyGenerator.enabled=false` to the following command. Also set
+> `policyGenerator: false` in the values of the AutoShift Application in Step 4, or the GitOps policy
+> installs the plugin again.
 
-Confirm that the deployment is available:
+Unless you turn off the plugin, confirm that the deployment is available:
 
 ```console
 oc rollout status deploy/acm-cli-downloads -n open-cluster-management --timeout=15m
