@@ -11,6 +11,19 @@ metadata:
 spec:
   displayName: GitLab
 ---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: gitlab-operator-kubernetes
+  namespace: gitlab-system
+spec:
+  channel: stable
+  name: gitlab-operator-kubernetes
+  source: certified-operators
+  sourceNamespace: openshift-marketplace
+status:
+  installedCSV: gitlab-operator-kubernetes.v3.6.3
+---
 # A GitLab object, so the lookup policy-gitlab-instance makes for an existing GitLab resolves. It has
 # no chart version, so the policy still takes the version from alm-examples above.
 apiVersion: apps.gitlab.com/v1beta1

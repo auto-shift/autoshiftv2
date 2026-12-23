@@ -917,7 +917,29 @@ update_autoshift_version() {
         fi
     done < <(get_update_files)
     sync_version_pin "${label}-version" "$new_version"
+    [[ "$label" == "gitlab" ]] && sync_gitlab_chart "$new_version"
     return $updated
+}
+
+# Set config.gitlab.chartVersion to the newest chart the GitLab Operator release supports. The CSV
+# names none from 3.6.4 on; the list is the CHART_VERSIONS file of the release tag, newest first.
+sync_gitlab_chart() {
+    local tag="${1##*.v}" chart file
+    chart=$(curl -sfL --max-time 30 \
+        "https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/raw/${tag}/CHART_VERSIONS" | head -1 | tr -d '[:space:]') || true
+    if [[ ! "$chart" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        error "No supported chart version found for GitLab Operator ${tag}; set config.gitlab.chartVersion by hand"
+        return 0
+    fi
+    while IFS= read -r file; do
+        grep -qE "^[[:space:]]*chartVersion: '[0-9.]+'" "$file" 2>/dev/null || continue
+        if $DRY_RUN; then
+            echo "  Would update $file: config.gitlab.chartVersion -> $chart"
+        else
+            sed -i.bak -E "s|^([[:space:]]*chartVersion:) '[0-9.]+'|\1 '${chart}'|" "$file"
+            rm -f "$file.bak"
+        fi
+    done < <(get_update_files)
 }
 
 # Update policy helm chart values.yaml

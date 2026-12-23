@@ -1434,9 +1434,9 @@ hubClusterSets:
         dbPoolerImage: ''                      # PgBouncer image for both Poolers; '' = Operator default
         dbPrimaryUpdate: 'unsupervised'        # unsupervised | supervised (manual primary switchover)
         imageTagSuffix: '-fips'                # appended to GitLab image tags; '-fips' = GitLab's FIPS images, '' = standard images
-        # GitLab chart version for a new GitLab, one the installed Operator supports. '' = the one the
-        # Operator's CSV names, which GitLab Operator 3.6.4 and later leave empty: set it there.
-        chartVersion: ''
+        # GitLab chart version, one the installed Operator supports. Move it with gitlab-version.
+        # '' = the one the Operator's CSV names, which GitLab Operator 3.6.4 and later leave empty.
+        chartVersion: '10.6.3'
       # =======================================================================
       # JFrog Artifactory
       # =======================================================================
@@ -3662,10 +3662,10 @@ hubClusterSets:
       gitlab-version: 'gitlab-operator-kubernetes.v3.6.3'
       gitlab-source: certified-operators
       gitlab-source-namespace: openshift-marketplace
-      # Service modes: managed (default), external, or bundled
-      gitlab-db-mode: 'managed'                 # managed: CNPG HA, external: BYO, bundled: built-in
-      gitlab-redis-mode: 'managed'              # managed: Redis Sentinel, external: BYO, bundled: Bitnami
-      gitlab-object-storage-mode: 'managed'     # managed: NooBaa, external: BYO S3, bundled: MinIO
+      # Service modes: managed (default) or external
+      gitlab-db-mode: 'managed'                 # managed: CNPG HA, external: BYO
+      gitlab-redis-mode: 'managed'              # managed: Redis Sentinel, external: BYO
+      gitlab-object-storage-mode: 'managed'     # managed: NooBaa, external: BYO S3
       # External mode labels (only when mode is 'external'):
       gitlab-db-host: 'my-postgres.example.com'
       gitlab-redis-host: 'my-redis.example.com'
@@ -3675,7 +3675,6 @@ hubClusterSets:
       gitlab-praefect-replicas: '3'             # Praefect proxy replicas (default: 3)
       gitlab-gitaly-replicas: '3'               # Gitaly replicas per virtual storage (default: 3)
       gitlab-gitaly-storage-class: 'ocs-storagecluster-cephfs'  # StorageClass for Gitaly PVC (omit for cluster default; use RWX for multi-node)
-      gitlab-redis-storage-class: 'ocs-storagecluster-cephfs'   # StorageClass for bundled Redis PVC (omit for cluster default)
       gitlab-db-instances: '2'                  # PostgreSQL replicas (default: 2)
       gitlab-db-pooler-instances: '2'           # PgBouncer replicas (default: 2)
       gitlab-db-backups: 'true'                 # Enable CNPG backups (requires managed db + odf)

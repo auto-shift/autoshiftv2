@@ -69,17 +69,19 @@ Each backend defaults to `managed`. Override per-cluster via labels.
 
 | Label | Values | Default | Description |
 |-------|--------|---------|-------------|
-| `gitlab-db-mode` | managed / external / bundled | managed | PostgreSQL backend |
-| `gitlab-redis-mode` | managed / external / bundled | managed | Redis backend |
-| `gitlab-object-storage-mode` | managed / external / bundled | managed | Object storage backend |
+| `gitlab-db-mode` | managed / external | managed | PostgreSQL backend |
+| `gitlab-redis-mode` | managed / external | managed | Redis backend |
+| `gitlab-object-storage-mode` | managed / external | managed | Object storage backend |
 
 | Mode | Behavior |
 |------|----------|
 | **managed** | AutoShift deploys CNPG/Redis Sentinel/NooBaa (requires their operators) |
 | **external** | User provides connection secrets (see above) |
-| **bundled** | GitLab's built-in components (not recommended for production) |
 
-If `managed` is set but the required operator is not enabled, GitLab falls back to bundled automatically.
+GitLab chart 10 removed the PostgreSQL, Redis and MinIO that earlier charts bundled. Any other mode,
+`bundled` included, fails `policy-gitlab-instance` with a message. To leave `bundled`, follow the
+[GitLab migration steps](https://docs.gitlab.com/charts/installation/migration/bundled_chart_migration/)
+before you change the label, because changing it moves no data.
 
 ## Policy Chain
 
@@ -123,7 +125,6 @@ gitlab-source-namespace: openshift-marketplace
 
 # Storage classes (optional — omit to use cluster default)
 # gitlab-gitaly-storage-class: 'ocs-storagecluster-cephfs'  # StorageClass for Gitaly PVC; use RWX class to avoid Multi-Attach errors on multi-node clusters
-# gitlab-redis-storage-class: 'ocs-storagecluster-cephfs'   # StorageClass for bundled Redis PVC (only when gitlab-redis-mode: bundled)
 
 # Database sizing
 # gitlab-db-instances: '2'              # PostgreSQL replicas (default: 2)
@@ -161,7 +162,7 @@ hubClusterSets:
 
 `dbImage` is required to create `gitlab-db`. GitLab supports PostgreSQL 17 and 18, and CloudNativePG 1.31 and later create PostgreSQL 19 when no image is named, so the policy fails with a message instead. An existing database keeps the image it was created with; change `dbImage` only in a maintenance window, because a new major runs an offline in-place upgrade.
 
-`chartVersion` sets the GitLab chart version a new `GitLab` is created with. Left empty, the policy uses the version the installed Operator's CSV names in its `alm-examples`. GitLab Operator 3.6.4 and later leave that empty, and the Operator rejects a `GitLab` with no chart version, so on those the policy fails with a message until `chartVersion` names one the Operator supports. The policy applies that version to an existing `GitLab` too, so an Operator upgrade whose `alm-examples` names a newer chart upgrades GitLab. Each Operator release supports only its own few chart versions, so on 3.6.4 and later set `chartVersion` to a supported one with every Operator upgrade, or the existing `GitLab` stops reconciling. Move one minor at a time.
+`chartVersion` sets the GitLab chart version, for a new `GitLab` and an existing one. Each Operator release supports only its own few chart versions, listed newest first in the `CHART_VERSIONS` file of its [release tag](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tags), and its admission webhook rejects a `GitLab` that names any other, listing the ones it accepts. That message appears on `policy-gitlab-instance`. The webhook checks only changes, so it does not report an existing `GitLab` left on a chart that an Operator upgrade dropped. Change `chartVersion` with every Operator upgrade, one minor at a time. Left empty, the policy uses the version the installed Operator's CSV names in its `alm-examples`. GitLab Operator 3.6.4 and later name none, so a new `GitLab` then fails with a message, and an existing one keeps its version.
 
 `imageTagSuffix` sets the chart's `global.image.tagSuffix`. On a cluster installed in FIPS mode, set it to `-fips` so every GitLab component runs GitLab's FIPS images. It is a config value rather than a label because label values must start with a letter or digit.
 
