@@ -1,0 +1,31 @@
+# Live openshift-monitoring/cluster-monitoring-config, so the guarded read-modify-write policies
+# have work to do in CI: alertmanagerMain is already on infra nodes and prometheusK8s is not, so
+# policy-infra-monitoring sets the rest and policy-remove-infra-monitoring removes alertmanagerMain's.
+# alertmanagerMain also carries an administrator's own nodeSelector key and toleration, which the
+# remove policy must keep. prometheusK8s.retention and remoteWrite stand for the keys other writers
+# own, which both must keep; capacity 1000000 must come back as an integer, not 1e+06.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-monitoring-config
+  namespace: openshift-monitoring
+data:
+  config.yaml: |
+    alertmanagerMain:
+      nodeSelector:
+        node-role.kubernetes.io/infra: ""
+        example.com/zone: a
+      tolerations:
+      - key: node-role.kubernetes.io/infra
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/infra
+        effect: NoExecute
+      - key: example.com/dedicated
+        operator: Exists
+        effect: NoSchedule
+    prometheusK8s:
+      retention: 15d
+      remoteWrite:
+      - url: https://metrics.example.com/api/v1/write
+        queueConfig:
+          capacity: 1000000
