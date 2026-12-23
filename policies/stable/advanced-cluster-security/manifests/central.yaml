@@ -9,7 +9,6 @@ object-templates-raw: |
   {{hub- $monitoring := (index $acs "monitoring") hub}}
   {{hub- $exposeMetrics := (index $acs "exposeMetrics" | default "") hub}}
   {{hub- $configAsCode := (index $acs "configAsCode" | default "") hub}}
-  {{hub- $telemetry := (index $acs "telemetry") hub}}
   {{hub- $notifierEncryption := (index $acs "notifierSecretsEncryption" | default false) hub}}
   {{hub- $pinToNodes := (index $acs "pinToNodes" | default "") hub}}
   {{hub- $nodeSelector := (index $acs "nodeSelector" | default dict) hub}}
@@ -54,9 +53,9 @@ object-templates-raw: |
                 {{hub- if $dbStorageClass hub}}
                 storageClassName: '{{hub $dbStorageClass hub}}'
                 {{hub- end hub}}
-          {{hub- if $telemetry hub}}
+          {{hub- if hasKey $acs "telemetry" hub}}
           telemetry:
-            enabled: true
+            enabled: {{hub index $acs "telemetry" hub}}
           {{hub- end hub}}
           {{hub- if $notifierEncryption hub}}
           notifierSecretsEncryption:

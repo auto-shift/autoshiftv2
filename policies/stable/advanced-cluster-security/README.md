@@ -232,6 +232,10 @@ only. When `deploy` is `false`, set `endpoint` and label the cluster
 `centralEndpoint` resolves in this order: an explicit `endpoint`, then the in-cluster service on a
 hub that runs Central, then a lookup of Central's route on the owning hub.
 
+A hub that runs its own Central mints its own registration secret, `crs-<hub name>`, next to the ones
+for the clusters it manages, and registers with that Central. This holds when another hub manages it:
+the managing hub's Central is not involved. In `manual` mode, create that Secret on the hub itself.
+
 ## Policy Templates
 
 | Template | Scope | Description |

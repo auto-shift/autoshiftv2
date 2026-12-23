@@ -2759,7 +2759,7 @@ hubClusterSets:
         # installed inside each guest, which is in-guest software AutoShift does not manage.
         vmScanning: false
         configAsCode: ''                    # Enabled | Disabled — Central Config-as-Code component
-        telemetry: false                    # Central telemetry reporting
+        telemetry: false                    # Central telemetry; unset leaves the Operator default, enabled
         notifierSecretsEncryption: false    # encrypt notifier secrets at rest
         registryOverride: ''                # override the image registry, for disconnected mirrors
         # Scheduling applied once at the CR level, which the operator propagates to every
@@ -2811,7 +2811,7 @@ hubClusterSets:
         # exactly one cluster and revoking it affects only that cluster.
         registration:
           validFor: 168h                    # only has to cover mint -> registration
-          maxClusters: 1                    # registrations one token may perform; 0 = no limit
+          maxClusters: 1                    # registrations one token may perform, 1 or more
           # Blank builds registry.redhat.io/advanced-cluster-security/rhacs-roxctl-rhel9 at the tag
           # matching the installed operator version. That is a TAG on registry.redhat.io, not a
           # mirrored digest, so a disconnected deployment has to set this explicitly.

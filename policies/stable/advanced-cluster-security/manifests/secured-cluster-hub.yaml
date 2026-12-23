@@ -32,6 +32,14 @@ object-templates-raw: |
   {{hub- $networkPolicies := (index $acs "networkPolicies" | default "") hub}}
   {{hub- $vmScanning := (index $acs "vmScanning" | default false) hub}}
   {{hub- $monitoring := (index $acs "monitoring") hub}}
+  {{hub- if $centralDeploy hub}}
+  {{- /* Central must exist first: the Operator deploys a second scanner when it finds no Central here. */}}
+  {{- if not (lookup "platform.stackrox.io/v1alpha1" "Central" "stackrox" "stackrox-central-services") }}
+  {{- fail "acs: Central stackrox-central-services does not exist in stackrox yet. policy-acs-central creates it." }}
+  {{- end }}
+  {{hub- else if not (or $centralEndpoint $centralHost) hub}}
+  {{hub- fail "acs: acs-central is 'false' and no Central Route was found, so set config.acs.central.endpoint" hub}}
+  {{hub- end hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: platform.stackrox.io/v1alpha1

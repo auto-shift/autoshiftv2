@@ -60,6 +60,7 @@ object-templates-raw: |
   {{- $defaultValidFor := "168h" }}
   {{- $specs := list }}
   {{- $names := list }}
+  {{- $regs := list }}
   {{- $configMaps := (lookup "v1" "ConfigMap" "" "" "autoshift.io/rendered-config-map") | default dict }}
   {{- range $_, $cm := ($configMaps.items | default list) }}
   {{- $clusterName := (replace ".rendered-config" "" $cm.metadata.name) }}
@@ -71,16 +72,33 @@ object-templates-raw: |
   {{- /* Only clusters this deployment owns: with versionedClusterSets two deployments run
      against one hub and would otherwise mint for each other's clusters. */ -}}
   {{- if and (eq $acsOn "true") (or (empty $mc) (eq $mcOwningNs $cm.metadata.namespace)) }}
-  {{- $validFor := (index $reg "validFor" | default $defaultValidFor) }}
-  {{- $maxClusters := (index $reg "maxClusters" | default 1) }}
-  {{- $roxctlImage = (index $reg "roxctlImage" | default $defaultImage) }}
   {{- $names = append $names $clusterName }}
-  {{- $specs = append $specs (printf "'%s %s %v'" $clusterName $validFor $maxClusters) }}
+  {{- $regs = append $regs $reg }}
   {{- end }}
+  {{- end }}
+  {{- /* This hub runs Central, so its own SecuredCluster registers here too. When another hub
+     manages this one, none of the clusters above is this cluster. */ -}}
+  {{- $self := "{{hub .ManagedClusterName hub}}" }}
+  {{- if not (has $self $names) }}
+  {{- $names = append $names $self }}
+  {{- $regs = append $regs (`{{hub index (index $ownCfg "acs" | default dict) "registration" | default dict | toRawJson hub}}` | fromJson) }}
+  {{- end }}
+  {{- range $i, $clusterName := $names }}
+  {{- $reg := (index $regs $i) }}
+  {{- $validFor := (index $reg "validFor" | default $defaultValidFor) }}
+  {{- $maxClusters := 1 }}
+  {{- if hasKey $reg "maxClusters" }}
+  {{- $maxClusters = (index $reg "maxClusters") }}
+  {{- end }}
+  {{- /* roxctl reads 0 as no limit, which would let a leaked token register any number of clusters. */}}
+  {{- if not (regexMatch "^[1-9][0-9]*$" (toString $maxClusters)) }}
+  {{- fail (printf "acs: config.acs.registration.maxClusters for %s must be a whole number of 1 or more, got %q" $clusterName (toString $maxClusters)) }}
+  {{- end }}
+  {{- $roxctlImage = (index $reg "roxctlImage" | default $defaultImage) }}
+  {{- $specs = append $specs (printf "'%s %s %v'" $clusterName $validFor $maxClusters) }}
   {{- end }}
   {{- $specArgs := ($specs | join " ") }}
   {{- $jobName := (printf "acs-crs-generate-%s" (($names | join " ") | sha256sum | trunc 8)) }}
-  {{- if $names }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -223,4 +241,3 @@ object-templates-raw: |
               volumeMounts:
               - name: shared
                 mountPath: /shared
-  {{- end }}
