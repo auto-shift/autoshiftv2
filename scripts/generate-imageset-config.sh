@@ -1397,9 +1397,30 @@ get_operator_subscription_name() {
 
 # Extract enabled operators from values file
 # Uses dynamic discovery - only labels with {label}-subscription-name: are considered operators
+# operator_entry_channels prints "enabled|channel|source|source-namespace" for every labels block in a
+# values file (top level, each hubClusterSets, managedClusterSets and clusters entry) that names the
+# operator, one line per distinct record, in the order the file declares them (the first channel
+# becomes the package's defaultChannel). A field an entry leaves out is taken from the first entry
+# that sets it, as the policies read one file's labels.
+operator_entry_channels() {
+    local values_file="$1" label="$2"
+    # shellcheck disable=SC2016 # yq expression, not a shell expansion
+    LABEL="$label" yq -r '
+      strenv(LABEL) as $l |
+      [(.labels // {}), ((.hubClusterSets // {}, .managedClusterSets // {}, .clusters // {}) | .[] | (.labels // {}))] as $all |
+      ([$all[] | .[$l + "-channel"] | select(. != null)] | .[0] // "") as $ch |
+      ([$all[] | .[$l + "-source"] | select(. != null)] | .[0] // "") as $src |
+      ([$all[] | .[$l + "-source-namespace"] | select(. != null)] | .[0] // "") as $srcns |
+      $all[] | select(has($l + "-channel") or has($l)) |
+      ((.[$l] // "") | tostring) + "|" + ((.[$l + "-channel"] // $ch) | tostring) + "|" +
+        ((.[$l + "-source"] // $src) | tostring) + "|" + ((.[$l + "-source-namespace"] // $srcns) | tostring)
+    ' "$values_file" 2>/dev/null | tr -d "'\"\r" | awk '!seen[$0]++'
+}
+
 extract_operators() {
     local values_file="$1"
     local operators=()
+    local seen_labels="|"
 
     # Parse YAML to find enabled operators
     # Look for patterns like: operator-name: 'true' followed by operator-name-channel, operator-name-source
@@ -1417,8 +1438,14 @@ extract_operators() {
             fi
         elif echo "$line" | grep -qE "^[[:space:]]*[a-z0-9-]+:[[:space:]]*['\"]?true['\"]?"; then
             label_name=$(echo "$line" | sed -E 's/^[[:space:]]*([a-z0-9-]+):[[:space:]]*['\''"]?true['\''"]?.*/\1/')
+        elif echo "$line" | grep -qE "^[[:space:]]*[a-z0-9-]+-channel:"; then
+            # A channel override in an entry that inherits the enable flag, such as a cluster file
+            # changing only quay-channel.
+            label_name=$(echo "$line" | sed -E 's/^[[:space:]]*([a-z0-9-]+)-channel:.*/\1/')
         fi
+        [[ "$seen_labels" == *"|$label_name|"* ]] && continue
         if [[ -n "$label_name" ]]; then
+            seen_labels+="$label_name|"
 
             # Get operator subscription name - returns empty for non-operators
             # This is the ONLY filter needed: if no subscription-name mapping exists, it's not an operator
@@ -1428,17 +1455,40 @@ extract_operators() {
             # Skip if no operator name found (not an operator)
             [[ -z "$operator_name" ]] && continue
 
-            # Extract operator details from entire file (not just next 10 lines)
-            local channel source source_namespace install_plan_approval
-            channel=$(grep -E "^[[:space:]]*$label_name-channel:" "$values_file" | head -1 | sed 's/.*:[[:space:]]*//' | tr -d "'" | tr -d '"' | tr -d '\r')
-            source=$(grep -E "^[[:space:]]*$label_name-source:" "$values_file" | head -1 | sed 's/.*:[[:space:]]*//' | tr -d "'" | tr -d '"' | tr -d '\r')
-            source_namespace=$(grep -E "^[[:space:]]*$label_name-source-namespace:" "$values_file" | head -1 | sed 's/.*:[[:space:]]*//' | tr -d "'" | tr -d '"' | tr -d '\r')
-
-            # A missing field used to drop the operator without a word. The policy's own default would
-            # apply on the cluster, but this script cannot read it, so name the gap and fail.
-            if [[ -n "$channel" && -n "$source" && -n "$source_namespace" ]]; then
-                echo "$operator_name|$channel|$source|$source_namespace"
-            else
+            # Each cluster set or cluster subscribes to its own <label>-channel, so emit one record per
+            # entry. A file whose entries use different channels of one operator mirrors them all.
+            local entries entry_on channel source source_namespace found=""
+            entries=$(operator_entry_channels "$values_file" "$label_name") || entries=""
+            local inherits enabled_here=""
+            grep -qE "^[[:space:]]*${label_name}:[[:space:]]*['\"]?true['\"]?" "$values_file" && enabled_here=1
+            while IFS='|' read -r entry_on channel source source_namespace; do
+                [[ -z "$channel$source$source_namespace" ]] && continue
+                # The runtime trims label values, so 'true ' enables the operator too.
+                entry_on="${entry_on//[[:space:]]/}"
+                inherits=""
+                if [[ "$ALL_OPERATORS" != "true" ]]; then
+                    [[ "$entry_on" == "false" ]] && continue
+                    # No enable flag of its own: the entry inherits it, and the merge keeps its channel
+                    # only if another entry or file enables the operator.
+                    [[ "$entry_on" != "true" ]] && inherits="~"
+                fi
+                if [[ -n "$inherits" ]]; then
+                    # Only the channel is taken from an inheriting entry: the source comes from the
+                    # entry that enables the operator, possibly in another file, so none is required.
+                    [[ -n "$channel" ]] && echo "~$operator_name|$channel||"
+                    continue
+                fi
+                found=1
+                # A missing field used to drop the operator without a word. The policy's own default
+                # would apply on the cluster, but this script cannot read it, so name the gap and fail.
+                if [[ -n "$channel" && -n "$source" && -n "$source_namespace" ]]; then
+                    echo "$operator_name|$channel|$source|$source_namespace"
+                else
+                    log_error "$(basename "$values_file"): $label_name is enabled but $label_name-channel, -source or -source-namespace is not set" >&2
+                    touch "$EXTRACT_ERRORS_FILE"
+                fi
+            done <<< "$entries"
+            if [[ -z "$found" && ( -n "$enabled_here" || "$ALL_OPERATORS" == "true" ) ]]; then
                 log_error "$(basename "$values_file"): $label_name is enabled but $label_name-channel, -source or -source-namespace is not set" >&2
                 touch "$EXTRACT_ERRORS_FILE"
             fi
@@ -1477,6 +1527,7 @@ extract_and_log_operators_multi() {
     local operator_channels=""
     local operator_sources=""
     local operator_source_namespaces=""
+    local inherited=()
     
     # Process each values file
     for values_file in "${values_files_array[@]}"; do
@@ -1522,6 +1573,10 @@ extract_and_log_operators_multi() {
             [[ -z "$operator_info" ]] && continue
             
             IFS='|' read -r name channel source source_namespace <<< "$operator_info"
+            if [[ "$name" == "~"* ]]; then
+                inherited+=("${name#\~}|$channel")
+                continue
+            fi
             
             # Add operator if not seen before, or add channel if operator exists with different channel
             if [[ "$operator_names" != *"|$name|"* ]]; then
@@ -1538,6 +1593,17 @@ extract_and_log_operators_multi() {
                 fi
             fi
         done < <(extract_operators "$input_file")
+    done
+
+    # Channels from entries that inherit the enable flag count once some entry enables the operator.
+    local entry
+    for entry in ${inherited[@]+"${inherited[@]}"}; do
+        name="${entry%%|*}"
+        channel="${entry#*|}"
+        if [[ "$operator_names" == *"|$name|"* && "$operator_channels" != *"|$name:$channel|"* ]]; then
+            operator_channels+="|$name:$channel|"
+            log_step "Added inherited channel for operator: $name (channel: $channel)" >&2
+        fi
     done
     
     # Convert back to the expected format, handling multiple channels per operator
@@ -1581,45 +1647,6 @@ extract_and_log_operators_multi() {
         # Add to operators array
         operators+=("$name|$channels_for_operator|$source|$source_namespace")
     done
-    
-    printf '%s\n' "${operators[@]}"
-}
-
-# Extract and log operators (with deduplication) - single file version
-extract_and_log_operators() {
-    local values_file="$1"
-    local include_acm="$2"  # New parameter to control ACM inclusion
-    local operators=()
-    local seen_operators=""
-    
-    # Include ACM first only if requested (when processing operators)
-    if [[ "$include_acm" == "true" ]]; then
-        local acm_info
-        acm_info=$(extract_acm_operator "$values_file")
-        if [[ -n "$acm_info" ]]; then
-            operators+=("$acm_info")
-            IFS='|' read -r name channel source source_namespace <<< "$acm_info"
-            seen_operators+="$name|$channel "
-        fi
-    fi
-    
-    # Then add other enabled operators
-    while IFS= read -r operator_info; do
-        [[ -z "$operator_info" ]] && continue
-        
-        IFS='|' read -r name channel source source_namespace <<< "$operator_info"
-        local operator_key="$name|$channel"
-        
-        # Skip if we've already seen this operator with same channel (including ACM)
-        if [[ " $seen_operators " == *" $operator_key "* ]]; then
-            continue
-        fi
-        
-        operators+=("$operator_info")
-        seen_operators+="$operator_key "
-        
-        log_step "Found enabled operator: $name (channel: $channel, source: $source)" >&2
-    done < <(extract_operators "$values_file")
     
     printf '%s\n' "${operators[@]}"
 }
@@ -1690,27 +1717,11 @@ EOF
 
         # Extract operators from multiple values files (include ACM when processing operators)
         local operators=()
-        if [[ ${#values_files_array[@]} -eq 1 ]]; then
-            # Single file: use original function
-            # Resolve the file path (same logic as elsewhere in the script)
-            local single_file="${values_files_array[0]}"
-            single_file=$(echo "$single_file" | xargs)
-            if [[ "$single_file" == /* ]]; then
-                : # absolute path, use as-is
-            elif [[ -f "$single_file" ]]; then
-                : # file exists at relative path, use as-is
-            elif [[ -f "autoshift/$single_file" ]]; then
-                single_file="autoshift/$single_file"
-            fi
-            while IFS= read -r line; do
-                operators+=("$line")
-            done < <(extract_and_log_operators "$single_file" "true")
-        else
-            # Multiple files: use new multi-file function
-            while IFS= read -r line; do
-                operators+=("$line")
-            done < <(extract_and_log_operators_multi "${values_files_array[@]}")
-        fi
+        # One file or several: channels are merged per package, so entries asking for different
+        # channels of one package are mirrored and their pins validated together.
+        while IFS= read -r line; do
+            operators+=("$line")
+        done < <(extract_and_log_operators_multi "${values_files_array[@]}")
 
         if [[ -e "$EXTRACT_ERRORS_FILE" ]]; then
             rm -f "$output_file"

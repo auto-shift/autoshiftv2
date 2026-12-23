@@ -21,11 +21,16 @@ spec:
     name: '{{ .Values.operatorGroupName | default (printf "{{ with (lookup \"operators.coreos.com/v1\" \"OperatorGroup\" \"%s\" \"\").items }}{{ (index . 0).metadata.name }}{{ else }}%s{{ end }}" .Values.namespace .Values.namespace) }}'
     namespace: {{ .Values.namespace }}
     {{- /* targetNamespaces (optional): pass a list to install in Own/SingleNamespace mode. Omitted by
-          default -> AllNamespaces (cluster-scoped) OperatorGroup. Values pass through verbatim, so an
-          entry may be a literal namespace or an ACM lookup. */}}
+          default -> AllNamespaces (cluster-scoped) OperatorGroup. Values pass through verbatim: a list
+          entry may be a literal namespace or an ACM lookup, and a string is an ACM template that
+          resolves to the list, such as one that returns [] to switch a cluster to AllNamespaces. */}}
     {{- with .Values.targetNamespaces }}
+    {{- if kindIs "string" . }}
+    targetNamespaces: {{ toYaml . }}
+    {{- else }}
     targetNamespaces:
     {{- toYaml . | nindent 6 }}
+    {{- end }}
     {{- end }}
   subscription:
     name: '{{ .Values.subscription.name }}'

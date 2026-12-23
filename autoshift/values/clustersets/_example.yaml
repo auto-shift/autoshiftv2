@@ -1590,7 +1590,7 @@ hubClusterSets:
       aap:
         # Pin operator versions, as for every operator below.
         # versions:
-        #   - 'aap-operator.vX.Y.Z-0.<build>'   # stable-X.Y is namespace-scoped; never switch to stable-X.Y-cluster-scoped
+        #   - 'aap-operator.vX.Y.Z-0.<build>'   # a CSV of the channel in aap-channel
         # startingCSV: 'aap-operator.vX.Y.Z-0.<build>'
         # AnsibleAutomationPlatform spec. Any spec field is accepted. Merged over a base of
         # controller on, Hub on, EDA and Lightspeed off, redis_mode standalone, and over what
@@ -3105,6 +3105,12 @@ hubClusterSets:
       aap-source: redhat-operators
       aap-source-namespace: openshift-marketplace
       aap-version: 'aap-operator.v2.7.0-0.1796272882'
+      # Install mode. 'true' installs the Operator cluster-scoped, watching every namespace. Also set
+      # aap-channel to the cluster-scoped channel, for example stable-2.7-cluster-scoped.
+      aap-cluster-scoped: 'false'
+      # 'false' installs the Operator only, for platforms that create their own instance (such as
+      # OSAC); the instance, its readiness tests and the console link are not placed.
+      aap-instance: 'true'
       # Modes. Each also places a policy of its own. Instance settings live in config.aap.instance.
       aap-noobaa-s3-storage: 'false'         # 'true' creates a NooBaa bucket and backs Hub with it
       aap-custom-cabundle: 'false'           # 'true' injects the cluster CA bundle as user-ca-bundle
