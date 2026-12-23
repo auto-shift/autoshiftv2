@@ -4,7 +4,9 @@
 # Red Hat Quay on two CloudNativePG clusters that AutoShift provisions. The connections come from
 # the application Secrets CloudNativePG generates, stubbed in tools/testdata/quay-secrets.yaml. The
 # configSecretRef Secret in cluster/ still holds a DB_URI and clair-config.yaml from an earlier
-# external setup, and both databases must still come from CloudNativePG.
+# external setup, and both databases must still come from CloudNativePG. Object storage is managed, so
+# NooBaa in cluster/ must be Ready. The registry is read-only, and the one monitoring Role that does
+# not exist yet is created.
 clusters:
   quay-managed-db:
     labels:
@@ -13,3 +15,8 @@ clusters:
       quay-db-mode: 'managed'
       quay-db-instances: '3'
       quay-clair-db-instances: '3'
+    config:
+      quay:
+        components:
+          objectstorage: true
+        readOnly: true

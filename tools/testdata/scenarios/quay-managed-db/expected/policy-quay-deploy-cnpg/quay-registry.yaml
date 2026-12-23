@@ -4,8 +4,11 @@ metadata:
   name: registry
   namespace: quay-enterprise
 spec:
+  readOnly: true
   components:
     - kind: postgres
       managed: false
     - kind: clairpostgres
       managed: false
+    - kind: objectstorage
+      managed: true
