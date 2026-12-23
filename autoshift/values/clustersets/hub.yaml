@@ -229,6 +229,11 @@ hubClusterSets:
               rhel-vex:
                 compressed_file_timeout: 30m
     labels:
+      # Recommended for new clusters and untrusted users (RHSB-2026-022): namespace admin and edit users
+      # lose their rights on operator resources. Read policies/stable/olm-config/README.md first.
+      # olm-disable-role-aggregation: 'true'
+      # Fewer large objects in etcd: turns off OLM's copy of each cluster-wide operator's CSV in every namespace.
+      # olm-disable-copied-csvs: 'true'
       # OpenShift version for cluster deployment and image mirroring
       openshift-version: '4.22.18'
       self-managed: 'true'

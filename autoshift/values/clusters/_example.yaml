@@ -119,12 +119,15 @@ clusters:
       gpu-nodes-spot: 'false'
       gpu-nodes-accelerator: 'nvidia-l4'     # cluster-api/accelerator; blank = derived from the instance type
 
-      # =======================================================================
-      # Master Nodes (SNO / Compact clusters)
-      # =======================================================================
       ### OLM configuration (policies/stable/olm-config)
       # Turns off OLM's copied CSVs: fewer large objects in etcd on clusters with many namespaces.
       olm-disable-copied-csvs: 'true'
+      # Turns off OLM Classic role aggregation (RHSB-2026-022). Grant needed access with explicit RBAC first.
+      olm-disable-role-aggregation: 'true'
+
+      # =======================================================================
+      # Master Nodes (SNO / Compact clusters)
+      # =======================================================================
       master-nodes: 'true'
 
       # =======================================================================
