@@ -1,0 +1,19 @@
+# Persistent storage for the platform Prometheus on a cluster whose cluster-monitoring-config
+# already has keys other writers own: enableUserWorkload (user-workload-monitoring) and an infra
+# nodeSelector on alertmanagerMain (infra-nodes). Guards the merge in policy-cluster-monitoring-config:
+# the fragment is added, maps merge key by key, and the existing keys survive. alertmanagerMain
+# gets the volumeClaimTemplate _example.yaml declares next to the existing infra nodeSelector.
+clusters:
+  cmon-merge:
+    labels:
+      cluster-monitoring: 'true'
+    config:
+      clusterMonitoring:
+        prometheusK8s:
+          retention: '7d'
+          volumeClaimTemplate:
+            spec:
+              storageClassName: 'standard-csi'
+              resources:
+                requests:
+                  storage: '50Gi'
