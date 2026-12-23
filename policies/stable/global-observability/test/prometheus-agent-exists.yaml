@@ -1,10 +1,26 @@
+# The agent names differ between Red Hat Advanced Cluster Management releases, so they come from the
+# add-on's own list of configs for the global placement.
 object-templates-raw: |
-  {{hub- range $name := (list "mcoa-default-platform-metrics-collector-global" "mcoa-default-user-workload-metrics-collector-global") hub}}
+  {{- $names := list }}
+  {{- $addon := (lookup "addon.open-cluster-management.io/v1alpha1" "ClusterManagementAddOn" "" "multicluster-observability-addon") | default dict }}
+  {{- range $p := (dig "spec" "installStrategy" "placements" (list) $addon) }}
+  {{- if and (eq $p.name "global") (eq $p.namespace "open-cluster-management-global-set") }}
+  {{- range $c := (dig "configs" (list) $p) }}
+  {{- if and (eq $c.resource "prometheusagents") (eq $c.namespace "open-cluster-management-observability") }}
+  {{- $names = append $names $c.name }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if not $names }}
+  {{- fail "global-observability: ClusterManagementAddOn multicluster-observability-addon lists no PrometheusAgent for the global placement" }}
+  {{- end }}
+  {{- range $name := $names }}
     - complianceType: musthave
       objectDefinition:
         apiVersion: monitoring.rhobs/v1alpha1
         kind: PrometheusAgent
         metadata:
-          name: {{hub $name hub}}
+          name: {{ $name }}
           namespace: open-cluster-management-observability
-  {{hub- end hub}}
+  {{- end }}
