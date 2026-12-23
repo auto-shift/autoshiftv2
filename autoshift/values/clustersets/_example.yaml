@@ -469,6 +469,10 @@ hubClusterSets:
               version: '4.22.0'                    # Red Hat Enterprise Linux CoreOS version string
               cpuArchitecture: x86_64              # x86_64, arm64, s390x or ppc64le
               url: 'https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rhcos/4.22/4.22.0/rhcos-4.22.0-x86_64-live.x86_64.iso'
+        # NetworkPolicies in open-cluster-management and open-cluster-management-observability. ACM 5.0
+        # and later; the Operator default is on.
+        networkPolicies:
+          enabled: true
         observability:
           # external-s3 only. Bucket, endpoint, and TLS live here. The Secret named by
           # source holds access-key and secret-key. Create that
@@ -493,9 +497,15 @@ hubClusterSets:
             platformLogs: 'false'
             platformMetrics: 'true'
             platformMetricsUI: 'false'        # Perses dashboards; needs platformMetrics
+            platformAlerts: 'true'            # forward platform alerts, off by default; needs platformMetrics
             userWorkloadLogs: 'false'
             userWorkloadMetrics: 'true'
             userWorkloadTraces: 'false'
+            userWorkloadAlerts: 'true'        # off by default; needs userWorkloadMetrics
+          # Observability gateway timeouts. Omit them for the Operator defaults shown here.
+          advanced:
+            queryTimeout: 300s
+            writeTimeout: 720s
           customMetrics:
             platform:
               # not in the default allowlist, so turning it on is observable

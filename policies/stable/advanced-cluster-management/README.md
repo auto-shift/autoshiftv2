@@ -41,11 +41,15 @@ ACM is a **bootstrap operator**: the root-level `advanced-cluster-management/` H
 
 ## Capabilities
 
-`policy-acm-observability` writes `spec.capabilities` on the `MultiClusterObservability` object from `config.acm.observability.capabilities`. Each capability is turned on by its own `enabled: true`; an empty block is present but off. `platformMetrics`, `userWorkloadMetrics` and `platformAnalytics` (right-sizing) default to `"true"`. `platformLogs`, `userWorkloadLogs`, `userWorkloadTraces`, `platformMetricsUI` (Perses dashboards) and `incidentDetection` default to `"false"`, because each starts a pipeline with prerequisites of its own. Set a toggle to change it. `scrapeInterval`, `logLevel`, and `additionalRemoteWrites` live under `config.globalObservability` and are read by the global-observability rollup.
+`policy-acm-observability` writes `spec.capabilities` on the `MultiClusterObservability` object from `config.acm.observability.capabilities`. Each capability is turned on by its own `enabled: true`; an empty block is present but off. `platformMetrics`, `userWorkloadMetrics` and `platformAnalytics` (right-sizing) default to `"true"`. `platformLogs`, `userWorkloadLogs`, `userWorkloadTraces`, `platformMetricsUI` (Perses dashboards), `incidentDetection`, `platformAlerts` and `userWorkloadAlerts` default to `"false"`, because each starts a pipeline with prerequisites of its own. Set a toggle to change it. `scrapeInterval`, `logLevel`, and `additionalRemoteWrites` live under `config.globalObservability` and are read by the global-observability rollup.
+
+Right-sizing and `platformMetricsUI` deliver Perses dashboards to the hub. The Cluster Observability Operator admits a dashboard only from an account that holds its `authorization.observability.openshift.io` permissions, so the same policy creates the ClusterRole `autoshift-acm-perses-writer`, which Red Hat Advanced Cluster Management aggregates into its work agent. The role covers Perses dashboards and data sources only.
 
 ## Object storage
 
 `autoshift.io/acm-observability` enables the stack. `autoshift.io/acm-observability-storage` chooses where Thanos stores metrics. The two modes are separate policies, so a hub on external S3 is not held for Red Hat OpenShift Data Foundation.
+
+The storage policy runs first. Red Hat Advanced Cluster Management 5.0 rejects a `MultiClusterObservability` object whose object storage Secret is missing, so `policy-acm-observability` waits until `policy-acm-observability-storage-test` finds `thanos-object-storage`.
 
 | Value | What runs |
 |---|---|

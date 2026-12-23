@@ -907,7 +907,8 @@ get_default_channel() {
 # multicluster-engine channels for the mirrored Red Hat Advanced Cluster Management channels,
 # whatever the catalog's default channel is. From 2.17 the versions match: release-2.17 installs
 # multicluster-engine from stable-2.17. Before that it ran five minors behind: release-2.16 installs
-# stable-2.11. Prints them comma-separated, or nothing when no release-X.Y channel is mirrored.
+# stable-2.11. From 5.0 the catalog also has stable-X.Y, the same content as release-X.Y. Prints them
+# comma-separated, or nothing when neither channel form is mirrored.
 get_acm_mce_channels() {
     local redhat_operators="$1"
     local package_info name channels channel major minor mce=""
@@ -918,9 +919,9 @@ get_acm_mce_channels() {
         IFS=',' read -ra chans <<< "$channels"
         for channel in "${chans[@]}"; do
             channel=$(echo "$channel" | xargs)
-            [[ "$channel" =~ ^release-([0-9]+)\.([0-9]+)$ ]] || continue
-            major="${BASH_REMATCH[1]}"
-            minor="${BASH_REMATCH[2]}"
+            [[ "$channel" =~ ^(release|stable)-([0-9]+)\.([0-9]+)$ ]] || continue
+            major="${BASH_REMATCH[2]}"
+            minor="${BASH_REMATCH[3]}"
             if [[ "$major" == "2" && "$minor" -lt 17 ]]; then
                 minor=$((minor - 5))
             fi

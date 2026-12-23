@@ -6,6 +6,7 @@ Returns newline-separated error strings (empty string = no errors).
 {{/*
 Validate an osImages list. Called with dict "path" (full field prefix for errors) "images" (list).
 Shared so config.acm.provisioning.osImages and the deprecated disconnected.osImages agree.
+rootFSUrl is accepted but not rendered: the Assisted Service ignores it.
 */}}
 {{- define "autoshift.validate-os-images" -}}
   {{- $path := .path -}}
