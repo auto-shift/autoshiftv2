@@ -1,0 +1,35 @@
+# Red Hat's mitigation for RHSB-2026-022, https://access.redhat.com/kb/7151091. The Operator fences any node a
+# FenceAgentsRemediation names, and runs the fence agent of a template, whichever namespace it is in.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: autoshift-far-namespace
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - fence-agents-remediation.medik8s.io
+        apiVersions:
+          - '*'
+        operations:
+          - CREATE
+        resources:
+          - fenceagentsremediations
+          - fenceagentsremediationtemplates
+  validations:
+    - expression: >-
+        request.namespace == 'openshift-workload-availability' ||
+        authorizer.group('fence-agents-remediation.medik8s.io').resource(request.resource.resource).check('create').allowed()
+      reason: Forbidden
+      message: Outside openshift-workload-availability, this requires cluster-wide permission to create the resource.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: autoshift-far-namespace
+spec:
+  policyName: autoshift-far-namespace
+  validationActions:
+    - Deny
+    - Audit

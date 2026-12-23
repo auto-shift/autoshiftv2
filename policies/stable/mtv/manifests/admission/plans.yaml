@@ -1,0 +1,57 @@
+# Red Hat's mitigation for RHSB-2026-022, https://access.redhat.com/kb/7151064. The Operator runs a migration
+# with its own cluster-wide rights, so the caller must be able to read the Secrets of every namespace it names.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: autoshift-mtv-plans
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - forklift.konveyor.io
+        apiVersions:
+          - '*'
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - plans
+          - conversions
+  variables:
+    - name: targetNamespace
+      expression: object.?spec.?targetNamespace.orValue('')
+    - name: connectionNamespace
+      expression: object.?spec.?connection.?secret.?namespace.orValue('')
+    - name: diskEncryptionNamespace
+      expression: object.?spec.?diskEncryption.?secret.?namespace.orValue('')
+  validations:
+    - expression: >-
+        request.resource.resource != 'plans' || !has(object.spec) || !has(object.spec.virtV2vImage)
+      reason: Forbidden
+      message: Omit spec.virtV2vImage from the Plan.
+    - expression: >-
+        variables.targetNamespace != '' &&
+        authorizer.group('').resource('secrets').namespace(variables.targetNamespace).check('get').allowed()
+      reason: Forbidden
+      message: You must have get permission on Secrets in spec.targetNamespace.
+    - expression: >-
+        variables.connectionNamespace == '' ||
+        authorizer.group('').resource('secrets').namespace(variables.connectionNamespace).check('get').allowed()
+      reason: Forbidden
+      message: You must have get permission on Secrets in spec.connection.secret.namespace.
+    - expression: >-
+        variables.diskEncryptionNamespace == '' ||
+        authorizer.group('').resource('secrets').namespace(variables.diskEncryptionNamespace).check('get').allowed()
+      reason: Forbidden
+      message: You must have get permission on Secrets in spec.diskEncryption.secret.namespace.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: autoshift-mtv-plans
+spec:
+  policyName: autoshift-mtv-plans
+  validationActions:
+    - Deny
+    - Audit

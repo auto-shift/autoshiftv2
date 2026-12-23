@@ -168,3 +168,12 @@ oc get nodefeaturerule -n openshift-nfd
 - [Node Feature Discovery Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/specialized_hardware_and_driver_enablement/psap-node-feature-discovery-operator)
 - [NVIDIA GPU architecture](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/hardware_accelerators/nvidia-gpu-architecture)
 - [AMD GPU Operator](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/hardware_accelerators/amd-gpu-operator)
+
+## Who can create NodeFeature objects
+
+`policy-nfd-admission` applies part of Red Hat's mitigation for [RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022), described in
+[KCS 7151460](https://access.redhat.com/kb/7151460). The Operator labels nodes from a `NodeFeature` in any
+namespace, and namespace `edit` users can create one. The policy allows a `NodeFeature` only in
+`openshift-nfd`, or from a caller that can patch nodes.
+
+The Operator ships its own admission policy, `nfd-nodefeaturerule-access`, for `NodeFeatureRule`.

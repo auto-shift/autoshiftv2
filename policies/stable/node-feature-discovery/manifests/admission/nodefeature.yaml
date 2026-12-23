@@ -1,0 +1,36 @@
+# Part of Red Hat's mitigation for RHSB-2026-022, https://access.redhat.com/kb/7151460. The Operator labels nodes
+# from a NodeFeature in any namespace. It ships its own admission policy for NodeFeatureRule.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: autoshift-nfd-nodefeature
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - nfd.k8s-sigs.io
+          - nfd.openshift.io
+        apiVersions:
+          - '*'
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - nodefeatures
+  validations:
+    - expression: >-
+        request.namespace == 'openshift-nfd' ||
+        authorizer.group('').resource('nodes').check('patch').allowed()
+      reason: Forbidden
+      message: Outside openshift-nfd, a NodeFeature requires permission to patch nodes.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: autoshift-nfd-nodefeature
+spec:
+  policyName: autoshift-nfd-nodefeature
+  validationActions:
+    - Deny
+    - Audit

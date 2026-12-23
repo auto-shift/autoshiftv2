@@ -1,0 +1,20 @@
+# Read by the admission policies of policy-odf-bucket-admission. Without it they deny every request.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $access := (dig "odf" "bucketAccess" dict $cfg) hub}}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: autoshift-odf-bucket-access
+        namespace: openshift-storage
+      data:
+        bucketclassNamespaces: '{{hub index $access "bucketClassNamespaces" | default list | join "," hub}}'
+        privilegedObcNamespaces: '{{hub index $access "privilegedNamespaces" | default list | join "," hub}}'
+        {{hub- range $name, $namespaces := (index $access "storageClasses" | default dict) hub}}
+        'storageclass.{{hub $name hub}}': '{{hub $namespaces | default list | join "," hub}}'
+        {{hub- end hub}}
+        {{hub- range $name, $namespaces := (index $access "bucketClasses" | default dict) hub}}
+        'bucketclass.{{hub $name hub}}': '{{hub $namespaces | default list | join "," hub}}'
+        {{hub- end hub}}

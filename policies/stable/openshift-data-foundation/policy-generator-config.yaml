@@ -120,3 +120,20 @@ policies:
       - name: policy-storage-cluster-test
     manifests:
       - path: manifests/odf-console-plugin.yaml
+  # 9) Who can create a BucketClass, and what an ObjectBucketClaim can ask for. Only clusters with
+  #    odf-restrict-buckets: 'true'. The allowlist comes first: without it the admission policies deny
+  #    every ObjectBucketClaim outside openshift-storage.
+  - name: policy-odf-bucket-access
+    dependencies:
+      - name: policy-odf-operator-install
+    placement:
+      placementPath: placement-odf-restrict-buckets.yaml
+    manifests:
+      - path: manifests/bucket-access/allowlist.yaml
+  - name: policy-odf-bucket-admission
+    dependencies:
+      - name: policy-odf-bucket-access
+    placement:
+      placementPath: placement-odf-restrict-buckets.yaml
+    manifests:
+      - path: manifests/bucket-admission

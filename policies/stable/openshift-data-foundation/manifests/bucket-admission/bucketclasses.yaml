@@ -1,0 +1,61 @@
+# Red Hat's mitigation for RHSB-2026-022, https://access.redhat.com/kb/7151405.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: autoshift-odf-bucketclasses
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - noobaa.io
+        apiVersions:
+          - '*'
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - bucketclasses
+  variables:
+    - name: allowed
+      expression: >-
+        params.?data[?'bucketclassNamespaces'].orValue('').split(',').exists(n, n == request.namespace)
+    - name: owner
+      expression: >-
+        object.?metadata.?labels[?'noobaa-operator'].orValue('')
+    - name: oldOwner
+      expression: >-
+        oldObject == null ? '' : oldObject.?metadata.?labels[?'noobaa-operator'].orValue('')
+  validations:
+    - expression: >-
+        variables.allowed || (request.operation == 'UPDATE' && object.?spec == oldObject.?spec)
+      reason: Forbidden
+      message: A BucketClass can only be created or changed in openshift-storage or in a namespace listed in config.odf.bucketAccess.bucketClassNamespaces.
+    - expression: >-
+        variables.allowed || variables.owner == variables.oldOwner
+      reason: Forbidden
+      message: The noobaa-operator label of a BucketClass cannot be changed in this namespace.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: autoshift-odf-bucketclasses
+spec:
+  policyName: autoshift-odf-bucketclasses
+  validationActions:
+    - Deny
+    - Audit
+  paramRef:
+    name: autoshift-odf-bucket-access
+    namespace: openshift-storage
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - openshift-storage

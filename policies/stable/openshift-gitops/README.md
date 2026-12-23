@@ -63,3 +63,18 @@ folded scalar, hub templates have no comment syntax, and a `#` line there is fol
 
 See [Argo CD agent](../../../docs/gitops-agent.md) for the user-facing guide and
 [gitops-dev](../gitops-dev/README.md) for the per-team agents.
+
+## Who can create an Argo CD instance
+
+`policy-gitops-admission` applies Red Hat's mitigation for [RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022), described in
+[KCS 7151173](https://access.redhat.com/kb/7151173). The Operator gives the ServiceAccounts of an instance admin
+rights in its namespace, or in the cluster for a cluster-scoped instance, so the caller must already be
+able to grant them:
+
+| Request | The caller must be able to create |
+|---|---|
+| New `ArgoCD`, or a new or changed `NamespaceManagement` | `roles` and `rolebindings` in the namespace |
+| New `ArgoCD` in a namespace listed in `ARGOCD_CLUSTER_CONFIG_NAMESPACES` | also `clusterroles` and `clusterrolebindings` |
+
+A namespace `admin` can still create an instance in their own namespace. A namespace `edit` user cannot.
+Existing instances are not affected.

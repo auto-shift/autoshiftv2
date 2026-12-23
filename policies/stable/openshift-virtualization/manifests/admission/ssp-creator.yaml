@@ -1,0 +1,34 @@
+# Red Hat's mitigation for RHSB-2026-022, https://access.redhat.com/kb/7151056. An SSP in another namespace
+# moves a cluster-wide ClusterRoleBinding to a ServiceAccount in that namespace.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: autoshift-virt-ssp-creator
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - ssp.kubevirt.io
+        apiVersions:
+          - '*'
+        operations:
+          - CREATE
+        resources:
+          - ssps
+  validations:
+    - expression: >-
+        request.namespace == 'openshift-cnv' &&
+        request.userInfo.username == 'system:serviceaccount:openshift-cnv:hyperconverged-cluster-operator'
+      reason: Forbidden
+      message: Only the HyperConverged Cluster Operator can create an SSP, in openshift-cnv.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: autoshift-virt-ssp-creator
+spec:
+  policyName: autoshift-virt-ssp-creator
+  validationActions:
+    - Deny
+    - Audit

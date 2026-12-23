@@ -27,6 +27,13 @@ policyDefaults:
   placement:
     placementPath: placement.yaml
 policies:
+  # Who can create or change a Plan or Conversion. Only clusters with mtv-restrict-plans: 'true', because
+  # it also applies to changes to existing Plans.
+  - name: policy-mtv-admission
+    placement:
+      placementPath: placement-restrict-plans.yaml
+    manifests:
+      - path: manifests/admission/plans.yaml
   # 1) Operator install: raw Namespace (PG wraps -> ConfigurationPolicy) + first-class OperatorPolicy.
   #    2 manifests -> a directory (wildcard).
   - name: policy-mtv-operator-install
