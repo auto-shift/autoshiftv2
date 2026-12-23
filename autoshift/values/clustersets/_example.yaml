@@ -1722,10 +1722,14 @@ hubClusterSets:
       #   versions:
       #     - 'gitlab-runner-operator.vX.Y.Z'
       #   startingCSV: 'gitlab-runner-operator.vX.Y.Z'
-      # kiali:
-      #   versions:
-      #     - 'kiali-ossm.vX.Y.Z'
-      #   startingCSV: 'kiali-ossm.vX.Y.Z'
+      kiali:
+        # Namespaces that can hold a Kiali or OSSMConsole resource, added to openshift-operators and
+        # istio-system. Kiali Operator 2.33.3 and later ignore those resources anywhere else.
+        allowedNamespaces:
+          - 'my-kiali'
+        # versions:
+        #   - 'kiali-operator.vX.Y.Z'
+        # startingCSV: 'kiali-operator.vX.Y.Z'
       # local-storage:
       #   versions:
       #     - 'local-storage-operator.vX.Y.Z'
