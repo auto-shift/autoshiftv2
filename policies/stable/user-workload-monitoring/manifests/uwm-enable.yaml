@@ -37,6 +37,80 @@ object-templates-raw: |
   {{hub $promSC := (index $prom "storageClass" | default $storageClass) hub}}
   {{hub $thanosSC := (index $thanos "storageClass" | default $storageClass) hub}}
   {{hub $amSC := (index $am "storageClass" | default $storageClass) hub}}
+  # AutoShift owns only the keys in $owned. Red Hat Advanced Cluster Management writes
+  # additionalAlertmanagerConfigs and externalLabels into the same document when alert forwarding is
+  # on, so every other key is kept. When the owned keys are already right the live string is asserted
+  # unchanged, because reserializing it would start a write loop with the other writer.
+  {{- $desired := `
+  prometheus:
+    retention: {{hub index $prom "retention" | default "24h" hub}}
+    volumeClaimTemplate:
+      spec:
+  {{hub- if $promSC hub}}
+        storageClassName: {{hub $promSC hub}}
+  {{hub- end hub}}
+        resources:
+          requests:
+            storage: {{hub index $prom "storage" hub}}
+  {{hub- $promResources := (index $prom "resources" | default dict) hub}}
+  {{hub- if not (empty $promResources) hub}}
+    resources:
+      {{hub $promResources | toYaml | autoindent hub}}
+  {{hub- end hub}}
+  thanosRuler:
+    retention: {{hub index $thanos "retention" | default "24h" hub}}
+    volumeClaimTemplate:
+      spec:
+  {{hub- if $thanosSC hub}}
+        storageClassName: {{hub $thanosSC hub}}
+  {{hub- end hub}}
+        resources:
+          requests:
+            storage: {{hub index $thanos "storage" hub}}
+  {{hub- $thanosResources := (index $thanos "resources" | default dict) hub}}
+  {{hub- if not (empty $thanosResources) hub}}
+    resources:
+      {{hub $thanosResources | toYaml | autoindent hub}}
+  {{hub- end hub}}
+  {{hub- if eq (index $am "enabled" | default false) true hub}}
+  alertmanager:
+    enabled: true
+    volumeClaimTemplate:
+      spec:
+  {{hub- if $amSC hub}}
+        storageClassName: {{hub $amSC hub}}
+  {{hub- end hub}}
+        resources:
+          requests:
+            storage: {{hub index $am "storage" | default "10Gi" hub}}
+  {{hub- $amResources := (index $am "resources" | default dict) hub}}
+  {{hub- if not (empty $amResources) hub}}
+    resources:
+      {{hub $amResources | toYaml | autoindent hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  ` | fromYaml }}
+  {{- $owned := list "retention" "volumeClaimTemplate" "resources" "enabled" }}
+  {{- $uwmCM := (lookup "v1" "ConfigMap" "openshift-user-workload-monitoring" "user-workload-monitoring-config") | default dict }}
+  {{- $live := index ($uwmCM.data | default dict) "config.yaml" | default "" }}
+  {{- $merged := ($live | fromYaml) | default dict }}
+  {{- range $component := list "prometheus" "thanosRuler" "alertmanager" }}
+  {{- $settings := index $desired $component | default dict }}
+  {{- range $key, $value := (index $merged $component | default dict) }}
+  {{- if not (has $key $owned) }}
+  {{- $_ := set $settings $key $value }}
+  {{- end }}
+  {{- end }}
+  {{- if $settings }}
+  {{- $_ := set $merged $component $settings }}
+  {{- else }}
+  {{- $_ := unset $merged $component }}
+  {{- end }}
+  {{- end }}
+  {{- $document := $live }}
+  {{- if ne ($merged | toRawJson) (($live | fromYaml) | default dict | toRawJson) }}
+  {{- $document = $merged | toYaml }}
+  {{- end }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -45,55 +119,4 @@ object-templates-raw: |
         name: user-workload-monitoring-config
         namespace: openshift-user-workload-monitoring
       data:
-        config.yaml: |
-          prometheus:
-            retention: {{hub index $prom "retention" | default "24h" hub}}
-            volumeClaimTemplate:
-              spec:
-          {{hub- if $promSC hub}}
-                storageClassName: {{hub $promSC hub}}
-          {{hub- end hub}}
-                resources:
-                  requests:
-                    storage: {{hub index $prom "storage" hub}}
-          {{hub- $promResources := (index $prom "resources" | default dict) hub}}
-          {{hub- if not (empty $promResources) hub}}
-            resources:
-              {{hub $promResources | toYaml | autoindent hub}}
-          {{hub- end hub}}
-          {{hub- if eq (index $prom "dedicatedServiceMonitors" | default false) true hub}}
-            dedicatedServiceMonitors:
-              enabled: true
-          {{hub- end hub}}
-          thanosRuler:
-            retention: {{hub index $thanos "retention" | default "24h" hub}}
-            volumeClaimTemplate:
-              spec:
-          {{hub- if $thanosSC hub}}
-                storageClassName: {{hub $thanosSC hub}}
-          {{hub- end hub}}
-                resources:
-                  requests:
-                    storage: {{hub index $thanos "storage" hub}}
-          {{hub- $thanosResources := (index $thanos "resources" | default dict) hub}}
-          {{hub- if not (empty $thanosResources) hub}}
-            resources:
-              {{hub $thanosResources | toYaml | autoindent hub}}
-          {{hub- end hub}}
-          {{hub- if eq (index $am "enabled" | default false) true hub}}
-          alertmanager:
-            enabled: true
-            volumeClaimTemplate:
-              spec:
-          {{hub- if $amSC hub}}
-                storageClassName: {{hub $amSC hub}}
-          {{hub- end hub}}
-                resources:
-                  requests:
-                    storage: {{hub index $am "storage" | default "10Gi" hub}}
-          {{hub- $amResources := (index $am "resources" | default dict) hub}}
-          {{hub- if not (empty $amResources) hub}}
-            resources:
-              {{hub $amResources | toYaml | autoindent hub}}
-          {{hub- end hub}}
-          {{hub- end hub}}
+        config.yaml: {{ $document | toRawJson }}
