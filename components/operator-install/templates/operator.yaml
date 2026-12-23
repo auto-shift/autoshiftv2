@@ -19,7 +19,7 @@ spec:
           lookup built from the namespace — no autoshift labels, so callers needn't repeat it).
           Callers can still pass operatorGroupName to override (e.g. a hardcoded name). */}}
     name: '{{ .Values.operatorGroupName | default (printf "{{ with (lookup \"operators.coreos.com/v1\" \"OperatorGroup\" \"%s\" \"\").items }}{{ (index . 0).metadata.name }}{{ else }}%s{{ end }}" .Values.namespace .Values.namespace) }}'
-    namespace: {{ .Values.namespace }}
+    namespace: '{{ .Values.namespace }}'
     {{- /* targetNamespaces (optional): pass a list to install in Own/SingleNamespace mode. Omitted by
           default -> AllNamespaces (cluster-scoped) OperatorGroup. Values pass through verbatim, so an
           entry may be a literal namespace or an ACM lookup. */}}
@@ -29,7 +29,7 @@ spec:
     {{- end }}
   subscription:
     name: '{{ .Values.subscription.name }}'
-    namespace: {{ .Values.namespace }}
+    namespace: '{{ .Values.namespace }}'
     source: '{{ .Values.subscription.source }}'
     sourceNamespace: '{{ .Values.subscription.sourceNamespace }}'
     channel: '{{ .Values.subscription.channel }}'
