@@ -2316,6 +2316,16 @@ hubClusterSets:
               - eno2
             ipv4: dhcp
             ipv6: disabled
+          vm:                              # VM traffic on its own NICs, kept off the node network
+            type: bond
+            name: bond1
+            state: up
+            mode: active-backup
+            ports:
+              - eno3
+              - eno4
+            ipv4: disabled
+            ipv6: disabled
           # Linux bridge for VM networks (type linux-bridge; stp defaults to false) and ethtool
           # settings on any interface. See policies/stable/nmstate/README.md.
           # procbus-a:
@@ -2337,15 +2347,36 @@ hubClusterSets:
             gateway: '192.168.1.1'
             interface: bond0
             metric: '100'
+        # An OVS bridge here must not be br-ex or take the node network's bond: OpenShift builds
+        # br-ex on that bond, and an NNCP that claims either cuts the node off. On a cluster
+        # installed with networking.brEx, set no ovsBridges and map localnets to br-phy.
         ovsBridges:
-          br-ex:
-            name: br-ex
+          vm:
+            name: ovs-br1
             ports:
-              - bond0
+              - bond1
         ovnMappings:
           physnet1:
             localnet: physnet1
-            bridge: br-ex
+            bridge: ovs-br1
+        # Localnet ClusterUserDefinedNetworks for virtual machines (policy-virtualization-networks,
+        # placed where virt and virt-networks are both 'true'). One per vlans entry. IPAM is always
+        # Disabled. physicalNetworkName names an ovnMappings localnet above; set it here or per entry.
+        #   id                 VLAN ID, 1-4094, access mode. Omit for an untagged network, then set name
+        #   name               default vlan-<id>; the ClusterUserDefinedNetwork and attachment name
+        #   selectorKey        default vlan-<id>, or name without id; a Namespace with this label joins
+        #   mtu                optional, 576-65536; on cudn or per entry
+        # The network spec cannot change after creation; see the openshift-virtualization README.
+        cudn:
+          physicalNetworkName: physnet1
+          mtu: 1500
+          vlans:
+            - id: 100
+            - id: 200
+              name: storage-200
+              selectorKey: 'example.com/storage-net'
+              physicalNetworkName: physnet1
+              mtu: 9000
         dns:
           servers:
             - '10.0.0.1'
@@ -3560,6 +3591,7 @@ hubClusterSets:
       virt-version: 'kubevirt-hyperconverged-operator.v4.22.18'
       virt-source: redhat-operators
       virt-source-namespace: openshift-marketplace
+      virt-networks: 'false'                 # Localnet ClusterUserDefinedNetworks from config.networking.cudn (needs virt)
 
       # =======================================================================
       # Migration Toolkit for Virtualization

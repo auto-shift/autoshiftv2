@@ -1,0 +1,45 @@
+# replaces naming br-ex: the policy would set the bridge it builds absent.
+clusters:
+  my-cluster:
+    labels:
+      nmstate: 'true'
+    config:
+      networking:
+        brEx:
+          mode: 'balance-slb'
+          ports:
+            - 'eno1'
+            - 'eno2'
+          ipv4: 'static'
+          gateway: '10.0.0.1'
+          vlan: 100
+          mtu: 1500
+          replaces:
+            - 'br-ex'
+        ovnMappings:
+          vm:
+            localnet: 'physnet-vm'
+            bridge: 'br-phy'
+      hosts:
+        master-0:
+          networking:
+            brEx:
+              managed: true
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.10'
+                    prefixLength: 25
+        master-1:
+          networking:
+            brEx:
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.11'
+                    prefixLength: 25
+        master-2:
+          networking:
+            brEx:
+              ipv4:
+                addresses:
+                  - ip: '10.0.0.12'
+                    prefixLength: 25

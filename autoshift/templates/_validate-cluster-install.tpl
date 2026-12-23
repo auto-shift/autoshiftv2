@@ -257,9 +257,9 @@ Collects all errors and reports them together.
 {{- define "autoshift.validate-cluster-install" -}}
 
 {{/* ===== Valid key lists — add new fields here ===== */}}
-{{- $validCiKeys := list "createCluster" "platform" "baseDomain" "openshiftVersion" "cpuArch" "clusterImageSet" "openshiftChannel" "controlPlaneAgents" "workerAgents" "apiVip" "ingressVip" "mastersSchedulable" "cpuPartitioning" "fips" "installAttemptsLimit" "pullSecretRef" "bmcCredentialRef" "bmcEndpoint" "secretSourceNamespace" "sshPublicKey" "sshPublicKeyRef" "ntpSources" "klusterletAddons" "diskPartitions" }}
-{{- $validHostKeys := list "role" "bmcIP" "bmcPrefix" "bmcEndpoint" "bmcCredentialRef" "bootMACAddress" "primaryMac" "rootDeviceHints" "interfaces" "networking" }}
-{{- $validNetworkingKeys := list "clusterNetwork" "machineNetwork" "serviceNetwork" "interfaces" "routes" "dns" "ovsBridges" "ovnMappings" "nodeSelector" }}
+{{- $validCiKeys := list "createCluster" "platform" "baseDomain" "openshiftVersion" "cpuArch" "clusterImageSet" "openshiftChannel" "controlPlaneAgents" "workerAgents" "apiVip" "ingressVip" "mastersSchedulable" "cpuPartitioning" "imageType" "fips" "installAttemptsLimit" "pullSecretRef" "bmcCredentialRef" "bmcEndpoint" "hostnameFormat" "secretSourceNamespace" "sshPublicKey" "sshPublicKeyRef" "ntpSources" "klusterletAddons" "diskPartitions" "extraManifests" }}
+{{- $validHostKeys := list "role" "hostname" "bmcIP" "bmcPrefix" "bmcEndpoint" "bmcCredentialRef" "bootMACAddress" "primaryMac" "rootDeviceHints" "interfaces" "networking" }}
+{{- $validNetworkingKeys := list "clusterNetwork" "machineNetwork" "serviceNetwork" "interfaces" "routes" "dns" "ovsBridges" "ovnMappings" "nodeSelector" "brEx" "cudn" }}
 {{- $validInterfaceKeys := list "type" "name" "state" "mode" "mtu" "mac" "miimon" "ports" "ipv4" "ipv6" "id" "base" "ethtool" "stp" "mcastSnooping" "options" "promiscuous" }}
 {{- $validRouteKeys := list "destination" "gateway" "interface" "metric" "tableId" }}
 {{- $validSshRefKeys := list "name" "key" "namespace" }}
@@ -290,6 +290,13 @@ Collects all errors and reports them together.
       {{- $errors = append $errors (printf "%s: clusterInstall.platform must be one of: %s (got: %s)" $path (join ", " $validPlatforms) $platform) }}
     {{- end }}
 
+    {{/* Validate imageType (bare metal InfraEnv) */}}
+    {{- $validImageTypes := list "full-iso" "minimal-iso" }}
+    {{- $imageType := ($ci.imageType | default "" | toString) }}
+    {{- if and $imageType (not (has $imageType $validImageTypes)) }}
+      {{- $errors = append $errors (printf "%s: clusterInstall.imageType must be one of: %s (got: %s)" $path (join ", " $validImageTypes) $imageType) }}
+    {{- end }}
+
     {{/* ===== Validate unexpected keys (only sections this policy owns) ===== */}}
     {{- range $key, $_ := $ci }}
       {{- if not (has $key $validCiKeys) }}
@@ -306,6 +313,17 @@ Collects all errors and reports them together.
         {{- if not (has $key $validHostKeys) }}
           {{- $errors = append $errors (printf "%s host %s: %s is not a recognized field (valid: %s)" $path $hostname $key (join ", " $validHostKeys)) }}
         {{- end }}
+      {{- end }}
+      {{- if hasKey $host "hostname" }}
+        {{- $hn := (toString $host.hostname) }}
+        {{- if or (gt (len $hn) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $hn)) }}
+          {{- $errors = append $errors (printf "%s host %s: hostname must be a lowercase DNS name, such as master-0 or master-0.example.com" $path $hostname) }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if hasKey $ci "hostnameFormat" }}
+      {{- if not (has (toString $ci.hostnameFormat) (list "fqdn" "short")) }}
+        {{- $errors = append $errors (printf "%s: clusterInstall.hostnameFormat must be fqdn or short" $path) }}
       {{- end }}
     {{- end }}
 
@@ -365,6 +383,31 @@ Collects all errors and reports them together.
         {{- $hint := (dig "rootDeviceHints" "deviceName" "" $host) }}
         {{- if and $hint (ne $hint $dpDevice) }}
           {{- $errors = append $errors (printf "%s host %s: rootDeviceHints.deviceName is %s but clusterInstall.diskPartitions.device is %s; the partition would be created on a different disk from the one the OS installs to" $path $hostname $hint $dpDevice) }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+
+    {{/* extraManifests become keys of an install ConfigMap, so each key must be a valid ConfigMap
+         key. The autoshift- prefix is reserved: on AWS and VMware the partition MachineConfigs
+         share that ConfigMap. The installer applies each value as an object, so it needs the
+         fields every object has. */}}
+    {{- /* null clears an inherited value, so it counts as unset, as the policy reads it. */}}
+    {{- $extraManifests := (dig "config" "clusterInstall" "extraManifests" dict $cluster | default dict) }}
+    {{- if not (kindIs "map" $extraManifests) }}
+      {{- $errors = append $errors (printf "%s: clusterInstall.extraManifests must be a map of file name to manifest" $path) }}
+    {{- else }}
+      {{- range $emKey, $emObj := $extraManifests }}
+        {{- $emPath := (printf "%s: clusterInstall.extraManifests.%s" $path $emKey) }}
+        {{- if not (regexMatch "^[-._a-zA-Z0-9]+$" $emKey) }}
+          {{- $errors = append $errors (printf "%s: the key becomes a ConfigMap key and may contain only letters, digits, '-', '_' and '.'" $emPath) }}
+        {{- end }}
+        {{- if hasPrefix "autoshift-" $emKey }}
+          {{- $errors = append $errors (printf "%s: keys starting with autoshift- are reserved for manifests AutoShift generates" $emPath) }}
+        {{- end }}
+        {{- if not (kindIs "map" $emObj) }}
+          {{- $errors = append $errors (printf "%s: the value must be a Kubernetes object" $emPath) }}
+        {{- else if not (and (dig "apiVersion" "" $emObj) (dig "kind" "" $emObj) (dig "metadata" "name" "" $emObj)) }}
+          {{- $errors = append $errors (printf "%s: the manifest needs apiVersion, kind and metadata.name" $emPath) }}
         {{- end }}
       {{- end }}
     {{- end }}
@@ -820,6 +863,149 @@ Collects all errors and reports them together.
       {{- end }}
       {{- if not $route.interface }}
         {{- $errors = append $errors (printf "%s route %s: interface is required" $path $routeId) }}
+      {{- end }}
+    {{- end }}
+
+    {{/* networking.brEx: the shape of each value this file sets. A cluster inherits global and
+         clusterset config the chart cannot see, so a field another level may supply is never
+         required here, and fields are never compared with each other. The nmstate policy checks
+         the merged config for each host it manages. */}}
+    {{- $brEx := (dig "brEx" dict $networking) }}
+    {{- if not (kindIs "map" $brEx) }}
+      {{- $errors = append $errors (printf "%s: networking.brEx must be a map" $path) }}
+      {{- $brEx = dict }}
+    {{- end }}
+    {{- $validBrExKeys := list "mode" "ports" "mtu" "portMtu" "ipv4" "gateway" "bondOtherConfig" "vlan" "hostVlans" "replaces" }}
+    {{- $validHostBrExKeys := list "ports" "ipv4" "hostVlans" "managed" }}
+    {{- range $key, $_ := $brEx }}
+      {{- if not (has $key $validBrExKeys) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.%s is not a recognized field (valid: %s)" $path $key (join ", " $validBrExKeys)) }}
+      {{- end }}
+    {{- end }}
+    {{- if hasKey $brEx "mode" }}
+      {{- if not (has (toString $brEx.mode) (list "balance-slb" "active-backup")) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.mode must be balance-slb or active-backup (got: '%v')" $path $brEx.mode) }}
+      {{- end }}
+    {{- end }}
+    {{- if hasKey $brEx "ipv4" }}
+      {{- if not (has (toString $brEx.ipv4) (list "static" "dhcp")) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.ipv4 must be static or dhcp (got: '%v')" $path $brEx.ipv4) }}
+      {{- end }}
+    {{- end }}
+    {{- if hasKey $brEx "vlan" }}
+      {{- $brVlan := (toString $brEx.vlan) }}
+      {{- if or (not (regexMatch "^[1-9][0-9]*$" $brVlan)) (gt (atoi $brVlan) 4094) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.vlan must be a decimal VLAN ID from 1 to 4094 with no leading zeros (got: '%s')" $path $brVlan) }}
+      {{- end }}
+    {{- end }}
+    {{- range $key := list "mtu" "portMtu" }}
+      {{- if hasKey $brEx $key }}
+        {{- $m := (toString (index $brEx $key)) }}
+        {{- if or (not (regexMatch "^[1-9][0-9]*$" $m)) (lt (atoi $m) 576) (gt (atoi $m) 65536) }}
+          {{- $errors = append $errors (printf "%s: networking.brEx.%s must be an integer from 576 to 65536 (got: '%s')" $path $key $m) }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if hasKey $brEx "ports" }}
+      {{- if not (kindIs "slice" $brEx.ports) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.ports must be a list of interface names" $path) }}
+      {{- end }}
+    {{- end }}
+    {{/* hostVlans: host interfaces on further VLANs over the bond. Names are Linux interface names
+         and must avoid the ones OpenShift and OVN-Kubernetes reserve. */}}
+    {{- $hostVlans := ($brEx.hostVlans | default dict) }}
+    {{- if not (kindIs "map" $hostVlans) }}
+      {{- $errors = append $errors (printf "%s: networking.brEx.hostVlans must be a map keyed by interface name" $path) }}
+      {{- $hostVlans = dict }}
+    {{- end }}
+    {{- $hvSeenIds := dict }}
+    {{- range $hvName, $hv := $hostVlans }}
+      {{- $hvAt := printf "%s: networking.brEx.hostVlans.%s" $path $hvName }}
+      {{- if or (gt (len $hvName) 15) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $hvName)) }}
+        {{- $errors = append $errors (printf "%s: the name must be a lowercase interface name of 15 characters or fewer" $hvAt) }}
+      {{- else if or (has $hvName (list "br-ex" "br-phy" "br-int" "br-ext" "br-local" "br-nexthop" "br0" "ext" "int" "tun0" "ext-vxlan" "ovs-bond")) (regexMatch "^(patch-|k8s-|ovn-k8s-|genev_sys_|vxlan_sys_)" $hvName) }}
+        {{- $errors = append $errors (printf "%s: '%s' is reserved by OpenShift or used by br-ex" $hvAt $hvName) }}
+      {{- end }}
+      {{- if not (kindIs "map" $hv) }}
+        {{- $errors = append $errors (printf "%s must be a map with id, and optionally mtu and routes" $hvAt) }}
+        {{- continue }}
+      {{- end }}
+      {{- range $key, $_ := $hv }}
+        {{- if not (has $key (list "id" "mtu" "routes")) }}
+          {{- $errors = append $errors (printf "%s.%s is not a recognized field (valid: id, mtu, routes)" $hvAt $key) }}
+        {{- end }}
+      {{- end }}
+      {{- if hasKey $hv "id" }}
+        {{- $hvId := (toString $hv.id) }}
+        {{- if or (not (regexMatch "^[1-9][0-9]*$" $hvId)) (gt (atoi $hvId) 4094) }}
+          {{- $errors = append $errors (printf "%s.id must be a decimal VLAN ID from 1 to 4094 with no leading zeros" $hvAt) }}
+        {{- else if hasKey $hvSeenIds $hvId }}
+          {{- $errors = append $errors (printf "%s.id %s is already used by hostVlans.%s" $hvAt $hvId (index $hvSeenIds $hvId)) }}
+        {{- end }}
+        {{- $_ := set $hvSeenIds $hvId $hvName }}
+      {{- end }}
+      {{- if hasKey $hv "mtu" }}
+        {{- $hvMtu := (toString $hv.mtu) }}
+        {{- if or (not (regexMatch "^[1-9][0-9]*$" $hvMtu)) (lt (atoi $hvMtu) 576) (gt (atoi $hvMtu) 65536) }}
+          {{- $errors = append $errors (printf "%s.mtu must be an integer from 576 to 65536" $hvAt) }}
+        {{- end }}
+      {{- end }}
+      {{- range $ri, $r := ($hv.routes | default list) }}
+        {{- if not (and (kindIs "map" $r) $r.destination $r.gateway) }}
+          {{- $errors = append $errors (printf "%s.routes[%d] needs destination and gateway" $hvAt $ri) }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if hasKey $brEx "replaces" }}
+      {{- if not (kindIs "slice" $brEx.replaces) }}
+        {{- $errors = append $errors (printf "%s: networking.brEx.replaces must be a list of interface names" $path) }}
+      {{- else }}
+        {{- range $r := $brEx.replaces }}
+          {{- if not (regexMatch "^[A-Za-z0-9][-A-Za-z0-9_.]{0,14}$" (toString $r)) }}
+            {{- $errors = append $errors (printf "%s: networking.brEx.replaces entry '%v' is not an interface name of 15 characters or fewer" $path $r) }}
+          {{- else if has (toString $r) (list "br-ex" "br-phy") }}
+            {{- $errors = append $errors (printf "%s: networking.brEx.replaces cannot name %s, which networking.brEx builds" $path $r) }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- range $hostname, $host := $hosts }}
+      {{- $hostBrEx := (dig "networking" "brEx" dict $host) }}
+      {{- range $key, $_ := $hostBrEx }}
+        {{- if not (has $key $validHostBrExKeys) }}
+          {{- $errors = append $errors (printf "%s host %s: networking.brEx.%s is not a recognized field (valid: %s)" $path $hostname $key (join ", " $validHostBrExKeys)) }}
+        {{- end }}
+      {{- end }}
+      {{- if hasKey $hostBrEx "managed" }}
+        {{- if not (kindIs "bool" $hostBrEx.managed) }}
+          {{- $errors = append $errors (printf "%s host %s: networking.brEx.managed must be true or false" $path $hostname) }}
+        {{- end }}
+      {{- end }}
+      {{- if hasKey $hostBrEx "ports" }}
+        {{- if not (kindIs "slice" $hostBrEx.ports) }}
+          {{- $errors = append $errors (printf "%s host %s: networking.brEx.ports must be a list of interface names" $path $hostname) }}
+        {{- end }}
+      {{- end }}
+      {{- range $idx, $addr := (dig "ipv4" "addresses" list $hostBrEx) }}
+        {{- if not (and (kindIs "map" $addr) (index $addr "ip") (index $addr "prefixLength")) }}
+          {{- $errors = append $errors (printf "%s host %s: networking.brEx.ipv4.addresses[%d] needs ip and prefixLength" $path $hostname $idx) }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+
+    {{/* The first-boot br-ex state is one file per role, named for the node's short hostname, so two
+         hosts of one role with the same short name would share a file. Both come from this file's
+         hosts, so it is a check of the hosts list, not of inherited config. */}}
+    {{- if $brEx }}
+      {{- $shortSeen := dict }}
+      {{- range $hostname, $host := $hosts }}
+        {{- $short := (toString ($host.hostname | default $hostname) | splitList "." | first) }}
+        {{- $seenKey := printf "%s/%s" (toString ($host.role | default "master")) $short }}
+        {{- if hasKey $shortSeen $seenKey }}
+          {{- $errors = append $errors (printf "%s host %s: short hostname %s is also used by host %s of the same role; networking.brEx writes one file per short hostname" $path $hostname $short (index $shortSeen $seenKey)) }}
+        {{- else }}
+          {{- $_ := set $shortSeen $seenKey $hostname }}
+        {{- end }}
       {{- end }}
     {{- end }}
 

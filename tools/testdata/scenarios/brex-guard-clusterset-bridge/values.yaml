@@ -1,0 +1,12 @@
+# An OVS bridge named br-ex in the clusterset config, which the cluster's own file never sees.
+# networking.brEx builds br-ex itself, so the nmstate policy refuses a second definition from
+# any level of the merged config.
+managedClusterSets:
+  managed:
+    config:
+      networking:
+        ovsBridges:
+          br-ex:
+            name: 'br-ex'
+            ports:
+              - 'bond0'

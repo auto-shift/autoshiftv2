@@ -1,0 +1,18 @@
+# A clusterset bond on NICs networking.brEx does not use. Both the chart and the nmstate policy
+# must accept it and build the bond, so the guard does not block unrelated interfaces.
+managedClusterSets:
+  managed:
+    config:
+      networking:
+        interfaces:
+          data:
+            type: 'bond'
+            name: 'bond1'
+            mode: 'active-backup'
+            ports:
+              - 'eno3'
+              - 'eno4'
+clusters:
+  my-ovs-bond-cluster:
+    labels:
+      nmstate: 'true'

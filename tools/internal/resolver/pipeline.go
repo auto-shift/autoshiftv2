@@ -278,9 +278,9 @@ type PipelineOptions struct {
 	// TestResources replaces the stubs otherwise loaded from testdataDir, for a caller that adds,
 	// replaces or removes some of them. Nil loads testdataDir.
 	TestResources []unstructured.Unstructured
-	// Only limits the run to the named policies, such as "stable/infra-nodes", for a test that
-	// checks a few of them. cluster-config-maps always runs, because its output feeds the others.
-	// Nil runs every policy.
+	// Only limits the run to the named policy directories, such as "stable/nmstate", for a test
+	// that checks a few of them. cluster-config-maps always runs, because its output feeds the
+	// others. Empty runs every policy.
 	Only []string
 }
 
@@ -306,17 +306,17 @@ func RunPipelineWithOptions(
 			keep[p] = true
 		}
 		var filtered []chartInfo
-		found := 0
+		found := map[string]bool{}
 		for _, c := range charts {
-			if keep[c.policy] {
-				found++
+			if keep[c.policy] || strings.Contains(c.policy, "cluster-config-maps") {
 				filtered = append(filtered, c)
-			} else if strings.Contains(c.policy, "cluster-config-maps") {
-				filtered = append(filtered, c)
+				found[c.policy] = true
 			}
 		}
-		if found != len(keep) {
-			return nil, nil, fmt.Errorf("only %d of the policies %v exist under %s", found, opts.Only, policiesDir)
+		for _, p := range opts.Only {
+			if !found[p] {
+				return nil, nil, fmt.Errorf("policy %q does not exist under %s", p, policiesDir)
+			}
 		}
 		charts = filtered
 	}

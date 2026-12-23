@@ -1,0 +1,26 @@
+# A cluster installed with networking.brEx, every host handed to the nmstate policy with managed,
+# so the example's storage hostVlans reach running nodes. Guards the per-host br-ex policy adding
+# the storage VLAN interfaces, and no install-time machine configs once hosts are managed.
+clusters:
+  my-ovs-bond-cluster:
+    labels:
+      nmstate: 'true'
+      cluster-install: 'true'
+    config:
+      hosts:
+        ctrl-0:
+          networking:
+            brEx:
+              managed: true
+        ctrl-1:
+          networking:
+            brEx:
+              managed: true
+        ctrl-2:
+          networking:
+            brEx:
+              managed: true
+        compute-0:
+          networking:
+            brEx:
+              managed: true

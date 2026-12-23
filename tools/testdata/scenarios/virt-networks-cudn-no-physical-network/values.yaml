@@ -1,0 +1,20 @@
+# An entry with no physicalNetworkName on the entry or on cudn at any level (null clears the
+# example's). Another level could supply it, so the chart accepts it; the policy refuses it on the
+# merged config.
+hubClusterSets:
+  hub:
+    config:
+      networking:
+        cudn:
+          physicalNetworkName: null
+clusters:
+  my-cluster:
+    labels:
+      virt: 'true'
+      virt-networks: 'true'
+    config:
+      networking:
+        cudn:
+          physicalNetworkName: null
+          vlans:
+            - id: 300

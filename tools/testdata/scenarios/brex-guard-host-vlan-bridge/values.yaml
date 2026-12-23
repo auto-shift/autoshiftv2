@@ -1,0 +1,11 @@
+# An OVS bridge that takes storage-a, a networking.brEx host VLAN interface on br-phy. The nmstate
+# policy refuses it, as it does an interface or bridge on a bond port, br-ex or br-phy.
+clusters:
+  my-ovs-bond-cluster:
+    config:
+      networking:
+        ovsBridges:
+          storage:
+            name: 'br-storage'
+            ports:
+              - 'storage-a'

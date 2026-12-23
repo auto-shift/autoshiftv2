@@ -1,0 +1,21 @@
+# networking.brEx split across levels: the clusterset sets the bond and the cluster file sets only
+# brEx.mtu. The chart sees an incomplete brEx in the cluster file and must accept it, and the
+# install, which reads the merged config, renders the br-ex files.
+managedClusterSets:
+  managed:
+    config:
+      networking:
+        brEx:
+          mode: 'balance-slb'
+          ports:
+            - 'eno1'
+            - 'eno2'
+          ipv4: 'dhcp'
+clusters:
+  my-cluster:
+    labels:
+      cluster-install: 'true'
+    config:
+      networking:
+        brEx:
+          mtu: 9000
