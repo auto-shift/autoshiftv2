@@ -58,8 +58,18 @@ policies:
       - name: policy-cnpg-quay
     manifests:
       - path: test/cnpg-quay-ready.yaml
+  # 3-storage) NooBaa readiness (inform), only where the objectstorage component is managed.
+  - name: policy-quay-object-storage-test
+    remediationAction: inform
+    dependencies:
+      - name: policy-quay-operator-install
+    manifests:
+      - path: test/quay-object-storage.yaml
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   # 3) Quay enterprise namespace + config bundle Secret + optional serving Certificate + QuayRegistry.
-  #    Waits on the operator install and the storage cluster. Split in two by db-mode so the CNPG
+  #    Waits on the operator install. policy-quay-object-storage-test holds it back
+  #    only where the objectstorage component is managed. Split in two by db-mode so the CNPG
   #    readiness dependency applies only where CNPG is actually in play — the placements are mutually
   #    exclusive, so exactly one of these lands on any given cluster.
   - name: policy-quay-deploy
@@ -67,25 +77,26 @@ policies:
       serviceAccountName: autoshift-policy-service-account
     dependencies:
       - name: policy-quay-operator-install
-      # Storage-readiness gate that exists in BOTH standard and standalone MCG modes (default ODF
-      # placement) — policy-storage-cluster is standard-only, so depending on it stranded Quay on
-      # standalone-MCG clusters. Matches the -test dependency used by the other ODF dependents.
-      - name: policy-storage-cluster-test
+      - name: policy-quay-object-storage-test
     placement:
       placementPath: placement-deploy.yaml
     manifests:
       - path: manifests/quay-deploy
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   - name: policy-quay-deploy-cnpg
     hubTemplateOptions:
       serviceAccountName: autoshift-policy-service-account
     dependencies:
       - name: policy-quay-operator-install
-      - name: policy-storage-cluster-test
+      - name: policy-quay-object-storage-test
       - name: policy-cnpg-quay-test
     placement:
       placementPath: placement-cnpg.yaml
     manifests:
       - path: manifests/quay-deploy
+    customMessage:
+      noncompliant: '{{ regexReplaceAll "(?s).*error calling fail: " .DefaultMessage "" | trim }}'
   # 3-input) db-mode external input check (inform). No dependency, so a missing Secret or key is
   #    reported at once rather than only after the registry fails to become ready.
   - name: policy-quay-external-db

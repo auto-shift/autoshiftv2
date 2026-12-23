@@ -1,0 +1,14 @@
+# One of the two monitoring Roles policy-quay-deploy creates while missing. This one exists, so the
+# policy leaves it alone; registry-quay-alerts-role does not, so the policy creates it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: registry-quay-metrics
+  namespace: quay-enterprise
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - get

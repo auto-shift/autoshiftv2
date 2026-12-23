@@ -1,0 +1,19 @@
+# NooBaa serves the ObjectBucketClaim that a managed objectstorage component creates.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: noobaas.noobaa.io
+spec:
+  group: noobaa.io
+  names:
+    kind: NooBaa
+    plural: noobaas
+  scope: Namespaced
+---
+apiVersion: noobaa.io/v1alpha1
+kind: NooBaa
+metadata:
+  name: noobaa
+  namespace: openshift-storage
+status:
+  phase: Ready

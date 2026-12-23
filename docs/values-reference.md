@@ -1120,7 +1120,14 @@ and optionally provisions its databases through CloudNativePG.
 | `startingCSV` | string | | Initial install pin. An empty value lets Operator Lifecycle Manager choose |
 | `superUsers` | list | `[quayadmin]` | Registry superusers. With OpenID Connect these are the OpenID Connect user names |
 | `components.<kind>` | bool | `true` | Per component `managed` flag. Omit a component to leave it managed by the operator |
+| `objectStorage.sourceSecretRef` | map | | `{name, namespace}` of a Secret with S3 credentials, on the cluster that runs Quay. `namespace` defaults to `quay-enterprise`. Quay then uses that bucket and needs no Red Hat OpenShift Data Foundation, unless `components.objectstorage` is `true`. The usual key names are recognized; set `accessKeyIdKey` and `secretAccessKeyKey` for others |
+| `objectStorage.bucket` | string | | Bucket name. Required, here or as `bucketnames` in the Secret |
+| `objectStorage.region` | string | | Bucket region, here or as `region` in the Secret. Required for AWS S3 |
+| `objectStorage.endpoint` | string | AWS S3 | Host and optional port of any other S3 service, here or as `endpoint` in the Secret |
+| `objectStorage.allowInsecureEndpoint` | bool | `false` | Accept an `http://` endpoint |
+| `objectStorage.storagePath` | string | `/datastorage/registry` | Path inside the bucket |
 | `overrides.<kind>` | map | | Passed through to `spec.components[].overrides`. Accepts `affinity`, `annotations`, `env`, `labels`, `replicas`, `resources`, `securityContext`, `storageClassName`, `tls`, and `volumeSize`. See the warning that follows about `replicas` |
+| `readOnly` | bool | | Red Hat Quay 5.0 read-only mode, for a consistent backup: pulls work and pushes are refused. When unset, the value on the `QuayRegistry` is kept |
 | `zoneSpread` | bool | `false` | Prefers separate zones, as well as separate nodes, for the `quay`, `clair`, and `mirror` pods. An explicit `overrides.<kind>.affinity` replaces it for that component |
 | `infraNodes` | bool | `false` | Runs every pod in `quay-enterprise` on infra nodes through namespace annotations. The annotations are added only while `infra-nodes` is set to a count other than `'0'` and an infra node is Ready. Once added they stay, even if those conditions later stop holding or it is turned off, and keep pods off other nodes until removed by hand. See [Infra nodes](../policies/stable/quay/README.md#infra-nodes) |
 | `alerts.enabled` | bool | `true` | Alerts for garbage collection that does not drain, repositories that do not finish mirroring, and pushed images that are not scanned. Needs the `monitoring` component managed. See [Alerts](../policies/stable/quay/README.md#alerts) |

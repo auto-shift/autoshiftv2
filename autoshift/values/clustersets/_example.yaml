@@ -1491,11 +1491,28 @@ hubClusterSets:
         # (the shipped default). postgres/clairpostgres are driven by the quay-db-mode label —
         # do not set them here.
         components:
-          objectstorage: false               # then supply DISTRIBUTED_STORAGE_CONFIG below
+          objectstorage: false               # your own bucket: set objectStorage below
+        # Your own S3 bucket, on AWS or any S3-compatible service. Create the Secret on the cluster that
+        # runs Quay. It needs an access key and a secret key (access_key_id and access_key_secret, or the
+        # AWS_* names) and may also hold bucketnames, endpoint and region. Values set here win.
+        objectStorage:
+          sourceSecretRef:
+            name: quay-s3
+            namespace: quay-enterprise       # the default
+            # accessKeyIdKey: 'user'         # only when the Secret uses other key names
+            # secretAccessKeyKey: 'pass'
+          bucket: 'quay-registry'
+          region: 'us-east-2'                # required for AWS S3
+          # endpoint: 'https://s3.example.com' # omit for AWS S3
+          # allowInsecureEndpoint: false     # true accepts an http:// endpoint
+          # storagePath: '/datastorage/registry'
         # Spread quay, clair and mirror pods across zones as well as nodes (preferred, so a
         # single-zone cluster still schedules). Off by default. An explicit
         # overrides.<kind>.affinity replaces it for that component.
         zoneSpread: true
+        # Red Hat Quay 5.0 read-only mode, for a consistent backup. Omit it to keep whatever is set on
+        # the QuayRegistry itself. true stops every push.
+        readOnly: false
         # Run every pod in quay-enterprise, the registry and its databases, on infra nodes. Takes
         # effect only while infra-nodes is set to a count other than '0' and an infra node is Ready.
         # Turning it off does not move pods back: remove the namespace annotations by hand.

@@ -1,0 +1,20 @@
+# A managed objectstorage component makes the Operator create an ObjectBucketClaim, which only NooBaa
+# serves. With your own bucket there is nothing to wait for.
+object-templates-raw: |
+  {{hub- $config := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $components := (dig "quay" "components" dict $config) hub}}
+  {{hub- $managed := empty (dig "quay" "objectStorage" "sourceSecretRef" "name" "" $config) hub}}
+  {{hub- if hasKey $components "objectstorage" hub}}
+  {{hub- $managed = index $components "objectstorage" hub}}
+  {{hub- end hub}}
+  {{- if {{hub $managed hub}} }}
+  {{- /* The CRD is looked up first, because a lookup of a kind that is not installed is an error. */}}
+  {{- $phase := "not installed" }}
+  {{- if (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "noobaas.noobaa.io") }}
+  {{- $noobaa := (lookup "noobaa.io/v1alpha1" "NooBaa" "openshift-storage" "noobaa") | default dict }}
+  {{- $phase = (dig "status" "phase" "not created" $noobaa) }}
+  {{- end }}
+  {{- if ne $phase "Ready" }}
+  {{- fail (printf "quay: object storage is managed, so it needs NooBaa, which is %s in openshift-storage. Set odf to 'true', or use your own bucket through config.quay.objectStorage.sourceSecretRef." $phase) }}
+  {{- end }}
+  {{- end }}

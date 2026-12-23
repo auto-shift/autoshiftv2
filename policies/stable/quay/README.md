@@ -16,7 +16,7 @@ secret, plus the operators Quay depends on.
 
 | You need | When | How |
 |---|---|---|
-| Object storage | Always | `odf: 'true'` with `odf-multi-cloud-gateway: 'standalone'` for the object gateway only, `odf: 'true'` alone for full ODF, or bring your own S3-compatible bucket and set `components.objectstorage: false` |
+| Object storage | Always | `odf: 'true'` with `odf-multi-cloud-gateway: 'standalone'` for the object gateway only, `odf: 'true'` alone for full ODF, or [your own bucket](#2-decide-where-images-are-stored), which needs no ODF |
 | CloudNativePG | `quay-db-mode: managed` | `cloudnative-pg: 'true'` |
 | cert-manager and an issuer | Only if you set `config.quay.tls` | `cert-manager: 'true'`. The policy emits the `Certificate` only when the named issuer already exists. `policy-quay-tls-issuer` reports if it does not |
 | ODF | `quay-db-backups: 'true'` | Backups go to a NooBaa bucket through an ObjectBucketClaim |
@@ -68,8 +68,47 @@ That deploys a NooBaa-only `StorageCluster` with no Ceph block or file storage. 
 entitled differently, so pick the one your subscription covers. Either satisfies Quay, because both
 create `ocs-storagecluster`, which is what the readiness gate Quay depends on checks.
 
-To use your own bucket instead, set `components.objectstorage: false` and supply
-`DISTRIBUTED_STORAGE_CONFIG` in the Secret in step 3. Managed and unmanaged components are explained
+To use your own bucket instead, on AWS S3 or any S3-compatible service, no OpenShift Data Foundation is
+needed. Create a Secret with the credentials on the cluster that runs Quay:
+
+```bash
+oc create namespace quay-enterprise
+oc create secret generic quay-s3 -n quay-enterprise \
+  --from-file=access_key_id=./access-key --from-file=access_key_secret=./secret-key
+```
+
+Then name it, and the bucket, in your values file:
+
+```yaml
+config:
+  quay:
+    objectStorage:
+      sourceSecretRef:
+        name: quay-s3
+      bucket: 'quay-registry'
+      region: 'us-east-2'                   # required for AWS S3
+      # endpoint: 'https://s3.example.com'  # any other S3 service
+```
+
+- **Existing Secrets work as they are.** The usual key names are recognized, `AWS_ACCESS_KEY_ID` and
+  `AWS_SECRET_ACCESS_KEY` included, so the Secret of an `ObjectBucketClaim` works too. For other names, set
+  `accessKeyIdKey` and `secretAccessKeyKey` in `sourceSecretRef`.
+- **The Secret can also hold the bucket, endpoint and region**, as `bucketnames`, `endpoint` and `region`.
+  A value set in `objectStorage` wins.
+- **Clients download image layers directly from the bucket**, so they must be able to reach the endpoint.
+  For an endpoint that only the cluster can reach, set `config.quay.config.FEATURE_PROXY_STORAGE: true`,
+  and Quay serves the layers itself. This is the default when the endpoint is a Service address, such as
+  `s3.openshift-storage.svc`.
+- **A private certificate authority** for the endpoint goes in the `configSecretRef` Secret of step 3, as
+  an `extra_ca_cert_<name>.pem` key.
+- **Missing input stops the deployment.** `policy-quay-deploy` reports what is missing and leaves the
+  configuration of a running registry as it is.
+
+For Azure Blob Storage, Google Cloud Storage, AWS Security Token Service or driver options, set
+`components.objectstorage: false` and supply `DISTRIBUTED_STORAGE_CONFIG` in the Secret in step 3 instead.
+It takes precedence over `objectStorage`. Changing where images are stored does not move existing images.
+
+Managed and unmanaged components are explained
 in [Introduction to the Red Hat Quay Operator](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/deploying_the_red_hat_quay_operator_on_openshift_container_platform/operator-concepts).
 
 ### 3. Create the configuration Secret
@@ -78,7 +117,7 @@ Non-sensitive keys go in `config.quay.config` in your values file. Anything secr
 you create on the cluster, because values files live in git. AutoShift merges that Secret into the
 config bundle last, so it wins over everything declared in values.
 
-This is where object-storage credentials, `DB_URI` for `quay-db-mode: external`, and OIDC client
+This is where `DISTRIBUTED_STORAGE_CONFIG`, when you write it yourself, `DB_URI` for `quay-db-mode: external`, and OIDC client
 secrets belong.
 
 `policy-quay-deploy` creates the `quay-enterprise` namespace, so create it yourself first if you
@@ -160,7 +199,7 @@ as a single pod.
 | `quay`, `clair`, `mirror` | Scaled by the horizontal pod autoscaler the Quay Operator manages | Keep the autoscaler. To pin replica counts instead, set `overrides.<kind>.replicas` and `components.horizontalpodautoscaler: false` together |
 | `postgres`, `clairpostgres` | One PostgreSQL pod each | `quay-db-mode: managed` for two CloudNativePG clusters, or `quay-db-mode: external` for databases you run |
 | `redis` | One pod | Keep it. Red Hat Quay keeps only ephemeral data in Redis, so it does not need high availability. While it is down, build logs, builders, garbage collection and user events are unavailable, and the registry API keeps serving |
-| `objectstorage` | An `ObjectBucketClaim` | Full OpenShift Data Foundation, or your own S3-compatible bucket with `components.objectstorage: false` |
+| `objectstorage` | An `ObjectBucketClaim` | Full OpenShift Data Foundation, or your own bucket through `objectStorage.sourceSecretRef` |
 
 The Quay Operator spreads the `quay`, `clair`, and `mirror` pods across nodes but not across zones,
 so every replica of a component can land in one zone. Set `config.quay.zoneSpread: true` to prefer
@@ -535,6 +574,9 @@ Setting the label back to `'false'` stops managing the dashboard but leaves it i
   `config.quay.versions` decide the registry version. Nothing on the `QuayRegistry` pins it.
 - Red Hat Quay 3.18 upgrades directly from 3.15, 3.16 or 3.17. From anything older, upgrade one minor
   version at a time.
+- With a customized `DATA_MODEL_CACHE_CONFIG` in the configuration bundle and `redis` managed, the
+  upgrade to 5.0 stays on 3.18 and the `QuayRegistry` reports `RolloutBlocked` with `ConfigInvalid`.
+  `policy-quay-test` reports it.
 - You cannot roll back to an earlier minor version, because upgrades migrate the database schema.
   Back up before changing the channel.
 - An upgrade runs the `quay-app-upgrade` and database upgrade pods first, for about 10 minutes, before
@@ -569,8 +611,22 @@ oc get secret registry-quay-registry-managed-secret-keys -n quay-enterprise -o y
 
 Red Hat's procedure scales the `quay`, `clair` and `mirror` components to 0, with the autoscaler
 unmanaged, before it dumps the database and copies the bucket, even when both are external services.
-That gives a consistent copy. Read-only mode avoids the downtime but needs a manual key-pair
-procedure. Both are in [Backing up and restoring Red Hat Quay on OpenShift](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/red_hat_quay_operator_features/backing-up-and-restoring-intro).
+That gives a consistent copy. On Red Hat Quay 5.0, read-only mode gives one without the downtime:
+pulls keep working and pushes are refused. The Operator manages the keys and restarts. Turn it on,
+wait for the `ReadOnly` condition, back up, then turn it off:
+
+```bash
+oc patch quayregistry registry -n quay-enterprise --type=merge -p '{"spec":{"readOnly":true}}'
+oc get quayregistry registry -n quay-enterprise \
+  -o jsonpath='{.status.conditions[?(@.type=="ReadOnly")]}'
+oc patch quayregistry registry -n quay-enterprise --type=merge -p '{"spec":{"readOnly":false}}'
+```
+
+AutoShift keeps the value set on the `QuayRegistry` while `config.quay.readOnly` is unset. Setting
+`config.quay.readOnly` to `true` or `false` makes the values file decide, and the policy then reverts
+a manual patch. With `REGISTRY_STATE: readonly` in the configuration bundle, the Operator reports
+`ManualMigrationRequired` instead of entering this mode. See
+[Enable read-only mode](https://docs.redhat.com/en/documentation/red_hat_quay/latest/administer-enable_read_only_mode_for_red_hat_quay_on_openshift). The scale-down procedure is in [Backing up and restoring Red Hat Quay on OpenShift](https://docs.redhat.com/en/documentation/red_hat_quay/3.18/html/red_hat_quay_operator_features/backing-up-and-restoring-intro).
 
 To restore onto a new cluster, apply the keys Secret to `quay-enterprise` before the registry first
 deploys, restore the database and bucket, then let `policy-quay-deploy` create the `QuayRegistry`.

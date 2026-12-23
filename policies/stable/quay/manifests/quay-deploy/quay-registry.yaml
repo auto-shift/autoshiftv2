@@ -34,6 +34,17 @@ object-templates-raw: |
   {{hub- $extra := (index $quayCfg "config" | default dict) hub}}
   {{hub- $secretRef := (index $quayCfg "configSecretRef" | default dict) hub}}
   {{hub- $clairValues := (index $quayCfg "clair" | default dict) hub}}
+  {{hub- $store := (index $quayCfg "objectStorage" | default dict) hub}}
+  {{hub- $storeRef := (index $store "sourceSecretRef" | default dict) hub}}
+  {{- /* A bucket Secret means the Operator does not manage storage. An explicit
+         components.objectstorage wins, so one cluster can opt out of an inherited bucket. */}}
+  {{hub- if and (index $storeRef "name") (not (hasKey $components "objectstorage")) hub}}
+  {{hub- $components = merge (dict "objectstorage" false) $components hub}}
+  {{hub- end hub}}
+  {{hub- $storeManaged := true hub}}
+  {{hub- if hasKey $components "objectstorage" hub}}
+  {{hub- $storeManaged = index $components "objectstorage" hub}}
+  {{hub- end hub}}
   {{hub- $dbModeHub := (index .ManagedClusterLabels "autoshift.io/quay-db-mode" | default "bundled") hub}}
   {{hub- $userInit := false hub}}
   {{hub- if hasKey $bootstrap "userInitialize" hub}}{{hub- $userInit = index $bootstrap "userInitialize" hub}}{{hub- end hub}}
@@ -74,6 +85,99 @@ object-templates-raw: |
   {{- end }}
   {{- end }}
   {{- $base = merge $fromSecret $base }}
+  {{hub- if not $storeManaged hub}}
+  {{- /* Your own bucket. A DISTRIBUTED_STORAGE_CONFIG already in the configuration is used as it is;
+         otherwise it is built from the Secret in config.quay.objectStorage.sourceSecretRef. */}}
+  {{- if not (index $base "DISTRIBUTED_STORAGE_CONFIG") }}
+  {{- $store := (`{{hub $store | toRawJson hub}}` | fromJson) }}
+  {{- $ref := (index $store "sourceSecretRef" | default dict) }}
+  {{- $refName := (index $ref "name" | default "") }}
+  {{- $refNs := (index $ref "namespace" | default "quay-enterprise") }}
+  {{- if not $refName }}
+  {{- fail "quay: components.objectstorage is false, but no bucket is configured. Set config.quay.objectStorage.sourceSecretRef to a Secret with S3 credentials, or put DISTRIBUTED_STORAGE_CONFIG in the Secret named by config.quay.configSecretRef." }}
+  {{- end }}
+  {{- $s3 := (index ((lookup "v1" "Secret" $refNs $refName) | default dict) "data" | default dict) }}
+  {{- if not $s3 }}
+  {{- fail (printf "quay: Secret %s/%s, named by config.quay.objectStorage.sourceSecretRef, does not exist or is empty." $refNs $refName) }}
+  {{- end }}
+  {{- /* Key names differ between tools, so compare them without case, dashes, dots and underscores. */}}
+  {{- $byKey := dict }}
+  {{- range $k, $v := $s3 }}
+  {{- $_ := set $byKey (regexReplaceAll "[-_.]" (lower $k) "") ($v | base64dec | trim) }}
+  {{- end }}
+  {{- $found := dict "accessKey" "" "secretKey" "" "bucket" "" "endpoint" "" "region" "" }}
+  {{- $aliases := dict
+        "accessKey" (list "accesskeyid" "awsaccesskeyid" "accesskey" "s3accesskey")
+        "secretKey" (list "accesskeysecret" "awssecretaccesskey" "secretaccesskey" "secretkey" "s3secretkey")
+        "bucket" (list "bucketnames" "bucketname" "bucket" "s3bucket")
+        "endpoint" (list "endpoint" "endpointurl" "s3endpoint" "buckethost")
+        "region" (list "region" "awsregion" "awsdefaultregion" "s3region" "bucketregion") }}
+  {{- range $field, $keys := $aliases }}
+  {{- range $key := $keys }}
+  {{- if not (index $found $field) }}
+  {{- $_ := set $found $field (index $byKey $key | default "") }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- range $field, $refKey := dict "accessKey" "accessKeyIdKey" "secretKey" "secretAccessKeyKey" }}
+  {{- if index $ref $refKey }}
+  {{- $_ := set $found $field (index $s3 (index $ref $refKey) | default "" | base64dec | trim) }}
+  {{- end }}
+  {{- end }}
+  {{- range $field := list "bucket" "endpoint" "region" }}
+  {{- if index $store $field }}
+  {{- $_ := set $found $field (toString (index $store $field)) }}
+  {{- end }}
+  {{- end }}
+  {{- if or (not $found.accessKey) (not $found.secretKey) }}
+  {{- fail (printf "quay: Secret %s/%s needs an access key and a secret key, such as access_key_id and access_key_secret. For other key names, set accessKeyIdKey and secretAccessKeyKey in config.quay.objectStorage.sourceSecretRef." $refNs $refName) }}
+  {{- end }}
+  {{- if or (not $found.bucket) (contains "," $found.bucket) }}
+  {{- fail (printf "quay: name exactly one bucket, in config.quay.objectStorage.bucket or a bucketnames key in Secret %s/%s." $refNs $refName) }}
+  {{- end }}
+  {{- $secure := not (hasPrefix "http://" $found.endpoint) }}
+  {{- if and (not $secure) (ne (toString (index $store "allowInsecureEndpoint")) "true") }}
+  {{- fail (printf "quay: the object storage endpoint %s does not use https. Use an https endpoint, or set config.quay.objectStorage.allowInsecureEndpoint to true." $found.endpoint) }}
+  {{- end }}
+  {{- $hostPort := regexReplaceAll "^https?://|/+$" $found.endpoint "" }}
+  {{- if and $hostPort (not (regexMatch "^[A-Za-z0-9.-]+(:[0-9]+)?$" $hostPort)) }}
+  {{- fail (printf "quay: the object storage endpoint %s must be a host with an optional port, without a path." $found.endpoint) }}
+  {{- end }}
+  {{- $host := regexReplaceAll ":[0-9]+$" $hostPort "" }}
+  {{- /* The proxy in Quay resolves only full names, not the short .svc form. */}}
+  {{- if hasSuffix ".svc" $host }}
+  {{- $host = printf "%s.cluster.local" $host }}
+  {{- end }}
+  {{- $port := ternary 443 80 $secure }}
+  {{- if regexMatch ":[0-9]+$" $hostPort }}
+  {{- $port = regexReplaceAll "^.*:" $hostPort "" | atoi }}
+  {{- end }}
+  {{- $path := (index $store "storagePath" | default "/datastorage/registry") }}
+  {{- $location := list }}
+  {{- if or (not $host) (regexMatch "\\.amazonaws\\.com(\\.cn)?$" $host) }}
+  {{- if not $found.region }}
+  {{- fail "quay: AWS S3 needs the region of the bucket: set config.quay.objectStorage.region. For any other S3 service, set config.quay.objectStorage.endpoint." }}
+  {{- end }}
+  {{- if not $host }}
+  {{- $host = printf "s3.%s.amazonaws.com%s" $found.region (ternary ".cn" "" (hasPrefix "cn-" $found.region)) }}
+  {{- end }}
+  {{- $location = list "S3Storage" (dict "host" $host "s3_region" $found.region "s3_bucket" $found.bucket "s3_access_key" $found.accessKey "s3_secret_key" $found.secretKey "storage_path" $path) }}
+  {{- else }}
+  {{- $args := dict "hostname" $host "port" $port "is_secure" $secure "bucket_name" $found.bucket "access_key" $found.accessKey "secret_key" $found.secretKey "storage_path" $path }}
+  {{- if $found.region }}
+  {{- $_ := set $args "region_name" $found.region }}
+  {{- end }}
+  {{- $location = list "RadosGWStorage" $args }}
+  {{- end }}
+  {{- $_ := set $base "DISTRIBUTED_STORAGE_CONFIG" (dict "default" $location) }}
+  {{- $_ := set $base "DISTRIBUTED_STORAGE_PREFERENCE" (list "default") }}
+  {{- /* Quay redirects downloads to the bucket, and clients outside the cluster cannot reach a
+         Service address, so Quay serves them itself. */}}
+  {{- if and (hasSuffix ".svc.cluster.local" $host) (not (hasKey $base "FEATURE_PROXY_STORAGE")) }}
+  {{- $_ := set $base "FEATURE_PROXY_STORAGE" true }}
+  {{- end }}
+  {{- end }}
+  {{hub- end hub}}
   {{- $dbMode := "{{hub $dbModeHub hub}}" }}
   {{- $external := eq $dbMode "external" }}
   {{/* The same Secret may also carry whole bundle files: clair-config.yaml and extra_ca_cert_* PEM
@@ -197,11 +301,60 @@ object-templates-raw: |
        its Operator upgrades. Unset, cache follows redis, as the Operator sets it on upgrade. */}}
   {{- $qrCrd := (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "quayregistries.quay.redhat.com") }}
   {{- $cacheAccepted := false }}
+  {{- $readOnlyAccepted := false }}
   {{- range $v := (dig "spec" "versions" (list) $qrCrd) }}
   {{- if has "cache" (dig "schema" "openAPIV3Schema" "properties" "spec" "properties" "components" "items" "properties" "kind" "enum" (list) $v) }}
   {{- $cacheAccepted = true }}
   {{- end }}
+  {{- if hasKey (dig "schema" "openAPIV3Schema" "properties" "spec" "properties" (dict) $v) "readOnly" }}
+  {{- $readOnlyAccepted = true }}
   {{- end }}
+  {{- end }}
+  {{/* Quay 5.0 read-only mode. mustonlyhave would revert it, so with config.quay.readOnly unset the
+       live value is kept: an administrator can turn it on for a backup without a values change. */}}
+  {{- $readOnly := (dig "spec" "readOnly" "" (lookup "quay.redhat.com/v1" "QuayRegistry" "quay-enterprise" "registry")) | toString }}
+  {{hub- if hasKey $quayCfg "readOnly" hub}}
+  {{- $readOnly = "{{hub index $quayCfg "readOnly" hub}}" }}
+  {{- if not $readOnlyAccepted }}
+  {{- if eq $readOnly "true" }}
+  {{- fail "config.quay.readOnly: true needs Red Hat Quay 5.0: the installed QuayRegistry CRD does not have spec.readOnly" }}
+  {{- end }}
+  {{- $readOnly = "" }}
+  {{- end }}
+  {{hub- end hub}}
+  {{/* The 3.18.5 and 5.0.1 Operators create their monitoring RoleBindings before the Roles. They have no bind
+       permission, so the API server rejects a binding to a missing Role and the rollout stops with
+       ComponentCreationFailed. Each Role is created only while missing; the Operator then owns it. */}}
+  {{hub- $monitoring := true hub}}
+  {{hub- if hasKey $components "monitoring" hub}}
+  {{hub- $monitoring = index $components "monitoring" hub}}
+  {{hub- end hub}}
+  {{hub- if $monitoring hub}}
+  {{- range $role := (list "registry-quay-alerts-role" "registry-quay-metrics") }}
+  {{- if not (lookup "rbac.authorization.k8s.io/v1" "Role" "quay-enterprise" $role) }}
+  - complianceType: musthave
+    objectDefinition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: {{ $role }}
+        namespace: quay-enterprise
+        annotations:
+          quay-component: monitoring
+      rules:
+        - apiGroups:
+            - ""
+          resources:
+            - services
+            - endpoints
+            - pods
+          verbs:
+            - get
+            - list
+            - watch
+  {{- end }}
+  {{- end }}
+  {{hub- end hub}}
   - complianceType: mustonlyhave
     objectDefinition:
       apiVersion: quay.redhat.com/v1
@@ -211,6 +364,9 @@ object-templates-raw: |
         namespace: quay-enterprise
       spec:
         configBundleSecret: quay-registry-config-bundle
+        {{- if $readOnly }}
+        readOnly: {{ $readOnly }}
+        {{- end }}
         components:
         {{hub- range $kind := (list "quay" "postgres" "clair" "clairpostgres" "redis" "horizontalpodautoscaler" "objectstorage" "route" "mirror" "monitoring") hub}}
         {{hub- $managed := true hub}}
