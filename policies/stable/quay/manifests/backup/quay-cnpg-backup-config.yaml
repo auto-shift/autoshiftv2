@@ -1,6 +1,6 @@
 # Scheduled CNPG backups for both Quay databases to the NooBaa bucket provisioned by
-# quay-cnpg-backup-bucket.yaml. Gate-closed: emits nothing until the OBC has actually produced its
-# credentials Secret and ConfigMap, so a slow bucket does not park the policy in violation.
+# quay-cnpg-backup-bucket.yaml. Until the OBC has produced its credentials Secret and ConfigMap the
+# policy fails with a message saying so, rather than reporting Compliant with no backup configured.
 # The Quay Operator does not back up its own managed database — this only exists in db-mode managed.
 object-templates-raw: |
   {{hub- $rcmConfig := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
@@ -19,9 +19,34 @@ object-templates-raw: |
        "did not find expected alphabetic or numeric character". */}}
   {{- $retention := "{{hub index $quayCfg "dbBackupRetention" | default "30d" hub}}" }}
   {{- $schedule := "{{hub index $quayCfg "dbBackupSchedule" | default "0 4 * * *" hub}}" }}
+  {{- /* CNPG reads six cron fields, seconds first, so a standard five-field crontab such as
+       "0 2 * * *" would run hourly. A five-field value gains a leading seconds field. */}}
+  {{- $schedule = (regexReplaceAll "[[:space:]]+" (trim $schedule) " ") }}
+  {{- if eq (len (splitList " " $schedule)) 5 }}
+  {{- $schedule = (printf "0 %s" $schedule) }}
+  {{- end }}
+  {{- /* CloudNativePG 1.32 removes the in-tree Barman Cloud backup configured below. Fail rather
+       than report Compliant while nothing is archived. */}}
+  {{- $cnpgVersion := "" }}
+  {{- range $csv := (lookup "operators.coreos.com/v1alpha1" "ClusterServiceVersion" "openshift-operators" "").items }}
+  {{- if hasPrefix "cloudnative-pg.v" $csv.metadata.name }}
+  {{- /* Keep the highest: during an upgrade the old and new CSVs are both listed. */}}
+  {{- if or (not $cnpgVersion) (semverCompare (printf ">%s" $cnpgVersion) $csv.spec.version) }}
+  {{- $cnpgVersion = $csv.spec.version }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if and $cnpgVersion (semverCompare ">=1.32.0-0" $cnpgVersion) }}
+  {{- fail (printf "CloudNativePG %s no longer supports the in-tree Barman Cloud backup this policy configures. Pin cloudnative-pg-version below 1.32 (AutoShift issue 456)" $cnpgVersion) }}
+  {{- end }}
   {{- $caCM := (lookup "v1" "ConfigMap" "quay-enterprise" "openshift-service-ca") | default dict }}
   {{- $caCert := (index ($caCM.data | default dict) "service-ca.crt" | default "") }}
-  {{- if and (not (empty $accessKey)) (not (empty $bucketName)) }}
+  {{- if or (empty $accessKey) (empty $secretKey) (empty $bucketName) (empty $bucketHost) }}
+  {{- fail "ObjectBucketClaim quay-enterprise/quay-db-backup has not provisioned its Secret and ConfigMap yet; the database backup is configured once the bucket exists" }}
+  {{- end }}
+  {{- if empty $caCert }}
+  {{- fail "ConfigMap quay-enterprise/openshift-service-ca has no service-ca.crt yet; the database backup is configured once the service CA is injected" }}
+  {{- end }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -72,6 +97,11 @@ object-templates-raw: |
               compression: gzip
             data:
               compression: gzip
+  {{- /* CloudNativePG fails an immediate backup that it sees before the Cluster's backup section, and
+       the database then has no base backup until the next scheduled run. Create the ScheduledBackup
+       once the live Cluster carries the section; the lookup re-evaluates the policy when it does. */}}
+  {{- $liveCluster := (lookup "postgresql.cnpg.io/v1" "Cluster" "quay-enterprise" $db) | default dict }}
+  {{- if (dig "spec" "backup" "barmanObjectStore" "destinationPath" "" $liveCluster) }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: postgresql.cnpg.io/v1

@@ -6,12 +6,15 @@
 package versions
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/Masterminds/semver/v3"
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,8 +31,16 @@ type pin struct {
 	Locations   []location `yaml:"locations"`
 }
 
+type hold struct {
+	Label  string `yaml:"label"`
+	Below  string `yaml:"below"`
+	Reason string `yaml:"reason"`
+	Issue  string `yaml:"issue"`
+}
+
 type manifest struct {
 	Inputs map[string]string `yaml:"inputs"`
+	Holds  []hold            `yaml:"holds"`
 	Pins   []pin             `yaml:"pins"`
 }
 
@@ -151,4 +162,159 @@ func TestInputsAreReferenced(t *testing.T) {
 				p.Name, p.DerivedFrom)
 		}
 	}
+}
+
+// TestVersionHolds fails a values file that would let a held operator reach the held version:
+// one that pins <label>-version at or above the hold, or that subscribes to the operator's channel
+// without pinning a version at all, which lets OLM follow the channel past the hold.
+func TestVersionHolds(t *testing.T) {
+	root := repoRoot(t)
+	m := loadManifest(t, root)
+
+	var files []string
+	valuesDir := filepath.Join(root, "autoshift", "values")
+	err := filepath.WalkDir(valuesDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(path, ".yaml") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", valuesDir, err)
+	}
+
+	for _, h := range m.Holds {
+		t.Run(h.Label, func(t *testing.T) {
+			if h.Reason == "" || h.Issue == "" {
+				t.Errorf("hold %q needs a reason and an issue, so whoever lifts it knows why it exists", h.Label)
+			}
+			below, err := semver.NewVersion(h.Below)
+			if err != nil {
+				t.Fatalf("hold %q: below %q is not a version: %v", h.Label, h.Below, err)
+			}
+			label := regexp.QuoteMeta(h.Label)
+			versionRe := regexp.MustCompile(`(?m)^\s*(#?)\s*` + label + `-version:\s*['"]?([^'"#\s]+)`)
+			// checkCSV fails a CSV name whose version is at or above the hold.
+			checkCSV := func(rel, field, csv string) {
+				raw := csv
+				if i := strings.LastIndex(csv, ".v"); i >= 0 {
+					raw = csv[i+2:]
+				}
+				got, err := semver.NewVersion(raw)
+				if err != nil {
+					t.Errorf("%s: %s %q carries no version", rel, field, csv)
+					return
+				}
+				if !got.LessThan(below) {
+					t.Errorf(`%s: %s is %s, at or above the hold at %s.
+	       %s
+	       Lift the hold in versions.yaml once %s is resolved.`,
+						rel, field, got, h.Below, strings.TrimSpace(h.Reason), h.Issue)
+				}
+			}
+			pinned := 0
+			for _, f := range files {
+				body, err := os.ReadFile(f)
+				if err != nil {
+					t.Fatalf("read %s: %v", f, err)
+				}
+				rel, _ := filepath.Rel(root, f)
+				// A commented-out pin is still checked against the hold, so an example cannot
+				// suggest a held version, but it pins nothing.
+				live := 0
+				for _, v := range versionRe.FindAllStringSubmatch(string(body), -1) {
+					if v[1] == "" {
+						live++
+					}
+					checkCSV(rel, h.Label+"-version", v[2])
+				}
+				pinned += live
+				// Each cluster set or cluster that subscribes to the channel needs its own pin: the
+				// labels of one entry never reach another, so a pin elsewhere in the file holds
+				// nothing for it. config.<label>.versions takes precedence over the label, so its
+				// entries and startingCSV are held too.
+				for _, e := range heldEntities(t, rel, body, h.Label) {
+					// An entry that enables the operator subscribes to the default channel even
+					// without setting one, so it needs a pin as much as one that names a channel.
+					if (e.Channel || e.Enabled) && e.Version == "" && len(e.Config.Versions) == 0 {
+						t.Errorf(`%s: %s enables %s or sets %s-channel without %s-version or config.%s.versions.
+	       Unpinned, OLM follows the channel to %s and later. Pin a version below %s (%s).`,
+							rel, e.Where, h.Label, h.Label, h.Label, h.Label, h.Below, h.Below, h.Issue)
+					}
+					// The decoded label, so a quoted key the line pattern above misses is held too.
+					if e.Version != "" {
+						checkCSV(rel, e.Where+" "+h.Label+"-version", e.Version)
+					}
+					for _, csv := range e.Config.Versions {
+						checkCSV(rel, e.Where+" config."+h.Label+".versions entry", csv)
+					}
+					if e.Config.StartingCSV != "" {
+						checkCSV(rel, e.Where+" config."+h.Label+".startingCSV", e.Config.StartingCSV)
+					}
+				}
+			}
+			if pinned == 0 {
+				t.Errorf("hold %q matches no %s-version pin in autoshift/values, so it holds nothing", h.Label, h.Label)
+			}
+		})
+	}
+}
+
+type heldConfig struct {
+	Versions    []string `yaml:"versions"`
+	StartingCSV string   `yaml:"startingCSV"`
+}
+
+// heldEntity is one cluster set or cluster entry in a values file, as it bears on a held label.
+type heldEntity struct {
+	Where   string // section/name
+	Channel bool   // sets <label>-channel
+	Enabled bool   // sets <label>: 'true'
+	Version string // its <label>-version label
+	Config  heldConfig
+}
+
+// heldEntities returns every hubClusterSets, managedClusterSets and clusters entry in a values
+// file, with its own <label>-channel, <label>-version and config.<label>.
+func heldEntities(t *testing.T, rel string, body []byte, label string) []heldEntity {
+	t.Helper()
+	type entity struct {
+		Labels map[string]any       `yaml:"labels"`
+		Config map[string]yaml.Node `yaml:"config"`
+	}
+	var doc struct {
+		HubClusterSets     map[string]entity `yaml:"hubClusterSets"`
+		ManagedClusterSets map[string]entity `yaml:"managedClusterSets"`
+		Clusters           map[string]entity `yaml:"clusters"`
+	}
+	if err := yaml.Unmarshal(body, &doc); err != nil {
+		t.Errorf("%s: %v", rel, err)
+		return nil
+	}
+	var out []heldEntity
+	for _, section := range []struct {
+		name     string
+		entities map[string]entity
+	}{
+		{"hubClusterSets", doc.HubClusterSets},
+		{"managedClusterSets", doc.ManagedClusterSets},
+		{"clusters", doc.Clusters},
+	} {
+		for name, e := range section.entities {
+			he := heldEntity{Where: section.name + "." + name}
+			_, he.Channel = e.Labels[label+"-channel"]
+			he.Enabled = strings.TrimSpace(fmt.Sprint(e.Labels[label])) == "true"
+			he.Version, _ = e.Labels[label+"-version"].(string)
+			if node, ok := e.Config[label]; ok {
+				if err := node.Decode(&he.Config); err != nil {
+					t.Errorf("%s: %s config.%s: %v", rel, he.Where, label, err)
+				}
+			}
+			out = append(out, he)
+		}
+	}
+	return out
 }

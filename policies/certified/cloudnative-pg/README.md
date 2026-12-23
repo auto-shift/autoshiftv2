@@ -82,6 +82,26 @@ Find available CSV versions:
 oc get packagemanifests cloudnative-pg -o jsonpath='{.status.channels[*].currentCSV}'
 ```
 
+### Held below 1.32
+
+CloudNativePG 1.32 removes the in-tree Barman Cloud backup, `barmanObjectStore`, that the database
+backups for Red Hat Quay, GitLab and JFrog Artifactory use. Its replacement, the Barman Cloud Plugin,
+has no certified or OpenShift catalog source, so AutoShift stays on 1.31 until one exists. Releases
+up to and including 1.31 keep the in-tree backup while upstream supports them. Track the
+move in [issue 456](https://github.com/auto-shift/autoshiftv2/issues/456).
+
+Three things keep a cluster on 1.31:
+
+- **Pin the Operator.** Set `cloudnative-pg-version` to a 1.31 or earlier release. Without the pin,
+  OLM follows `stable-v1` to 1.32 as soon as it is published.
+- **The update automation stops below the hold.** `holds` in `versions.yaml` names the first held
+  version. `scripts/update-operator-channels.sh` moves the pin to the newest release below it, so
+  1.31 patch releases still arrive, and `TestVersionHolds` fails a values file that pins a held
+  version or sets the channel without a pin.
+- **The backup policies fail on 1.32 or later.** Each one reads the installed Operator version and
+  reports NonCompliant, naming the version, instead of reporting Compliant while nothing is
+  archived.
+
 ## Images
 
 AutoShift does not choose PostgreSQL or PgBouncer images. A `Cluster` or `Pooler` that names no image

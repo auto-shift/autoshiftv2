@@ -22,6 +22,18 @@ inputs:
   acm: '5.0'
   gitops: '1.22'
 
+# Operators held below a version. scripts/update-operator-channels.sh moves a held operator's
+# <label>-version pin to the newest CSV in its channel below `below`, not to the channel head, so
+# patch releases still arrive. TestVersionHolds fails any values file pinned at or above it.
+holds:
+  - label: cloudnative-pg
+    below: '1.32.0'
+    reason: >-
+      CloudNativePG 1.32 removes the in-tree Barman Cloud backup (barmanObjectStore) that the
+      Quay, GitLab, JFrog and SPIRE database backups use. Its replacement, the Barman Cloud
+      Plugin, has no certified or OpenShift catalog source.
+    issue: https://github.com/auto-shift/autoshiftv2/issues/456
+
 pins:
   - name: openshift-badge
     value: '4.22'

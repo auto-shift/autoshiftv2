@@ -13,6 +13,18 @@ import (
 func policyMutationCases() []policyMutation {
 	return []policyMutation{
 		{
+			name:   "cloudnative_pg_past_the_backup_hold",
+			policy: "certified/jfrog",
+			note:   "CloudNativePG 1.32 is installed, which removes the in-tree Barman Cloud backup the policy configures",
+			mutate: func(t *testing.T, policyDir, testdataDir string) {
+				editFile(t, filepath.Join(testdataDir, "cluster-operators.yaml"),
+					"cloudnative-pg.v1.31.0", "cloudnative-pg.v1.32.0")
+				editFile(t, filepath.Join(testdataDir, "cluster-operators.yaml"),
+					`version: "1.31.0"`, `version: "1.32.0"`)
+			},
+			want: []string{"CloudNativePG 1.32.0 no longer supports the in-tree Barman Cloud backup"},
+		},
+		{
 			name:   "missing_testdata_stub_makes_policy_empty",
 			policy: "stable/file-integrity",
 			note:   "a policy reads a hub ConfigMap that has no stub in tools/testdata/, so it renders nothing",
