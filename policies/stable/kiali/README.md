@@ -82,6 +82,28 @@ Find available CSV versions:
 oc get packagemanifests kiali-ossm -o jsonpath='{.status.channels[*].currentCSV}'
 ```
 
+### Namespaces that can hold a Kiali resource
+
+From version 2.33.3 the operator acts on `Kiali` and `OSSMConsole` resources only in the namespaces
+listed in its `KIALI_CR_ALLOWED_NAMESPACES` environment variable, which mitigates
+[RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022)
+([KCS 7151090](https://access.redhat.com/kb/7151090)). The policy sets it to `openshift-operators` and
+`istio-system`, where the `servicemesh3-ambient` policy creates its `Kiali`. A resource in any other
+namespace is not reconciled.
+
+To run Kiali in another namespace, add it to `config.kiali.allowedNamespaces`:
+
+```yaml
+config:
+  kiali:
+    allowedNamespaces:
+      - 'my-kiali'
+```
+
+The list adds to the two required namespaces and does not replace them. Anyone who can create a `Kiali`
+in a listed namespace can use the permissions of the operator, so list only namespaces that
+administrators control.
+
 ## Next Steps: Configuration
 
 ### 1. Explore Installed CRDs

@@ -20,12 +20,22 @@ helmCharts:
         #     (explicit — the list says what's ALLOWED, not where to START; default "" = let OLM pick).
         #   label mode (no config): versions = [kiali-version label]; startingCSV = that same version.
         # $vers is computed here and reused by `versions` below.
+        # $cfg is set in config.env below, which PolicyGenerator renders before startingCSV.
         startingCSV: |-
-          {{hub- $cfg := (index (index (index ((lookup "v1" "ConfigMap" .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName)) | default dict) "data" | default dict) "config" | default "" | fromYaml | default dict) "kiali" | default dict) hub}}
           {{hub- $cfgVers := (dig "versions" (list) $cfg) hub}}
           {{hub- $isCfg := (not (empty $cfgVers)) hub}}
           {{hub- $labelVer := (index .ManagedClusterLabels "autoshift.io/kiali-version" | default "") hub}}
           {{hub- $vers := (ternary $cfgVers (ternary (list) (list $labelVer) (empty $labelVer)) $isCfg) hub}}
           {{hub- (ternary (dig "startingCSV" "" $cfg) $labelVer $isCfg) hub}}
+        # From 2.33.3 the operator ignores Kiali and OSSMConsole resources outside its own namespace
+        # unless the namespace is listed. policies/stable/servicemesh3-ambient creates its Kiali in
+        # istio-system. An explicit list replaces the default, so the operator namespace is on it too.
+        # config.kiali.allowedNamespaces adds to these two.
+        config:
+          env:
+            - name: KIALI_CR_ALLOWED_NAMESPACES
+              value: |-
+                {{hub $cfg := (index (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) "kiali" | default dict) hub}}
+                {{hub- join "," (concat (list "openshift-operators" "istio-system") (dig "allowedNamespaces" (list) $cfg) | uniq) hub}}
       # versions reuses $vers set in startingCSV above (same policy, resolves after it).
       versions: '{{hub $vers | toRawJson | toLiteral hub}}'
