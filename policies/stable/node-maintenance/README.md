@@ -152,11 +152,15 @@ Declare new configuration labels in `autoshift/values/clustersets/_example.yaml`
 
 ```yaml
 # Add to autoshift/values/clustersets/_example.yaml:
-# node-maintenance-setting<string>: Configuration option (default: 'value')
-# node-maintenance-feature-enabled<bool>: Enable optional feature (default: 'false')
-# node-maintenance-provider<string>: Provider-specific config (default: 'generic')
+hubClusterSets:
+  hub:
+    labels:
+      node-maintenance-setting: 'value'             # Configuration option (default: 'value')
+      node-maintenance-feature-enabled: 'false'     # Enable optional feature (default: 'false')
+```
 
-# Use in manifests:
+```yaml
+# In a manifest:
 setting: '{{hub index .ManagedClusterLabels "autoshift.io/node-maintenance-setting" | default "default-value" hub}}'
 ```
 

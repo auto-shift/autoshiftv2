@@ -176,9 +176,8 @@ Apply the shim before installing Red Hat OpenShift Data Foundation: the policies
 
 - **The whereabouts reconciler.** OpenShift does not deploy it for NADs created from YAML, and
   without it addresses from deleted pods are never released. Add the `whereabouts-shim` network to
-  the cluster Network operator, as described in the OpenShift
-  [secondary networks](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/networking-understanding_multiple_networks_con_2)
-  documentation.
+  the cluster Network operator, as described in
+  [Creating a whereabouts-reconciler daemon set](https://docs.redhat.com/en/documentation/openshift_container_platform/latest/networking-nw_multus_creating_whereabouts_reconciler_daemon_set).
 - **Validate the networks.** Red Hat OpenShift Data Foundation ships a Multus validation tool, meant to run after the NADs exist
   and before the `StorageCluster` does. The policies create the `StorageCluster` as soon as the
   NADs are in place, so run the tool before setting `odf: 'true'` on the cluster, against NADs created by

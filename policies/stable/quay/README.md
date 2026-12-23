@@ -425,7 +425,9 @@ keep either component on the old database. The rest of the Secret's `clair-confi
 applies, as described in [Clair settings](#clair-settings).
 
 The config bundle holds only the keys AutoShift writes, so an `extra_ca_cert_*` key deleted from
-the Secret leaves `quay-registry-config-bundle` on the next evaluation.
+the Secret leaves `quay-registry-config-bundle` the next time the policy enforces it. In `managed` mode
+that needs the CloudNativePG `quay-db-app` and `clair-db-app` Secrets: while either is missing, the policy
+does not change the bundle.
 
 To verify the Red Hat Quay database certificate as well, rather than only encrypting the
 connection, see [Certificate-based authentication between Red Hat Quay and SQL](https://docs.redhat.com/en/documentation/red_hat_quay/latest/secure-secure_database_connections_with_tls).

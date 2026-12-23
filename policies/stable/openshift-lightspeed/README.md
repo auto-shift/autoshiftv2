@@ -132,7 +132,7 @@ oc patch olsconfigs.ols.openshift.io cluster --type=json \
 
 The assistant inspects each tool result before the model uses it, and stops the answer when a result
 fails. `toolResultInspection: false` sets `spec.ols.guardrails.toolResultInspection.enabled: false`,
-the documented workaround for the OpenShift Lightspeed 1.1.5 known issue "Tool-result inspection
+the documented workaround for the Red Hat OpenShift Lightspeed 1.1.5 known issue "Tool-result inspection
 might fail at the tool call step for certain models". Unset, the policy writes nothing and the
 operator default applies, which is enabled.
 
