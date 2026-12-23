@@ -1,30 +1,51 @@
-apiVersion: loki.grafana.com/v1
-kind: LokiStack
-metadata:
-  name: '{{hub index .ManagedClusterLabels "autoshift.io/loki-lokistack-name" | default "logging-lokistack" hub}}'
-  namespace: openshift-logging
-spec:
-  hashRing:
-    type: memberlist
-  limits:
-    global:
-      ingestion:
-        ingestionBurstSize: 16
-        ingestionRate: 8
-      queries:
-        queryTimeout: 3m
-  managementState: Managed
-  storageClassName: '{{hub index .ManagedClusterLabels "autoshift.io/loki-storageclass" | default "gp3-csi" hub}}'
-  size: '{{hub index .ManagedClusterLabels "autoshift.io/loki-size" | default "1x.extra-small" hub}}'
-  storage:
-    schemas:
-    - effectiveDate: '2024-09-22'
-      version: v13
-    tls:
-      caName: openshift-service-ca.crt
-      caKey: service-ca.crt
-    secret:
-      name: logging-loki-odf
-      type: s3
-  tenants:
-    mode: openshift-logging
+# Retention, network policies and limits come from config.loki. Without them the LokiStack keeps logs
+# until they are deleted from the bucket by hand.
+object-templates-raw: |
+  {{hub- $cfg := (fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | fromYaml | default dict) hub}}
+  {{hub- $loki := (index $cfg "loki" | default dict) hub}}
+  {{hub- $limits := dict "global" (dict "ingestion" (dict "ingestionBurstSize" 16 "ingestionRate" 8) "queries" (dict "queryTimeout" "3m")) hub}}
+  {{hub- $limits = mergeOverwrite $limits (index $loki "limits" | default dict) hub}}
+  {{hub- $retention := (index $loki "retention" | default dict) hub}}
+  {{hub- if $retention hub}}
+  {{hub- range $stream := (index $retention "streams" | default list) hub}}
+  {{hub- if not (hasKey $stream "priority") hub}}
+  {{hub- $_ := set $stream "priority" 1 hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{hub- $_ := set $limits.global "retention" $retention hub}}
+  {{hub- end hub}}
+  {{hub- $spec := dict "hashRing" (dict "type" "memberlist") "limits" $limits "managementState" "Managed" "tenants" (dict "mode" "openshift-logging") hub}}
+  {{hub- $_ := set $spec "size" (index .ManagedClusterLabels "autoshift.io/loki-size" | default "1x.extra-small") hub}}
+  {{hub- $_ := set $spec "storageClassName" (index .ManagedClusterLabels "autoshift.io/loki-storageclass" | default "gp3-csi") hub}}
+  {{hub- if index $loki "networkPolicies" hub}}
+  {{hub- $_ := set $spec "networkPolicies" (dict "ruleSet" (index $loki "networkPolicies")) hub}}
+  {{hub- end hub}}
+  {{hub- $schema := dict "effectiveDate" "2024-09-22" "version" "v13" hub}}
+  {{hub- $_ := set $spec "storage" (dict "schemas" (list $schema) "secret" (dict "name" "logging-loki-odf" "type" "s3") "tls" (dict "caName" "openshift-service-ca.crt" "caKey" "service-ca.crt")) hub}}
+  {{- $name := "{{hub index .ManagedClusterLabels "autoshift.io/loki-lokistack-name" | default "logging-lokistack" hub}}" }}
+  {{- $spec := ("{{hub $spec | toRawJson | b64enc hub}}" | base64dec | fromJson) }}
+  {{- $compliance := "musthave" }}
+  {{- /* musthave only adds to a list, so a changed or removed retention stream would stay and keep
+         deleting logs. When the streams differ, write back the live spec with the retention replaced. */}}
+  {{- $retention := (dig "limits" "global" "retention" dict $spec) }}
+  {{- $live := ((lookup "loki.grafana.com/v1" "LokiStack" "openshift-logging" $name) | default dict) }}
+  {{- $liveSpec := (index $live "spec" | default dict) }}
+  {{- $liveStreams := (dig "limits" "global" "retention" "streams" list $liveSpec) }}
+  {{- if and $retention $liveStreams (ne ($liveStreams | toRawJson) (index $retention "streams" | default list | toRawJson)) }}
+  {{- $compliance = "mustonlyhave" }}
+  {{- $schemas := (dig "storage" "schemas" list $liveSpec) }}
+  {{- $spec = mergeOverwrite $liveSpec $spec }}
+  {{- $_ := set $spec.limits.global "retention" $retention }}
+  {{- if $schemas }}
+  {{- $_ := set $spec.storage "schemas" $schemas }}
+  {{- end }}
+  {{- end }}
+  - complianceType: {{ $compliance }}
+    objectDefinition:
+      apiVersion: loki.grafana.com/v1
+      kind: LokiStack
+      metadata:
+        name: {{ $name }}
+        namespace: openshift-logging
+      spec:
+        {{ $spec | toYaml | autoindent }}
