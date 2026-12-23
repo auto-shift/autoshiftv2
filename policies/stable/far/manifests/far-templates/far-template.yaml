@@ -38,6 +38,7 @@ object-templates-raw: |
   {{hub- $fillAutoIP := and $autoNodeIPsFromBMH (not (hasKey $nodeparameters "--ip")) hub}}
   {{hub- $hubAutoIPs := dict hub}}
   {{hub- $hubAutoPorts := dict hub}}
+  {{hub- $hubAutoSystemURIs := dict hub}}
   {{hub- $expectedNodes := dict hub}}
   {{hub- if $fillAutoIP hub}}
   {{hub- $hubBmhs := (lookup "metal3.io/v1alpha1" "BareMetalHost" $clusterName "").items | default (list) hub}}
@@ -50,6 +51,10 @@ object-templates-raw: |
   {{hub- $_ := set $expectedNodes $nodeName true hub}}
   {{hub- $bmcAddr := dig "spec" "bmc" "address" "" $bmh hub}}
   {{hub- $withoutScheme := regexReplaceAll "^[a-zA-Z0-9+.-]+://([^@/]+@)?" $bmcAddr "" hub}}
+  {{hub- $path := "" hub}}
+  {{hub- if contains "/" $withoutScheme hub}}
+  {{hub- $path = regexReplaceAll "^[^/]+" $withoutScheme "" hub}}
+  {{hub- end hub}}
   {{hub- $hostPort := regexReplaceAll "/.*$" $withoutScheme "" hub}}
   {{hub- $host := $hostPort hub}}
   {{hub- $port := "" hub}}
@@ -61,6 +66,9 @@ object-templates-raw: |
   {{hub- $_ := set $hubAutoIPs $nodeName $host hub}}
   {{hub- if not (empty $port) hub}}
   {{hub- $_ := set $hubAutoPorts $nodeName $port hub}}
+  {{hub- end hub}}
+  {{hub- if not (empty $path) hub}}
+  {{hub- $_ := set $hubAutoSystemURIs $nodeName $path hub}}
   {{hub- end hub}}
   {{hub- end hub}}
   {{hub- end hub}}
@@ -81,6 +89,10 @@ object-templates-raw: |
   {{hub- if not (hasKey $hubAutoIPs $nodeName) hub}}
   {{hub- $bmcAddr := dig "spec" "bmc" "address" "" $bmh hub}}
   {{hub- $withoutScheme := regexReplaceAll "^[a-zA-Z0-9+.-]+://([^@/]+@)?" $bmcAddr "" hub}}
+  {{hub- $path := "" hub}}
+  {{hub- if contains "/" $withoutScheme hub}}
+  {{hub- $path = regexReplaceAll "^[^/]+" $withoutScheme "" hub}}
+  {{hub- end hub}}
   {{hub- $hostPort := regexReplaceAll "/.*$" $withoutScheme "" hub}}
   {{hub- $host := $hostPort hub}}
   {{hub- $port := "" hub}}
@@ -92,6 +104,9 @@ object-templates-raw: |
   {{hub- $_ := set $hubAutoIPs $nodeName $host hub}}
   {{hub- if not (empty $port) hub}}
   {{hub- $_ := set $hubAutoPorts $nodeName $port hub}}
+  {{hub- end hub}}
+  {{hub- if not (empty $path) hub}}
+  {{hub- $_ := set $hubAutoSystemURIs $nodeName $path hub}}
   {{hub- end hub}}
   {{hub- end hub}}
   {{hub- end hub}}
@@ -109,6 +124,9 @@ object-templates-raw: |
   {{hub- $_ := set $nodeparameters "--ip" $hubAutoIPs hub}}
   {{hub- if and (not (empty $hubAutoPorts)) (not (hasKey $nodeparameters "--ipport")) hub}}
   {{hub- $_ := set $nodeparameters "--ipport" $hubAutoPorts hub}}
+  {{hub- end hub}}
+  {{hub- if and (not (empty $hubAutoSystemURIs)) (not (hasKey $nodeparameters "--systems-uri")) hub}}
+  {{hub- $_ := set $nodeparameters "--systems-uri" $hubAutoSystemURIs hub}}
   {{hub- end hub}}
   {{hub- $fillAutoIP = false hub}}
   {{hub- end hub}}
@@ -169,6 +187,7 @@ object-templates-raw: |
             {{- $bmhs := (lookup "metal3.io/v1alpha1" "BareMetalHost" "openshift-machine-api" "").items | default (list) -}}
             {{- $autoIPs := dict -}}
             {{- $autoPorts := dict -}}
+            {{- $autoSystemURIs := dict -}}
             {{- range $bmh := $bmhs -}}
             {{- $nodeName := dig "metadata" "annotations" "bmac.agent-install.openshift.io/hostname" "" $bmh -}}
             {{- if empty $nodeName -}}
@@ -178,6 +197,10 @@ object-templates-raw: |
             {{- $_ := set $expectedNodes $nodeName true -}}
             {{- $bmcAddr := dig "spec" "bmc" "address" "" $bmh -}}
             {{- $withoutScheme := regexReplaceAll "^[a-zA-Z0-9+.-]+://([^@/]+@)?" $bmcAddr "" -}}
+            {{- $path := "" -}}
+            {{- if contains "/" $withoutScheme -}}
+            {{- $path = regexReplaceAll "^[^/]+" $withoutScheme "" -}}
+            {{- end -}}
             {{- $hostPort := regexReplaceAll "/.*$" $withoutScheme "" -}}
             {{- $host := $hostPort -}}
             {{- $port := "" -}}
@@ -189,6 +212,9 @@ object-templates-raw: |
             {{- $_ := set $autoIPs $nodeName $host -}}
             {{- if not (empty $port) -}}
             {{- $_ := set $autoPorts $nodeName $port -}}
+            {{- end -}}
+            {{- if not (empty $path) -}}
+            {{- $_ := set $autoSystemURIs $nodeName $path -}}
             {{- end -}}
             {{- end -}}
             {{- end -}}
@@ -210,6 +236,9 @@ object-templates-raw: |
             {{- $_ := set $np "--ip" $autoIPs -}}
             {{- if and (not (empty $autoPorts)) (not (hasKey $np "--ipport")) -}}
             {{- $_ := set $np "--ipport" $autoPorts -}}
+            {{- end -}}
+            {{- if and (not (empty $autoSystemURIs)) (not (hasKey $np "--systems-uri")) -}}
+            {{- $_ := set $np "--systems-uri" $autoSystemURIs -}}
             {{- end -}}
             {{- $_ := set $tplSpec "nodeparameters" $np -}}
             {{- $tplSpec | toRawJson }}

@@ -40,10 +40,17 @@ spec:
           with x-kubernetes-preserve-unknown-fields, so the whole Subscription spec is accepted
           here. Setting it through the OperatorPolicy that OWNS the Subscription avoids a second
           policy patching a field of a resource another policy manages. Passed through verbatim,
-          so values may be literals or ACM lookups. */}}
+          so values may be literals or ACM lookups.
+          Map form: chart emits `config:` + toYaml (ztwim-style env literals).
+          String form: folded scalar like versions (caller supplies ... | toRawJson | toLiteral). */}}
+    {{- if kindIs "string" .Values.subscription.config }}
+    config: >-
+{{ .Values.subscription.config | indent 6 }}
+    {{- else }}
     {{- with .Values.subscription.config }}
     config:
       {{- toYaml . | nindent 6 }}
+    {{- end }}
     {{- end }}
   {{- /* upgradeApproval (optional): defaults to Automatic. The OperatorPolicy enum is None|Automatic
         (there is no Manual — pin a version via `versions` for manual-approval behavior). Passed
