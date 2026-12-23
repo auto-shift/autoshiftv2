@@ -29,10 +29,53 @@ Classic creates a `ClusterRole` that aggregates into the default `admin` and `ed
 user with namespace-scoped `admin` or `edit` can then create that operator's custom resources, and
 some operator controllers act on those resources with cluster-wide privileges.
 
+**This is opt-in, and recommended** for new clusters and for any cluster where untrusted users hold `admin`
+or `edit` in a namespace. Set `olm-disable-role-aggregation: 'true'`. The profiles show it commented out.
+
 With aggregation turned off, OLM removes the aggregated rules when each operator next reconciles.
 Users who relied on them lose access to those operator APIs in their namespaces. Before you set the
-label, review the `RoleBinding` and `ClusterRoleBinding` objects that reference `admin`, `edit` or `view`, and
-grant any access users still need with explicit Roles.
+label, review the `RoleBinding` and `ClusterRoleBinding` objects that reference `admin`, `edit` or `view`.
+Include ServiceAccounts: OpenShift Pipelines binds `edit` to the `pipeline` ServiceAccount in each
+namespace, so a pipeline that creates operator resources needs its own grant.
+
+### Granting access that users still need
+
+OLM keeps the cluster roles it generates, named `<plural>.<group>-<version>-admin`, `-edit` and
+`-view`. Bind one in the namespace that needs it:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: team-a-alerting-rules
+  namespace: team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alertingrules.loki.grafana.com-v1-edit
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: team-a
+```
+
+To keep an API aggregated for every namespace `admin` and `edit` user instead, list it in
+`config.olmConfig.roleAggregation.enableAPIs`. Each entry needs `group` and `kind`:
+
+```yaml
+config:
+  olmConfig:
+    roleAggregation:
+      enableAPIs:
+        - group: loki.grafana.com
+          kind: AlertingRule
+```
+
+List only APIs that are safe for tenants. An API that the bulletin names, such as the Red Hat
+Advanced Cluster Security for Kubernetes `Central`, reopens the escalation path. The policy owns the
+whole list: removing an entry revokes the access, and an entry added by hand is removed.
+
+### Limits
 
 The field exists only on OpenShift releases that carry the fix, 4.22.26 and 5.0.4 or later; see
 [KCS 7151111](https://access.redhat.com/kb/7151111) for earlier minor versions. On an earlier

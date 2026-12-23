@@ -126,6 +126,11 @@ managedClusterSets:
                 key: node.ocs.openshift.io/storage
                 operator: Exists
     labels:
+      # Recommended for new clusters and untrusted users (RHSB-2026-022): namespace admin and edit users
+      # lose their rights on operator resources. Read policies/stable/olm-config/README.md first.
+      # olm-disable-role-aggregation: 'true'
+      # Fewer large objects in etcd: turns off OLM's copy of each cluster-wide operator's CSV in every namespace.
+      # olm-disable-copied-csvs: 'true'
       ### Local Storage Operator
       local-storage: 'true'
       local-storage-subscription-name: local-storage-operator

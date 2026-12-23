@@ -7,12 +7,30 @@
 # release the policy stays NonCompliant with unknown field "spec.features.roleAggregation" and
 # changes nothing: upgrade the cluster.
 #
-# OLMConfig is a cluster singleton named cluster. musthave sets only this field.
-apiVersion: operators.coreos.com/v1
-kind: OLMConfig
-metadata:
-  name: cluster
-spec:
-  features:
-    roleAggregation:
-      disable: true
+# config.olmConfig.roleAggregation.enableAPIs lists the APIs that stay aggregated. mustonlyhave, so an
+# entry removed from the list is revoked: musthave would keep it. The other features already on the
+# OLMConfig are read back and kept, because this policy owns only roleAggregation.
+object-templates-raw: |
+  {{hub- $raw := fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" hub}}
+  {{hub- $enableAPIs := dig "olmConfig" "roleAggregation" "enableAPIs" list ($raw | fromYaml) hub}}
+  {{hub- range $i, $api := $enableAPIs hub}}
+  {{hub- if not (and (index $api "group") (index $api "kind")) hub}}
+  {{hub- fail (printf "config.olmConfig.roleAggregation.enableAPIs[%d] needs both group and kind" $i) hub}}
+  {{hub- end hub}}
+  {{hub- end hub}}
+  {{- $features := dig "spec" "features" dict (lookup "operators.coreos.com/v1" "OLMConfig" "" "cluster") }}
+  {{- $aggregation := dict "disable" true }}
+  {{- $enableAPIs := (`{{hub $enableAPIs | toRawJson hub}}` | fromJson) }}
+  {{- if $enableAPIs }}
+  {{- $_ := set $aggregation "enableAPIs" $enableAPIs }}
+  {{- end }}
+  {{- $_ := set $features "roleAggregation" $aggregation }}
+  - complianceType: mustonlyhave
+    metadataComplianceType: musthave
+    objectDefinition:
+      apiVersion: operators.coreos.com/v1
+      kind: OLMConfig
+      metadata:
+        name: cluster
+      spec:
+        features: {{ $features | toRawJson }}

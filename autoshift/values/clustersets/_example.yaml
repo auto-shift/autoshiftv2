@@ -2773,6 +2773,16 @@ hubClusterSets:
           # matching the installed operator version. That is a TAG on registry.redhat.io, not a
           # mirrored digest, so a disconnected deployment has to set this explicitly.
           roxctlImage: ''
+      # OLM configuration (policies/stable/olm-config). Two labels below turn the options on:
+      # olm-disable-copied-csvs (disableCopiedCSVs, no settings here) and olm-disable-role-aggregation.
+      olmConfig:
+        roleAggregation:
+          # APIs that stay aggregated into the default admin, edit and view roles. Every namespace
+          # admin and edit user keeps access to them, so list only APIs that are safe for tenants.
+          enableAPIs:
+            - group: loki.grafana.com
+              kind: AlertingRule
+
       # =======================================================================
       # AutoShift Console Plugin (hub only; ENABLE flag is the autoshift-console label).
       # Read-only OpenShift console plugin that surfaces AutoShift clustersets, the resolution

@@ -1209,6 +1209,17 @@ team deploys into.
 | `logging-source`                  | string            | `redhat-operators`        |       |
 | `logging-source-namespace`        | string            | `openshift-marketplace`   |       |
 
+### Operator Lifecycle Manager
+
+Options on the cluster's `OLMConfig`. See the [olm-config README](../policies/stable/olm-config/README.md):
+
+| Variable                          | Type              | Default Value             | Notes |
+|-----------------------------------|-------------------|---------------------------|-------|
+| `olm-disable-copied-csvs`         | bool              |                           | `'true'` sets `disableCopiedCSVs`, so a cluster-wide operator no longer has a copy of its CSV in every namespace |
+| `olm-disable-role-aggregation`    | bool              |                           | `'true'` stops namespace `admin` and `edit` users from inheriting rights on operator APIs. Read the README before you set it |
+
+`config.olmConfig.roleAggregation.enableAPIs` is a list of `{group, kind}` entries that keep those rights.
+
 ### Cluster Observability Operator
 
 | Variable                          | Type              | Default Value             | Notes |
