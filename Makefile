@@ -24,7 +24,7 @@ ARTIFACTS_DIR := release-artifacts
 # pin: rendering locally with a different kustomize than the repo-server uses is how output
 # diverges from the cluster. Bump with the gitops-channel, not with upstream releases.
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
-KUSTOMIZE_VERSION ?= v5.8.1
+KUSTOMIZE_VERSION ?= v5.8.3
 # Pinned, not `latest`: this plugin renders every PolicyGenerator policy, so an unpinned version
 # can change rendered output with no change in this repository.
 # renovate: datasource=go depName=open-cluster-management.io/policy-generator-plugin
