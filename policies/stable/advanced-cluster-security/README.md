@@ -22,6 +22,30 @@ Set the following label on your cluster or clusterset:
 acs: 'true'
 ```
 
+### Who can create Central and SecuredCluster
+
+By default, Operator Lifecycle Manager lets every namespace `admin` and `edit` user create a `Central` or
+`SecuredCluster`. The operator acts on both with cluster-wide privileges, so that is an escalation path to
+cluster administrator ([KCS 7151037](https://access.redhat.com/kb/7151037)). AutoShift closes it on every
+cluster with `acs: 'true'`:
+
+- **`policy-acs-admission`** adds a `ValidatingAdmissionPolicy`. Only a caller that can list Secrets and
+  update Deployments in the whole cluster can create or change these resources.
+- **`olm-disable-role-aggregation: 'true'`** also removes the access itself, for every operator. See
+  [olm-config](../olm-config/README.md).
+
+ACS installs with that label on or off. Versions 5.0.2, 4.11.9 and 4.10.13 of the operator refuse to deploy
+a new `Central` or `SecuredCluster` while `admin` or `edit` users have the access, and mark it `Tainted` with
+reason `UnsafeRBAC`. While role aggregation is on, AutoShift sets `IGNORE_UNSAFE_RBAC` on the operator, which
+Red Hat supports only together with the admission policy. The policies create the resources after one of the
+two protections is in place.
+
+- **Tools with rights in one namespace only**, such as a namespace-scoped Argo CD, can no longer change these
+  resources.
+- **A resource that is already `Tainted` stays that way.** Check that you trust it, then delete it, and the
+  policy creates it again. Deleting `Central` also removes the Central deployment, so do this only for one
+  that never deployed.
+
 ## Operator Configuration
 
 | Label | Description | Default |
@@ -240,6 +264,7 @@ the managing hub's Central is not involved. In `manual` mode, create that Secret
 
 | Template | Scope | Description |
 |----------|-------|-------------|
+| `policy-acs-admission` | Hub + Managed | Limits who can create or change `Central` and `SecuredCluster` |
 | `policy-acs-operator-install` | Hub + Managed | Installs the RHACS operator |
 | `policy-acs-central` | Hub | Creates Central CR with Day 2 config |
 | `policy-acs-secured-cluster` | Managed | Deploys SecuredCluster on managed clusters |

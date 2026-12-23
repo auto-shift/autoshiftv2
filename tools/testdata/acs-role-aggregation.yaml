@@ -1,0 +1,41 @@
+# The ACS policies check who can create a Central or SecuredCluster before they create one. The
+# SecuredCluster here has another name, so the check runs instead of finding an existing installation.
+apiVersion: platform.stackrox.io/v1alpha1
+kind: SecuredCluster
+metadata:
+  name: test-other
+  namespace: test-other
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: edit
+rules:
+  - apiGroups:
+      - platform.stackrox.io
+    resources:
+      - securedclusters
+    verbs:
+      - get
+      - list
+  - nonResourceURLs:
+      - /healthz
+    verbs:
+      - get
+---
+# Checked by the API server, so the binding is rendered.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: rhacs-require-cluster-privileges
+status:
+  observedGeneration: 1
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: rhacs-require-cluster-privileges
+spec:
+  policyName: rhacs-require-cluster-privileges
+  validationActions:
+    - Deny

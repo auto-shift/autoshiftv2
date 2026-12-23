@@ -1,0 +1,21 @@
+# Enforced only after the API server has checked the expressions of the policy.
+object-templates-raw: |
+  {{- $vap := ((lookup "admissionregistration.k8s.io/v1" "ValidatingAdmissionPolicy" "" "rhacs-require-cluster-privileges") | default dict) }}
+  {{- $status := (index $vap "status" | default dict) }}
+  {{- if not (index $status "observedGeneration") }}
+  {{- fail "acs: ValidatingAdmissionPolicy rhacs-require-cluster-privileges is not checked by the API server yet, so it is not enforced." }}
+  {{- end }}
+  {{- if dig "typeChecking" "expressionWarnings" list $status }}
+  {{- fail "acs: ValidatingAdmissionPolicy rhacs-require-cluster-privileges has expression warnings, so it is not enforced. See its status." }}
+  {{- end }}
+  - complianceType: mustonlyhave
+    objectDefinition:
+      apiVersion: admissionregistration.k8s.io/v1
+      kind: ValidatingAdmissionPolicyBinding
+      metadata:
+        name: rhacs-require-cluster-privileges
+      spec:
+        policyName: rhacs-require-cluster-privileges
+        validationActions:
+          - Deny
+          - Audit

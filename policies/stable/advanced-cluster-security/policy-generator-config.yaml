@@ -35,8 +35,14 @@ policyDefaults:
   placement:
     placementPath: placement.yaml
 policies:
+  # 0) Who can create or change a Central or SecuredCluster. Before the Operator install, which relies on it.
+  - name: policy-acs-admission
+    manifests:
+      - path: manifests/admission
   # 1) Operator install: raw Namespaces (PG wraps -> ConfigurationPolicy) + first-class OperatorPolicy.
   - name: policy-acs-operator-install
+    dependencies:
+      - name: policy-acs-admission
     manifests:
       - path: manifests/operator-install
   # 2) Central CR + readiness gate. MIXED: Central enforce, the status check informs. HUB-only.
