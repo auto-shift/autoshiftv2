@@ -77,6 +77,13 @@ spec:
     {{- if $acmCliDep }}{{- $pgImage = (index $acmCliDep.spec.template.spec.containers 0).image }}{{- end }}
     {{- /* An explicit acmCliImage wins: it is the escape hatch where acm-cli-downloads is absent. */}}
     {{- with ($pg).acmCliImage }}{{- $pgImage = . }}{{- end }}
+    {{- /* With no image the init container renders `image:` empty, the operator cannot create the
+           repo-server Deployment, the ArgoCD instance goes Failed, and no policy ever renders, while
+           helm reports success. Stop the install instead. Only against a live cluster: helm template
+           and helm lint run offline, where every lookup is empty, and kube-system always exists. */}}
+    {{- if and $pgEnabled (not $pgImage) (lookup "v1" "Namespace" "" "kube-system") }}
+    {{- fail "\n\nDeployment acm-cli-downloads was not found in open-cluster-management, and gitops.policyGenerator.acmCliImage is not set.\nThe repo-server stages the PolicyGenerator binary from that image; without it Argo CD cannot start and no policy renders.\nIt appears partway through the MultiClusterHub reconcile. Wait for it, then run this install again:\n  until oc get deploy/acm-cli-downloads -n open-cluster-management >/dev/null 2>&1; do sleep 10; done\nIf the MultiClusterHub console component is disabled, set gitops.policyGenerator.acmCliImage instead.\n" }}
+    {{- end }}
     {{- $argoDep := (lookup "apps/v1" "Deployment" .Values.gitops.argoNamespace (printf "%s-repo-server" .Values.gitops.argoName)) }}
     {{- if $argoDep }}{{- $argoImage = (index $argoDep.spec.template.spec.containers 0).image }}{{- end }}
     {{- if or $pgEnabled $caBundle }}

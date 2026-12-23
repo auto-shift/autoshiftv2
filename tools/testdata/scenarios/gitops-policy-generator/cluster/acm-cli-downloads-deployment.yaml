@@ -1,0 +1,22 @@
+# The ACM CLI downloads Deployment, part of the MultiClusterHub console component.
+#
+# policy-gitops-systems-argocd reads the PolicyGenerator image from its first container. With
+# the Deployment missing and no acmCliImage set, the policy fails its template instead of enforcing
+# an empty init container image over a working ArgoCD.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acm-cli-downloads
+  namespace: open-cluster-management
+spec:
+  replicas: 1
+  template:
+    spec:
+      containers:
+        - name: acm-cli-downloads
+          image: registry.redhat.io/rhacm2/acm-cli-rhel9@sha256:0000000000000000000000000000000000000000000000000000000000000000
+status:
+  replicas: 1
+  readyReplicas: 1
+  availableReplicas: 1
