@@ -1489,11 +1489,11 @@ NNCPs are generated from `config.networking` in values files. Each interface get
 | `mode` | string | Bond only | Bond mode (e.g., `802.3ad`, `active-backup`) |
 | `ports` | list | Bond, linux-bridge | Member interfaces. For a linux-bridge, each port is a name or a map with `name` plus nmstate port settings such as `vlan` |
 | `miimon` | int | No | Media Independent Interface monitoring interval (bond only) |
+| `options` | map | No | Bond: other bond options, written to `link-aggregation.options` as given, such as `xmit_hash_policy: layer3+4`; when both are set, `options.miimon` wins over `miimon`. linux-bridge: passed through to nmstate `bridge.options`; set `stp` and `mcastSnooping` with their own keys |
 | `id` | int | VLAN only | VLAN ID |
 | `base` | string | VLAN only | Parent interface name |
 | `stp` | bool | No | linux-bridge only. Spanning Tree Protocol, default `false` |
 | `mcastSnooping` | bool | No | linux-bridge only. Multicast snooping; omit to keep the kernel default (on) |
-| `options` | map | No | linux-bridge only. Passed through to nmstate `bridge.options`; set `stp` and `mcastSnooping` with their own keys |
 | `ethtool` | map | No | Passed through verbatim to nmstate, for example `ring` and `coalesce`. A host's `ethtool` block replaces the topology block; an empty block removes it |
 
 #### NMState example: bond + VLAN with static IPs
