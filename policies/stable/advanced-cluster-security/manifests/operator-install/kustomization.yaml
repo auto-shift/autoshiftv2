@@ -18,6 +18,18 @@ helmCharts:
         channel: '{{hub index .ManagedClusterLabels "autoshift.io/acs-channel" | default "stable" hub}}'
         source: '{{hub $base := (index .ManagedClusterLabels "autoshift.io/acs-source" | default "redhat-operators") hub}}{{hub ternary (printf "%s-%s" $base (index .ManagedClusterLabels "autoshift.io/mirror-catalog-suffix" | default "mirror")) $base (eq (index .ManagedClusterLabels "autoshift.io/disconnected-mirror" | default "false") "true") hub}}'
         sourceNamespace: '{{hub index .ManagedClusterLabels "autoshift.io/acs-source-namespace" | default "openshift-marketplace" hub}}'
+        # While the default edit and admin ClusterRoles can create a Central or SecuredCluster, the
+        # Operator refuses to deploy a new one. This turns that refusal off, and only while the admission
+        # policy from policy-acs-admission blocks those users instead.
+        config:
+          env:
+            - name: IGNORE_UNSAFE_RBAC
+              value: |-
+                {{ $olm := ((lookup "operators.coreos.com/v1" "OLMConfig" "" "cluster") | default dict) }}
+                {{- $off := (dig "spec" "features" "roleAggregation" "disable" false $olm) }}
+                {{- $binding := ((lookup "admissionregistration.k8s.io/v1" "ValidatingAdmissionPolicyBinding" "" "rhacs-require-cluster-privileges") | default dict) }}
+                {{- $enforced := (has "Deny" (dig "spec" "validationActions" list $binding)) }}
+                {{- and $enforced (not $off) }}
         # Version resolution (config lives in the rendered-config ConfigMap on the hub):
         #   config mode (config.acs.versions set): versions = that list; startingCSV = config.acs.startingCSV
         #     (explicit — the list says what's ALLOWED, not where to START; default "" = let OLM pick).

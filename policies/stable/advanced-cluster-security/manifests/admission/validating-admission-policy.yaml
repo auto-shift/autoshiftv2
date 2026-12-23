@@ -1,0 +1,32 @@
+# Red Hat's mitigation for CVE-2026-127925, https://access.redhat.com/kb/7151037. Only a caller with
+# cluster-wide rights to list Secrets and update Deployments can create or change a Central or
+# SecuredCluster, because the Operator acts on them with cluster-wide privileges.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: rhacs-require-cluster-privileges
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - platform.stackrox.io
+        apiVersions:
+          - '*'
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - centrals
+          - securedclusters
+  variables:
+    - name: canListAllSecrets
+      expression: "authorizer.group('').resource('secrets').check('list').allowed()"
+    - name: canUpdateAllDeployments
+      expression: "authorizer.group('apps').resource('deployments').check('update').allowed()"
+  validations:
+    - expression: 'variables.canListAllSecrets && variables.canUpdateAllDeployments'
+      reason: Forbidden
+      messageExpression: >-
+        'Creating or updating a ' + request.kind.kind +
+        ' requires cluster-wide permission to list secrets and update deployments.'

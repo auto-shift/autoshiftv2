@@ -9,7 +9,6 @@ object-templates-raw: |
   {{hub- $monitoring := (index $acs "monitoring") hub}}
   {{hub- $exposeMetrics := (index $acs "exposeMetrics" | default "") hub}}
   {{hub- $configAsCode := (index $acs "configAsCode" | default "") hub}}
-  {{hub- $telemetry := (index $acs "telemetry") hub}}
   {{hub- $notifierEncryption := (index $acs "notifierSecretsEncryption" | default false) hub}}
   {{hub- $pinToNodes := (index $acs "pinToNodes" | default "") hub}}
   {{hub- $nodeSelector := (index $acs "nodeSelector" | default dict) hub}}
@@ -21,6 +20,27 @@ object-templates-raw: |
   {{hub- $dbClaimName := (index $db "claimName" | default "central-db") hub}}
   {{hub- $auth := (index $acs "auth" | default dict) hub}}
   {{hub- $authProvider := (index .ManagedClusterLabels "autoshift.io/acs-auth-provider" | default "none") hub}}
+  {{- /* The Operator never deploys a Central created while the default edit or admin ClusterRole can create
+         one, unless policy-acs-operator-install has set IGNORE_UNSAFE_RBAC. It stays refused afterward, so
+         wait for either. */}}
+  {{- $safe := false }}
+  {{- $operator := ((lookup "apps/v1" "Deployment" "rhacs-operator" "rhacs-operator-controller-manager") | default dict) }}
+  {{- range $container := (dig "spec" "template" "spec" "containers" list $operator) }}
+  {{- range $env := (index $container "env" | default list) }}
+  {{- if and (eq $env.name "IGNORE_UNSAFE_RBAC") (eq (index $env "value" | default "") "true") }}
+  {{- $safe = true }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if not (or $safe (lookup "platform.stackrox.io/v1alpha1" "Central" "stackrox" "stackrox-central-services")) }}
+  {{- range $role := list "edit" "admin" }}
+  {{- range $rule := ((lookup "rbac.authorization.k8s.io/v1" "ClusterRole" "" $role).rules | default list) }}
+  {{- if and (has "platform.stackrox.io" ($rule.apiGroups | default list)) (has "centrals" ($rule.resources | default list)) (has "create" $rule.verbs) }}
+  {{- fail (printf "acs: not creating Central yet, because the default %s ClusterRole can create one and the Operator would refuse to deploy it (UnsafeRBAC). policy-acs-operator-install sets IGNORE_UNSAFE_RBAC while policy-acs-admission is enforced." $role) }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: platform.stackrox.io/v1alpha1
@@ -54,9 +74,9 @@ object-templates-raw: |
                 {{hub- if $dbStorageClass hub}}
                 storageClassName: '{{hub $dbStorageClass hub}}'
                 {{hub- end hub}}
-          {{hub- if $telemetry hub}}
+          {{hub- if hasKey $acs "telemetry" hub}}
           telemetry:
-            enabled: true
+            enabled: {{hub index $acs "telemetry" hub}}
           {{hub- end hub}}
           {{hub- if $notifierEncryption hub}}
           notifierSecretsEncryption:

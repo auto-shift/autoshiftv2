@@ -35,8 +35,14 @@ policyDefaults:
   placement:
     placementPath: placement.yaml
 policies:
+  # 0) Who can create or change a Central or SecuredCluster. Before the Operator install, which relies on it.
+  - name: policy-acs-admission
+    manifests:
+      - path: manifests/admission
   # 1) Operator install: raw Namespaces (PG wraps -> ConfigurationPolicy) + first-class OperatorPolicy.
   - name: policy-acs-operator-install
+    dependencies:
+      - name: policy-acs-admission
     manifests:
       - path: manifests/operator-install
   # 2) Central CR + readiness gate. MIXED: Central enforce, the status check informs. HUB-only.
@@ -126,8 +132,10 @@ policies:
       placementPath: placement-hub.yaml
     hubTemplateOptions:
       serviceAccountName: autoshift-policy-service-account
+    # Not policy-acs-central: acs-central: 'false' leaves that policy unplaced, and this one would stay
+    # Pending. The manifest checks for the Central resource when this hub runs one.
     dependencies:
-      - name: policy-acs-central
+      - name: policy-acs-operator-install
     manifests:
       - path: manifests/secured-cluster-hub.yaml
   # 8) SecuredCluster on managed clusters + readiness gate. MIXED: SecuredCluster enforce, check informs. MANAGED-only.

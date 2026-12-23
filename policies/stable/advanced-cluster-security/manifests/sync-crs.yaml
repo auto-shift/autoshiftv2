@@ -3,6 +3,9 @@ object-templates-raw: |
   # crs-<cluster>. Unlike an init bundle this carries no service certificates: Central issues
   # each cluster its own on registration and renews them, so the token can be revoked
   # afterwards without disconnecting anything.
+  # A hub that runs its own Central reads the one it minted for itself, because the hub that
+  # manages it can run a different Central or none.
+  {{hub- $ownCentral := and (eq (index .ManagedClusterLabels "autoshift.io/cluster-type" | default "") "hub") (ne (index .ManagedClusterLabels "autoshift.io/acs-central" | default "true") "false") hub}}
   - complianceType: musthave
     objectDefinition:
       apiVersion: v1
@@ -12,4 +15,8 @@ object-templates-raw: |
         name: cluster-registration-secret
         namespace: stackrox
       data:
+        {{hub- if $ownCentral hub}}
+        crs: '{{ fromSecret "stackrox" "crs-{{hub .ManagedClusterName hub}}" "crs" }}'
+        {{hub- else hub}}
         crs: '{{hub fromSecret "stackrox" (printf "crs-%s" .ManagedClusterName) "crs" hub}}'
+        {{hub- end hub}}

@@ -32,6 +32,27 @@ object-templates-raw: |
   {{hub- $monitoring := (index $acs "monitoring") hub}}
   {{hub- $route := (lookup "route.openshift.io/v1" "Route" "stackrox" "central") | default dict hub}}
   {{hub- $centralHost := (index (index $route "spec" | default dict) "host" | default "") hub}}
+  {{- /* The Operator never deploys a SecuredCluster created while the default edit or admin ClusterRole can create
+         one, unless policy-acs-operator-install has set IGNORE_UNSAFE_RBAC. It stays refused afterward, so
+         wait for either. */}}
+  {{- $safe := false }}
+  {{- $operator := ((lookup "apps/v1" "Deployment" "rhacs-operator" "rhacs-operator-controller-manager") | default dict) }}
+  {{- range $container := (dig "spec" "template" "spec" "containers" list $operator) }}
+  {{- range $env := (index $container "env" | default list) }}
+  {{- if and (eq $env.name "IGNORE_UNSAFE_RBAC") (eq (index $env "value" | default "") "true") }}
+  {{- $safe = true }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if not (or $safe (lookup "platform.stackrox.io/v1alpha1" "SecuredCluster" "stackrox" "stackrox-secured-cluster-services")) }}
+  {{- range $role := list "edit" "admin" }}
+  {{- range $rule := ((lookup "rbac.authorization.k8s.io/v1" "ClusterRole" "" $role).rules | default list) }}
+  {{- if and (has "platform.stackrox.io" ($rule.apiGroups | default list)) (has "securedclusters" ($rule.resources | default list)) (has "create" $rule.verbs) }}
+  {{- fail (printf "acs: not creating SecuredCluster yet, because the default %s ClusterRole can create one and the Operator would refuse to deploy it (UnsafeRBAC). policy-acs-operator-install sets IGNORE_UNSAFE_RBAC while policy-acs-admission is enforced." $role) }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
   - complianceType: musthave
     objectDefinition:
       apiVersion: platform.stackrox.io/v1alpha1
