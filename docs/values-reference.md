@@ -1070,6 +1070,7 @@ modes and for where Central runs.
 | `pipelines-version`               | string            | (optional)                | Specific CSV version for controlled upgrades |
 | `pipelines-source`                | string            | `redhat-operators`        |       |
 | `pipelines-source-namespace`      | string            | `openshift-marketplace`   |       |
+| `pipelines-results-logs`          | bool              | `false`                   | Tekton Results serves TaskRun logs from the LokiStack of the `loki` policy (`policy-pipelines-results`). Needs `loki` and `logging`, whose ClusterLogForwarder sends application logs, including TaskRun pods, to that LokiStack |
 
 ### Trusted artifact signer
 

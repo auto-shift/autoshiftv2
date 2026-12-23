@@ -34,4 +34,14 @@ policyDefaults:
 policies:
   - name: policy-pipelines-operator-install
     manifests:
-      - path: manifests
+      - path: manifests/operator-install
+  # Tekton Results logs from LokiStack (opt-in: label pipelines-results-logs). Needs the loki
+  # policy's LokiStack and its ClusterLogForwarder (labels loki and logging).
+  - name: policy-pipelines-results
+    dependencies:
+      - name: policy-pipelines-operator-install
+      - name: policy-loki-logging-forwarder
+    placement:
+      placementPath: placement-results.yaml
+    manifests:
+      - path: manifests/results

@@ -1,0 +1,17 @@
+# Tekton Results logs from LokiStack. OpenShift Pipelines 1.16 deprecated, and 1.18 removed, Tekton
+# Results storing logs itself (on a PersistentVolumeClaim, S3 or GCS); the supported path is the
+# OpenShift Logging collector forwarding TaskRun pod logs to a LokiStack, which Tekton Results then
+# queries. The loki policy already forwards application logs, which include TaskRun pods, to its
+# LokiStack (autoshift.io/loki-lokistack-name in openshift-logging), so this only points Tekton
+# Results at that LokiStack. The operator adds the RBAC and the service CA the Results API needs to
+# read from it. Changes to spec.result take effect when the Results API pod restarts.
+apiVersion: operator.tekton.dev/v1alpha1
+kind: TektonConfig
+metadata:
+  name: config
+spec:
+  result:
+    logs_api: true
+    logs_type: LOKI
+    loki_stack_name: '{{hub index .ManagedClusterLabels "autoshift.io/loki-lokistack-name" | default "logging-lokistack" hub}}'
+    loki_stack_namespace: openshift-logging
