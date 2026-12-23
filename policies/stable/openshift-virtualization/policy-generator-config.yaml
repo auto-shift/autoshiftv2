@@ -27,6 +27,10 @@ policyDefaults:
   placement:
     placementPath: placement.yaml
 policies:
+  # Who can create an SSP. The Operator ships its own admission policy for HyperConverged.
+  - name: policy-virt-admission
+    manifests:
+      - path: manifests/admission/ssp-creator.yaml
   # 1) Operator install: raw Namespace (PG wraps -> ConfigurationPolicy) + first-class OperatorPolicy.
   #    2 manifests -> a directory (wildcard).
   - name: policy-virt-operator-install

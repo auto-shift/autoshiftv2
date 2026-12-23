@@ -341,3 +341,17 @@ above the full off-and-on cycle.
 `policy-far-active-remediations` is inform-only and becomes NonCompliant while any
 `FenceAgentsRemediation` exists in `openshift-workload-availability`, which means Node Health Check
 is remediating a node. It does not block template policies.
+
+## Where FAR resources can be created
+
+`policy-far-admission` applies Red Hat's mitigation for [RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022), described in
+[KCS 7151091](https://access.redhat.com/kb/7151091). The Operator fences the node that a
+`FenceAgentsRemediation` names, whichever namespace the resource is in. The policy refuses new
+`FenceAgentsRemediation` and `FenceAgentsRemediationTemplate` resources outside
+`openshift-workload-availability`, for cluster administrators too.
+
+Resources that already exist in other namespaces are not affected. Find them with:
+
+```bash
+oc get fenceagentsremediations.fence-agents-remediation.medik8s.io,fenceagentsremediationtemplates.fence-agents-remediation.medik8s.io -A
+```

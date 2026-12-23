@@ -25,6 +25,10 @@ policyDefaults:
   placement:
     placementPath: placement.yaml
 policies:
+  # Who can create a NodeFeature. The Operator ships its own admission policy for NodeFeatureRule.
+  - name: policy-nfd-admission
+    manifests:
+      - path: manifests/admission/nodefeature.yaml
   # 1) Operator install: raw Namespace (PG wraps -> ConfigurationPolicy) + first-class OperatorPolicy.
   - name: policy-nfd-operator-install
     manifests:

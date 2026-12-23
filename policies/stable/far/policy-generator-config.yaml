@@ -34,6 +34,10 @@ policyDefaults:
   placement:
     placementPath: placement.yaml
 policies:
+  # Where Fence Agents Remediation resources can be created. The Operator acts on them cluster-wide.
+  - name: policy-far-admission
+    manifests:
+      - path: manifests/admission/far-namespace.yaml
   - name: policy-far-operator-install
     manifests:
       - path: manifests/operator-install

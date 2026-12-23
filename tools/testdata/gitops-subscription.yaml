@@ -1,0 +1,15 @@
+# Written by policy-gitops-operator-install. policy-gitops-admission reads the cluster-scoped namespaces from it.
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: openshift-gitops-operator
+  namespace: openshift-gitops-operator
+spec:
+  name: openshift-gitops-operator
+  channel: gitops-1.22
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+  config:
+    env:
+      - name: ARGOCD_CLUSTER_CONFIG_NAMESPACES
+        value: openshift-gitops,openshift-gitops-infra-agent
