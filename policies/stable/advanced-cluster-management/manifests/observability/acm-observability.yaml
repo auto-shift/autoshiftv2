@@ -11,15 +11,15 @@ object-templates-raw: |
   {{hub- $raw := fromConfigMap .PolicyMetadata.namespace (printf "%s.rendered-config" .ManagedClusterName) "config" | default "{}" hub}}
   {{hub- $obs := dig "acm" "observability" dict ($raw | fromYaml) hub}}
   {{hub- $capabilities := index $obs "capabilities" | default dict hub}}
-  {{hub- $platformAnalytics := index $capabilities "platformAnalytics" | default "true" | toString hub}}
+  {{hub- $platformAnalytics := dig "platformAnalytics" "true" $capabilities | toString hub}}
   {{hub- $incidentDetection := index $capabilities "incidentDetection" | default "false" | toString hub}}
   {{hub- $platformAlerts := index $capabilities "platformAlerts" | default "false" | toString hub}}
   {{hub- $platformLogs := index $capabilities "platformLogs" | default "false" | toString hub}}
-  {{hub- $platformMetrics := index $capabilities "platformMetrics" | default "true" | toString hub}}
+  {{hub- $platformMetrics := dig "platformMetrics" "true" $capabilities | toString hub}}
   {{hub- $platformMetricsUI := index $capabilities "platformMetricsUI" | default "false" | toString hub}}
   {{hub- $userWorkloadAlerts := index $capabilities "userWorkloadAlerts" | default "false" | toString hub}}
   {{hub- $userWorkloadLogs := index $capabilities "userWorkloadLogs" | default "false" | toString hub}}
-  {{hub- $userWorkloadMetrics := index $capabilities "userWorkloadMetrics" | default "true" | toString hub}}
+  {{hub- $userWorkloadMetrics := dig "userWorkloadMetrics" "true" $capabilities | toString hub}}
   {{hub- $userWorkloadTraces := index $capabilities "userWorkloadTraces" | default "false" | toString hub}}
   {{hub- $advanced := index $obs "advanced" | default dict hub}}
   {{hub- if and (eq $platformAlerts "true") (ne $platformMetrics "true") hub}}
