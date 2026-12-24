@@ -27,7 +27,7 @@ hubClusterSets:
     labels:
       connectivity-link: 'true'
       connectivity-link-subscription-name: rhcl-operator
-      connectivity-link-channel: stable
+      connectivity-link-channel: stable-1.5
       connectivity-link-source: redhat-operators
       connectivity-link-source-namespace: openshift-marketplace
       # connectivity-link-version: 'rhcl-operator.v1.x.y'   # optional CSV pin
@@ -37,8 +37,9 @@ Set labels in values files only. The `cluster-labels` policy stamps them onto ea
 
 ## Packaging: 1.5 and 1.4
 
-The channel decides which packaging you get. The `rhcl-operator` package's default channel,
-`stable`, still installs 1.4. Set `connectivity-link-channel: stable-1.5` for 1.5.
+The channel decides which packaging you get. The policy defaults to `stable-1.5`, which needs
+OpenShift 4.20 or later. The `rhcl-operator` package's own default channel, `stable`, ends at 1.4.3
+and receives no further updates.
 
 - **1.5:** the bundle declares no OLM dependencies. Its one Deployment,
   `kuadrant-operator-controller-manager`, deploys the Authorino, Limitador, DNS and MCP Gateway
@@ -51,6 +52,45 @@ The policies are the same for both versions, and install none of those Operators
 
 Do not manage or delete the `KuadrantControlPlane` named `default`. The Operator creates it, and
 deleting it cascade-deletes Authorino, Limitador, DNS and the MCP Gateway.
+
+## Upgrading from 1.4
+
+Operator Lifecycle Manager upgrades to 1.5 only from 1.4.4 or later, and the `stable` channel ends at
+1.4.3. A cluster on 1.4.3 whose channel changes straight to `stable-1.5` stays on 1.4.3. Change the
+label in two steps:
+
+1. Set `connectivity-link-channel: stable-1.4` and wait until the installed version is 1.4.6.
+2. Set `connectivity-link-channel: stable-1.5`. The Operator moves through each 1.5 release to the
+   newest one.
+
+Check the installed version between the steps:
+
+```bash
+oc get subscriptions.operators.coreos.com rhcl-operator -n openshift-operators \
+  -o jsonpath='{.status.installedCSV}{"\n"}'
+```
+
+- **No channel label:** the cluster follows the `stable-1.5` default. Set the label to `stable-1.4`
+  first when it runs 1.4.
+- **Pinned versions:** `config.connectivity-link.versions` must list every version on the path, from
+  1.4.4 to the target, because the Operator installs each one in turn.
+- **Disconnected clusters:** mirror every version on the path from both channels.
+
+## Who can create Connectivity Link resources
+
+From 1.5.3 the Operator allows only users who can create `Kuadrant` resources in every namespace to
+create one, and it removes the cluster roles that 1.4 leaves behind. It does not change role
+aggregation in Operator Lifecycle Manager (CVE-2026-133354), which still gives project
+administrators and editors access to the other Connectivity Link resources. Red Hat describes how to
+turn it off in
+[Mitigating CVE-2026-133354 on clusters that use Connectivity Link](https://access.redhat.com/kb/7151380).
+
+List the `Kuadrant` resources after an upgrade. Only `kuadrant` in `kuadrant-system` comes from this
+policy, and the Operator does not remove one that somebody else created earlier:
+
+```bash
+oc get kuadrants.kuadrant.io -A
+```
 
 ## The GatewayClass comes first
 
@@ -141,8 +181,9 @@ kept.
 
 ## Operator memory, set on the Subscription
 
-On Connectivity Link 1.5 the `kuadrant-operator-controller-manager` is OOMKilled at its shipped
-memory limit (CONNLINK-1878). The operator-install policy sets `spec.config.resources` on the
+On Connectivity Link 1.5.0 the `kuadrant-operator-controller-manager` is OOMKilled at its shipped
+memory limit (CONNLINK-1878). Later releases use less memory, but an upgrade from 1.4 passes through
+1.5.0. The operator-install policy sets `spec.config.resources` on the
 Subscription: requests `200m` CPU and `512Mi` memory, limits `200m` CPU and `2Gi` memory.
 
 - **Not the Deployment:** OLM regenerates the operator Deployment from the CSV, so a patch applied
@@ -150,7 +191,7 @@ Subscription: requests `200m` CPU and `512Mi` memory, limits `200m` CPU and `2Gi
   the one OLM applies and keeps.
 - **CPU is restated:** `config.resources` replaces the container's whole resources block, so the
   CPU values are the shipped defaults, included to keep them.
-- **Harmless on 1.4,** where the shipped limit is enough.
+- **Harmless on other versions,** where the shipped limit is enough.
 
 Check that OLM applied it:
 
